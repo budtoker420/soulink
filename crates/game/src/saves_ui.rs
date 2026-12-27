@@ -29,7 +29,7 @@
 
 use std::{cell::Cell, cmp::Reverse};
 
-use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
+use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2, ui::fitted};
 
 use crate::{
     hud::{self, Lettering},
@@ -250,6 +250,9 @@ const QUIT_LABEL: &str = "Quit";
 // Layout
 // ---------------------------------------------------------------------------
 
+/// The least the screen is laid out at, which its columns and its plates
+/// take: in a smaller window it is all shrunk to fit.
+const LEAST: (u32, u32) = (800, 400);
 /// A row's height and the step from one to the next, at the design size.
 const ROW: f32 = 40.0;
 const PITCH: f32 = 44.0;
@@ -563,11 +566,6 @@ impl SavesScreen {
         self.notice.say(text);
     }
 
-    fn layout(&self) -> SavesLayout {
-        let (w, h) = self.screen_size.get();
-        SavesLayout::new(w, h)
-    }
-
     /// The selection and the first line on show for `saves`, kept in range:
     /// on the save played last if the screen has not placed it yet.
     fn view(&self, saves: &[Summary], lines: &[Line], visible: usize) -> (Pick, usize) {
@@ -599,7 +597,8 @@ impl SavesScreen {
     ) -> Option<SavesChoice> {
         self.notice.tick(dt);
         let n = saves.len();
-        let layout = self.layout();
+        let ((w, h), shrunk) = fitted(self.screen_size.get(), LEAST);
+        let layout = SavesLayout::new(w, h);
         let visible = layout.list.visible();
         let lines = lines(saves);
 
@@ -650,7 +649,7 @@ impl SavesScreen {
         // deletes.
         let under = input
             .cursor
-            .and_then(|c| layout.hit(c, self.scroll, &lines, self.selected));
+            .and_then(|c| layout.hit(c / shrunk, self.scroll, &lines, self.selected));
         if input.cursor != self.cursor {
             self.hovered = match under {
                 Some(SavesHit::Pick(p)) => Some(p),
@@ -716,6 +715,11 @@ impl SavesScreen {
     /// each character was played.
     pub fn draw(&self, ui: &mut Ui, saves: &[Summary], now: u64) {
         self.screen_size.set(ui.size());
+        ui.at_least(LEAST, |ui| self.draw_whole(ui, saves, now));
+    }
+
+    /// [`SavesScreen::draw`], where there is the room for it.
+    fn draw_whole(&self, ui: &mut Ui, saves: &[Summary], now: u64) {
         let l = SavesLayout::new(ui.width(), ui.height());
         let f = &l.frame;
         let k = f.k();
@@ -976,6 +980,15 @@ mod tests {
         (1024, 768),
         (800, 600),
     ];
+    /// Windows too small for the screen, which is shrunk to fit them.
+    const SMALL: [(u32, u32); 5] = [(640, 480), (640, 400), (640, 320), (300, 900), (700, 300)];
+
+    /// Every size the layout is held to: those tested, the least, and what
+    /// it is laid out at for the small windows.
+    fn laid_out() -> impl Iterator<Item = (u32, u32)> {
+        let small = SMALL.map(|size| fitted(size, LEAST).0);
+        SIZES.into_iter().chain([LEAST]).chain(small)
+    }
 
     fn press(f: impl FnOnce(&mut SavesInput)) -> SavesInput {
         let mut i = SavesInput::default();
@@ -1030,7 +1043,7 @@ mod tests {
     #[test]
     fn the_layout_fits_every_size() {
         let lines = lines(&samples());
-        for (w, h) in SIZES {
+        for (w, h) in laid_out() {
             let l = SavesLayout::new(w, h);
             let f = &l.frame;
             let k = f.k();
@@ -1053,7 +1066,9 @@ mod tests {
                 }
             }
             assert!(f.content.encloses(&l.new) && f.content.encloses(&l.quit));
-            assert!(l.list.visible() >= 6, "{w}x{h}: {}", l.list.visible());
+            // A heading and a character under it, whatever the height.
+            let rows = if h >= 600 { 6 } else { 2 };
+            assert!(l.list.visible() >= rows, "{w}x{h}: {}", l.list.visible());
             for r in &l.list.rows {
                 assert!(l.list.plate.encloses(r), "{w}x{h}");
                 let p = l.row(*r);
@@ -1102,7 +1117,7 @@ mod tests {
 
     #[test]
     fn the_lettering_fits() {
-        for (w, h) in SIZES {
+        for (w, h) in laid_out() {
             let l = SavesLayout::new(w, h);
             let f = &l.frame;
             let k = f.k();
@@ -1177,7 +1192,7 @@ mod tests {
 
     #[test]
     fn a_row_says_when_death_is_not_the_end_of_a_character_and_keeps_it_in_its_place() {
-        for (w, h) in SIZES {
+        for (w, h) in laid_out() {
             let l = SavesLayout::new(w, h);
             let k = l.frame.k();
             let (body, small) = (l.frame.body(), l.frame.small());
@@ -1563,6 +1578,51 @@ mod tests {
             let mut ui = Ui::new(w, h);
             s.draw(&mut ui, &saves, SAMPLE_NOW);
             assert!(ui.quad_count() > 500, "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn in_a_small_window_it_is_shrunk_to_fit_and_the_mouse_still_finds_it() {
+        // Left as it is wherever there is the room.
+        for size in SIZES.into_iter().chain([(800, 500), LEAST]) {
+            assert_eq!(fitted(size, LEAST), (size, 1.0));
+        }
+        let saves = samples();
+        let all = lines(&saves);
+        for size in SMALL {
+            let ((w, h), k) = fitted(size, LEAST);
+            let l = SavesLayout::new(w, h);
+            let mut s = screen_at(size.0, size.1, &saves);
+            let quads = |s: &SavesScreen, (w, h): (u32, u32)| {
+                let mut ui = Ui::new(w, h);
+                s.draw(&mut ui, &saves, SAMPLE_NOW);
+                ui.quad_count()
+            };
+            // As much is drawn as where there is the room.
+            let (whole, small) = (quads(&s, (w, h)), quads(&s, size));
+            assert_eq!(small, whole, "{size:?}");
+            // The arrows of the list scroll it, if there is more of it.
+            let page = l.list.visible().saturating_sub(1).max(1);
+            s.scroll = 0;
+            s.placed = true;
+            tick(&mut s, &saves, click(l.list.down.center() * k));
+            let end = max_scroll(all.len(), l.list.visible());
+            assert_eq!(s.scroll(), page.min(end), "{size:?}");
+            tick(&mut s, &saves, click(l.list.up.center() * k));
+            assert_eq!(s.scroll(), 0, "{size:?}");
+            // A row is shown, picked, and asked of by its mark.
+            let row = l.save_row(&all, 0, 0).unwrap();
+            tick(&mut s, &saves, at(row.center() * k));
+            assert_eq!(s.hovered(), Some(Pick::Save(0)), "{size:?}");
+            tick(&mut s, &saves, click(row.center() * k));
+            assert_eq!(s.selected(), Pick::Save(0), "{size:?}");
+            tick(&mut s, &saves, click(l.row(row).mark.center() * k));
+            assert_eq!(s.confirming(), Some(&saves[0].id), "{size:?}");
+            for (plate, want) in [(l.new, SavesChoice::New), (l.quit, SavesChoice::Quit)] {
+                tick(&mut s, &saves, click(plate.center() * k));
+                let out = tick(&mut s, &saves, click(plate.center() * k));
+                assert_eq!(out, Some(want), "{size:?}");
+            }
         }
     }
 
