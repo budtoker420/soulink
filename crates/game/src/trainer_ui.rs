@@ -18,6 +18,10 @@
 //! Up and Down choose; Enter trains. A click picks an entry; a second click
 //! on it, or a right click, trains it. The list scrolls when there are more
 //! entries than fit. Drawn in the merchant's frame ([`TownFrame`]).
+//!
+//! The two of a pick ([`training::rival`]) stand together with an "or"
+//! between them. Learning one closes the other for good, so that asks first
+//! and is done when it is asked for again; moving off it calls it off.
 
 use std::cell::Cell;
 
@@ -423,6 +427,9 @@ pub struct TrainerScreen {
     /// The entry the last click picked, for a second one to train: never the
     /// one the keyboard or the screen itself chose.
     clicked: Option<usize>,
+    /// The entry of a pick the screen is asking about: asked for again it is
+    /// learned, for good.
+    asking: Option<usize>,
     cursor: Option<Vec2>,
     /// The screen size at the last draw, for the mouse in `update`.
     screen_size: Cell<(u32, u32)>,
@@ -460,6 +467,7 @@ impl TrainerScreen {
             notice: Notice::default(),
             hovered: None,
             clicked: None,
+            asking: None,
             cursor: None,
             screen_size: Cell::new((crate::inventory_ui::DESIGN_W, crate::inventory_ui::DESIGN_H)),
         }
@@ -471,6 +479,7 @@ impl TrainerScreen {
         self.cursor = None;
         self.hovered = None;
         self.clicked = None;
+        self.asking = None;
     }
 
     /// The entry selected, by index into the catalogue.
@@ -540,6 +549,7 @@ impl TrainerScreen {
             }
             self.hovered = None;
             self.clicked = None;
+            self.asking = None;
             self.scroll = scroll_to_show(self.scroll, self.selected, visible, len);
         }
 
@@ -552,7 +562,11 @@ impl TrainerScreen {
             _ => None,
         };
         if input.cursor != self.cursor {
-            self.hovered = entry(under);
+            let over = entry(under);
+            if over != self.hovered && over != self.asking {
+                self.asking = None;
+            }
+            self.hovered = over;
         }
         self.cursor = input.cursor;
         let page = visible.saturating_sub(1).max(1);
@@ -571,6 +585,7 @@ impl TrainerScreen {
                 let again = self.clicked == Some(i);
                 self.clicked = Some(i);
                 self.selected = i;
+                self.asking = self.asking.filter(|&a| a == i);
                 self.hovered = Some(i);
                 if input.right_click || again {
                     self.train(ch, len, &mut out);
@@ -585,7 +600,8 @@ impl TrainerScreen {
         out
     }
 
-    /// Trains the selected entry and says how it went.
+    /// Trains the selected entry and says how it went. One of a pick that
+    /// could be learned is only asked about the first time.
     fn train(&mut self, ch: &mut Character, len: usize, out: &mut TrainerOutcome) {
         let i = self.selected;
         if i >= len {
@@ -594,6 +610,16 @@ impl TrainerScreen {
             return;
         }
         let before = ch.currency;
+        let asked = self.asking.take() == Some(i);
+        if !asked
+            && let Some(def) = training::catalogue(ch.class).get(i)
+            && training::rival(ch.class, i).is_some()
+            && entry_state(ch, i, def) == PerkState::Trainable
+            && before >= def.price
+        {
+            self.asking = Some(i);
+            return;
+        }
         match training::train(ch, i) {
             Ok(()) => {
                 let paid = before.saturating_sub(ch.currency);
@@ -658,16 +684,38 @@ impl TrainerScreen {
                 break;
             };
             let state = entry_state(ch, i, def);
-            draw_row(&l, ui, *r, def, state, ch);
+            let word = if state == PerkState::Trainable && is_picked(defs, i) {
+                ("Pick one", GOLD)
+            } else {
+                state_word(state)
+            };
+            draw_row(&l, ui, *r, def, (state, word), ch);
             if i + 1 < len && row_i + 1 < l.list.visible() {
                 let y = r.bottom() + (PITCH - ROW) / 2.0 * k;
-                ui.rect(r.x, y, r.w, k, CELL_SHADE);
+                if is_second(defs, i + 1) {
+                    let at = or_rect(&l, *r);
+                    f.label().draw(ui, at.x, at.y, DIM_TEXT, OR);
+                } else {
+                    ui.rect(r.x, y, r.w, k, CELL_SHADE);
+                }
             }
         }
 
-        let target = self.status_target();
-        let (text, note) = status(ch, defs, target);
-        f.draw_status(ui, text, self.notice.text(), note);
+        // The status bar: the question, else what is under the mouse or
+        // selected.
+        let asked = self.asking.and_then(|i| pick_question(ch, defs, i));
+        let (text, message, note) = match &asked {
+            Some((question, closes)) => (
+                (question.clone(), BAD, String::new(), Vec::new()),
+                Some(closes.as_str()),
+                None,
+            ),
+            None => {
+                let (text, note) = status(ch, defs, self.status_target());
+                (text, self.notice.text(), note)
+            }
+        };
+        f.draw_status(ui, text, message, note);
         f.draw_hints(ui, TRAINER_HINTS, TRAINER_HINTS_SHORT);
         let rect_of = |i: usize| (i < len).then(|| l.list.row(scroll, i)).flatten();
         if let Some(r) = rect_of(self.selected) {
@@ -683,18 +731,51 @@ impl TrainerScreen {
     }
 }
 
+/// What stands between the two of a pick.
+const OR: &str = "or";
+
+/// Where [`OR`] goes for a pick whose first row is `r`: in the level's
+/// column, between the one level and the other, which are the same.
+fn or_rect(l: &TrainerLayout, r: Rect) -> Rect {
+    let (k, lt) = (l.frame.k(), l.frame.label());
+    let w = lt.width(OR);
+    let mid = r.bottom() + (PITCH - ROW) / 2.0 * k;
+    let y = (mid - lt.height() / 2.0).floor();
+    Rect::new(l.row(r).level_right - w, y, w, lt.height())
+}
+
+/// Whether entry `i` of `defs` is the second of a pick: the one before it
+/// needs the same level.
+fn is_second(defs: &[PerkDef], i: usize) -> bool {
+    i > 0 && i < defs.len() && defs[i - 1].level == defs[i].level
+}
+
+/// Whether entry `i` of `defs` is either of a pick.
+fn is_picked(defs: &[PerkDef], i: usize) -> bool {
+    is_second(defs, i) || is_second(defs, i + 1)
+}
+
+/// What is asked before entry `i` of `defs`, one of a pick, is learned: the
+/// question, and what comes of it.
+fn pick_question(ch: &Character, defs: &[PerkDef], i: usize) -> Option<(String, String)> {
+    let other = training::rival(ch.class, i)?;
+    Some((
+        format!("Learn {} for good?", defs.get(i)?.name),
+        format!("Closes {}. Enter or click again", defs.get(other)?.name),
+    ))
+}
+
 /// What an empty list says.
 pub const NOTHING_TO_TEACH: &str = "Nothing to teach";
 
-/// The note over the list: how many are ready, else when the next comes,
-/// else that all is learned.
+/// The note over the list: how many are ready, a pick counted once, else
+/// when the next comes, else that all is learned.
 fn list_note(ch: &Character, defs: &[PerkDef]) -> (String, Color) {
     let states: Vec<_> = (0..defs.len())
         .map(|i| entry_state(ch, i, &defs[i]))
         .collect();
-    let ready = states
-        .iter()
-        .filter(|&&s| s == PerkState::Trainable)
+    let ready = (0..defs.len())
+        .filter(|&i| states[i] == PerkState::Trainable && !is_second(defs, i))
         .count();
     let next = states
         .iter()
@@ -766,14 +847,14 @@ fn state_word(state: PerkState) -> (&'static str, Color) {
 }
 
 /// One entry: its sigil in a well framed in its state's colour, the name
-/// and what it does (for a skill, [`skill_row`]'s pieces), the state, the
-/// level it needs and the price, for `ch`.
+/// and what it does (for a skill, [`skill_row`]'s pieces), the state in a
+/// word, the level it needs and the price, for `ch`.
 fn draw_row(
     l: &TrainerLayout,
     ui: &mut Ui,
     r: Rect,
     def: &PerkDef,
-    state: PerkState,
+    (state, (word, word_color)): (PerkState, (&str, Color)),
     ch: &Character,
 ) {
     let f = &l.frame;
@@ -814,7 +895,6 @@ fn draw_row(
         small.draw(ui, p.text_x, p.line2 + 2.0 * k, line_color, &line);
     }
 
-    let (word, word_color) = state_word(state);
     let word = label.fit(word, STATE_COL * k);
     let mid = p.line1 + (body.height() - label.height()) / 2.0;
     label.draw_right(ui, p.state_right, mid, word_color, &word);
@@ -879,7 +959,7 @@ pub(crate) fn key_tag(skill: Skill) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{items::Class, shop_ui::price_width};
+    use crate::{inventory_ui as inv, items::Class, shop_ui::price_width};
 
     const SIZES: [(u32, u32); 6] = [
         (1280, 720),
@@ -935,6 +1015,15 @@ mod tests {
         training::refresh(&mut want);
         let result = training::train(&mut want, i);
         s.selected = i;
+        if result.is_ok() && training::rival(ch.class, i).is_some() {
+            // One of a pick is asked about first, and nothing is done yet.
+            let before = ch.clone();
+            let asked = s.update(ch, &press(|i| i.activate = true), 0.016);
+            assert_eq!(asked, TrainerOutcome::default());
+            training::refresh(ch);
+            assert_eq!(ch.currency, before.currency);
+            assert_eq!(s.asking, Some(i));
+        }
         let out = s.update(ch, &press(|i| i.activate = true), 0.016);
         assert_eq!(*ch, want);
         match result {
@@ -1246,6 +1335,128 @@ mod tests {
     }
 
     #[test]
+    fn one_of_a_pick_is_asked_about_and_moving_off_it_forgets() {
+        let class = Class::Mage;
+        let defs = training::catalogue(class);
+        let first = defs.iter().position(|d| d.level == 11).unwrap();
+        let ready = || {
+            let mut ch = Character::new("Tester", class);
+            (ch.level, ch.currency) = (11, 100_000);
+            let mut s = TrainerScreen::new();
+            s.selected = first;
+            s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+            assert_eq!(s.asking, Some(first));
+            assert_eq!(ch.perks[first].state, PerkState::Trainable);
+            (ch, s)
+        };
+        let row = |s: &TrainerScreen, i| {
+            let l = TrainerLayout::new(1280, 720);
+            l.list.row(s.scroll, i).unwrap().center()
+        };
+        // The keys, the mouse, another click and coming back all forget it.
+        let (mut ch, mut s) = ready();
+        s.update(&mut ch, &press(|i| i.down = true), 0.016);
+        s.update(&mut ch, &press(|i| i.up = true), 0.016);
+        assert_eq!((s.asking, s.selected()), (None, first));
+        let (mut ch, mut s) = ready();
+        let away = row(&s, first - 1);
+        s.update(&mut ch, &press(|i| i.cursor = Some(away)), 0.016);
+        assert_eq!(s.asking, None);
+        let (mut ch, mut s) = ready();
+        let on = row(&s, first);
+        s.update(&mut ch, &press(|i| i.cursor = Some(on)), 0.016);
+        assert_eq!(s.asking, Some(first));
+        s.update(&mut ch, &press(|i| i.cursor = Some(Vec2::ONE)), 0.016);
+        assert_eq!(s.asking, None);
+        let (mut ch, mut s) = ready();
+        s.opened();
+        assert!(
+            !s.update(&mut ch, &press(|i| i.activate = true), 0.016)
+                .trained
+        );
+        // Asked for again it is learned, and the other closed for good.
+        let (mut ch, mut s) = ready();
+        let out = s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert!(out.trained);
+        assert_eq!(ch.perks[first].state, PerkState::Trained);
+        assert_eq!(ch.perks[first + 1].state, PerkState::Closed);
+        s.selected = first + 1;
+        assert!(
+            !s.update(&mut ch, &press(|i| i.activate = true), 0.016)
+                .trained
+        );
+        assert_eq!(s.asking, None);
+        // A perk everyone learns is not asked about.
+        assert!(pick_question(&ch, defs, 0).is_none());
+    }
+
+    #[test]
+    fn a_pick_s_rows_are_a_pair_and_what_is_asked_of_them_fits() {
+        for class in Class::ALL {
+            let defs = training::catalogue(class);
+            let ch = Character::new("Tester", class);
+            for i in 0..defs.len() {
+                let rival = training::rival(class, i);
+                assert_eq!(is_picked(defs, i), rival.is_some(), "{class:?} {i}");
+                assert_eq!(is_second(defs, i), rival.is_some_and(|r| r < i));
+            }
+            for (w, h) in SIZES {
+                let l = TrainerLayout::new(w, h);
+                let f = &l.frame;
+                let room = f.status.w - 24.0 * f.k();
+                for i in 0..defs.len() {
+                    let Some((question, closes)) = pick_question(&ch, defs, i) else {
+                        continue;
+                    };
+                    assert!(f.body().width(&question) <= room, "{w}x{h}: {question}");
+                    assert!(f.body().width(&closes) <= room, "{w}x{h}: {closes}");
+                }
+                assert!(f.label().width("Pick one") <= STATE_COL * f.k());
+                // The "or" lies between the words of the one row and the
+                // other's, in the column of their levels.
+                let (a, b) = (l.list.rows[0], l.list.rows[1]);
+                let or = or_rect(&l, a);
+                let level = |r: Rect| l.row(r).line1;
+                assert!(or.y >= level(a) + f.body().height(), "{w}x{h}");
+                assert!(or.bottom() <= level(b), "{w}x{h}");
+                assert!(or.x > a.x && or.right() < a.right(), "{w}x{h}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_status_bar_has_the_whole_of_what_every_entry_does() {
+        for (w, h) in SIZES {
+            let f = TrainerLayout::new(w, h).frame;
+            let room = f.status.w - 24.0 * f.k();
+            for class in Class::ALL {
+                let defs = training::catalogue(class);
+                let mut ch = Character::new("Tester", class);
+                // Out of reach, ready with too little to pay, and learned:
+                // each has another note beside it.
+                for level in [1, 20] {
+                    ch.level = level;
+                    training::refresh(&mut ch);
+                    for i in 0..defs.len() {
+                        let ((_, _, detail, _), note) = status(&ch, defs, i);
+                        let note = note.map(|(note, _)| note);
+                        let (_, lt, lines) =
+                            inv::status_detail(&f.kit, room, &detail, note.as_deref());
+                        let whole: Vec<&str> = detail.split_whitespace().collect();
+                        let said = lines.join(" ");
+                        let said: Vec<&str> = said.split_whitespace().collect();
+                        assert_eq!(said, whole, "{class:?} {} at {w}x{h}", defs[i].name);
+                        // Under the title and inside of the plate.
+                        let two = lt.height() + 11.0 * f.k();
+                        let top = f.status.y + 27.0 * f.k();
+                        assert!(lines.len() < 2 || top + two <= f.status.bottom());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn refusals_change_nothing() {
         for class in Class::ALL {
             for (i, def) in training::catalogue(class).iter().enumerate() {
@@ -1368,6 +1579,11 @@ mod tests {
             // A click chooses; a second trains.
             let out = s.update(&mut ch, &click(row, true), 0.016);
             assert_eq!((s.selected(), out.trained), (last, false));
+            // (Of a pick, a second asks and a third does.)
+            if is_picked(defs, last) {
+                let out = s.update(&mut ch, &click(row, true), 0.016);
+                assert_eq!((s.asking, out.trained), (Some(last), false), "{w}x{h}");
+            }
             let out = s.update(&mut ch, &click(row, true), 0.016);
             assert!(out.trained && out.spent == defs[last].price, "{w}x{h}");
             // A right click trains at once.
