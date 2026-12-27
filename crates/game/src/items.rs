@@ -946,9 +946,16 @@ impl Inventory {
     /// again: nothing is moved to make room and nothing else is taken off.
     /// False, and nothing changes, if there is no such cell, it is taken,
     /// or `item` is not a thing that goes there (see
-    /// [`Inventory::check_fits`]).
+    /// [`Inventory::check_fits`]) with what the other hand holds.
     pub fn restore(&mut self, place: Place, item: Item) -> bool {
-        if Self::check_fits(&item, place).is_err() {
+        let hands_full = match place {
+            Place::Equipped(Slot::MainHand) => {
+                item.two_handed() && self.equipped(Slot::OffHand).is_some()
+            }
+            Place::Equipped(Slot::OffHand) => self.off_hand_blocked(),
+            _ => false,
+        };
+        if hands_full || Self::check_fits(&item, place).is_err() {
             return false;
         }
         match self.cell_mut(place) {
@@ -2569,6 +2576,17 @@ mod tests {
         let mut ids = ItemIds::starting_at(u32::MAX);
         assert_eq!(ids.next(), ItemId(u32::MAX));
         assert_eq!(ids.next(), ItemId(1));
+    }
+
+    #[test]
+    fn a_pack_laid_out_again_keeps_the_two_hand_rule() {
+        let mut inv = Inventory::new();
+        assert!(inv.restore(MAIN, greataxe(1)));
+        assert!(!inv.restore(OFF, shield(2)));
+        let mut inv = Inventory::new();
+        assert!(inv.restore(OFF, shield(2)));
+        assert!(!inv.restore(MAIN, greataxe(1)));
+        assert!(inv.restore(MAIN, sword(3)));
     }
 
     #[test]
