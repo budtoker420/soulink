@@ -6,7 +6,11 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
-## Unreleased
+## 0.6.0, pre-alpha (27 December 2026)
+
+The eighth release, and still a pre-alpha. It is about gear: uncommon finds and
+better now carry modifiers to build a character around, and there are three new
+enchants. The flintlock's shot is a proper blast of fire and smoke.
 
 ### 27 December 2026
 
@@ -20,9 +24,10 @@ figures quoted are the ones in force when that day's work landed; the spec
 - **Skills, companions and poison can be built for**: gear can make skills
   ready sooner, a raised skeleton or a deckhand hit harder and a Rogue's
   poison bite deeper. The last two are only found by those who can use them.
-- **The same modifier on several pieces adds up, to a cap**, and multiplies
-  with perks and traits. A random kit is about as strong as it was; one hunted
-  for deals some 15 to 25% more than that.
+- **The same modifier on several pieces adds up**, most of them to a cap, and
+  multiplies with perks and traits. A random kit deals about what it did, with
+  up to a tenth less health deep down; one hunted for deals some 10 to 25%
+  more than that.
 - The item card, the comparison with what is worn and the character screen all
   tell of them. Gear in an old save is as it was.
 - [docs/DESIGN.md](docs/DESIGN.md) is new: the rules for how the game's systems
@@ -32,12 +37,24 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 - **Contagion** (melee weapons, staves, wands and foci, for a Rogue or a
   Necromancer): an enemy that dies poisoned or Death Marked hands 40 to 70% of
-  it on to the nearest one.
+  it on to the nearest one within 3 tiles.
 - **Feint** (cloaks, legs and feet): dodging through a blow throws whoever
-  swung it off balance, 30 to 50% as much as a parry would. Now a Ranger or a
-  Mage can stagger what is on them too.
+  swung it off balance, 30 to 50% as much as a parry would. Now those who
+  cannot parry, a Ranger or a Mage, have an answer to a blow too.
 - **Resolve** (shields, shoulders and chests): a blocked blow takes 3 to 6% of
-  its wait off every skill.
+  its wait off every skill, once a second at most, and not while Iron Body or
+  Second Nature is up.
+
+#### The flintlock goes off like one
+
+- **The Swashbuckler's pistol (Parrrley) is a blast**: a torn star of fire off
+  the muzzle, a flame up out of the pan, burning grains down the hall, a cloud
+  of powder smoke that rolls aside, a harder kick and a light that fills the
+  room.
+- **It is the loudest thing in the game**: a crack, then a low boom that rolls
+  off down the halls.
+- **The bullet bites**: chips, sparks and dust off a wall, and sparks off
+  whoever it hits.
 
 ## 0.5.2, pre-alpha (27 December 2026)
 
