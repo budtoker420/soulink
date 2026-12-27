@@ -20,6 +20,14 @@ pub const BEDS: usize = 12;
 const BED_GLIDE: f32 = 0.09;
 /// A bed quieter than this has faded out: -80 dB.
 const BED_SILENT: f32 = 1e-4;
+/// The beds make way for what happens: once the voices together peak over
+/// the first of these they are turned down, and at the second as far as
+/// [`DUCKED`], so that a big blow lands in a hush.
+const DUCK_FROM: f32 = 0.1;
+const DUCK_FULL: f32 = 0.45;
+const DUCKED: f32 = 0.4;
+/// Seconds they take to come all the way back up.
+const DUCK_RELEASE: f32 = 0.7;
 /// Extra slots for stolen voices to fade out in, so stealing never clicks.
 const FADING_SLOTS: usize = 8;
 /// Seconds a stolen voice takes to fade out.
@@ -387,7 +395,8 @@ impl Bed {
     }
 
     /// Adds `frames` frames of this bed into the dry buses and the send,
-    /// gliding a share `k` of the way to where it was steered each frame.
+    /// gliding a share `k` of the way to where it was steered each frame,
+    /// and turned down from `duck.0` at the first to `duck.1` by the last.
     fn mix(
         &mut self,
         left: &mut [f32],
@@ -395,6 +404,7 @@ impl Bed {
         send: &mut [f32],
         frames: usize,
         k: f32,
+        duck: (f32, f32),
         out_rate: f32,
     ) {
         let Some(clip) = &self.clip else { return };
@@ -412,6 +422,7 @@ impl Bed {
             } else {
                 self.lp_state = s;
             }
+            s *= duck.0 + (duck.1 - duck.0) * (f + 1) as f32 / frames as f32;
             left[f] += s * self.now.gain_l;
             right[f] += s * self.now.gain_r;
             send[f] += s * self.now.level() * 0.5 * self.now.send;
@@ -661,6 +672,8 @@ pub struct Mixer {
     beds: Vec<Bed>,
     /// The share of the way a bed glides each frame.
     bed_glide: f32,
+    /// The gain the beds are turned down to for the voices.
+    duck: f32,
     reverb: Reverb,
     master: Master,
     left: Vec<f32>,
@@ -679,6 +692,7 @@ impl Mixer {
             voices: Vec::with_capacity(MAX_VOICES + FADING_SLOTS),
             beds: (0..BEDS).map(|_| Bed::empty()).collect(),
             bed_glide: 1.0 - (-1.0 / (BED_GLIDE * rate)).exp(),
+            duck: 1.0,
             reverb: Reverb::new(rate),
             master: Master::new(rate),
             left: vec![0.0; BLOCK],
@@ -796,10 +810,16 @@ impl Mixer {
             v.mix(l, r, s, frames);
         }
         self.voices.retain(|v| !v.done());
+        let loud = l.iter().chain(r.iter()).fold(0.0f32, |a, x| a.max(x.abs()));
+        let over = ((loud - DUCK_FROM) / (DUCK_FULL - DUCK_FROM)).clamp(0.0, 1.0);
+        // Down within the block, back up slowly.
+        let back = self.duck + frames as f32 / (DUCK_RELEASE * self.rate);
+        let duck = (1.0 - (1.0 - DUCKED) * over).min(back);
         let (k, rate) = (self.bed_glide, self.rate);
         for b in &mut self.beds {
-            b.mix(l, r, s, frames, k, rate);
+            b.mix(l, r, s, frames, k, (self.duck, duck), rate);
         }
+        self.duck = duck;
         self.reverb.process(
             &self.send[..frames],
             &mut self.wet_l[..frames],
@@ -1366,6 +1386,29 @@ mod tests {
         let left = render(&mut m, 480);
         let peak = left.iter().fold(0.0f32, |a, x| a.max(x.abs()));
         assert!(peak < 1e-4, "{peak}");
+    }
+
+    #[test]
+    fn the_beds_make_way_for_a_loud_voice_and_come_back() {
+        let side = |pan: f32| Play { pan, ..dry() };
+        let mut m = Mixer::new(RATE);
+        // The bed all on the left, the voice all on the right, so that each
+        // can be heard alone.
+        m.bed(0, Some(round(4800, 20, 0.05)), side(-1.0));
+        let left = |out: &[f32]| energy(out.iter().step_by(2).copied());
+        render(&mut m, RATE as usize);
+        let alone = left(&render(&mut m, 4800));
+        m.play(tone(RATE as usize / 4, 0.02, 440.0), side(1.0));
+        let quiet = left(&render(&mut m, 4800));
+        assert!((quiet / alone - 1.0).abs() < 0.05, "a small sound ducks it");
+        render(&mut m, RATE as usize);
+        m.play(tone(RATE as usize / 4, 0.7, 440.0), side(1.0));
+        render(&mut m, 2400);
+        let under = left(&render(&mut m, 4800));
+        assert!(under < 0.3 * alone, "{under} under, {alone} alone");
+        render(&mut m, RATE as usize);
+        let after = left(&render(&mut m, 4800));
+        assert!((after / alone - 1.0).abs() < 0.05, "{after} {alone}");
     }
 
     #[test]
