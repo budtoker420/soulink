@@ -173,6 +173,19 @@ pub(super) fn tight(throat: Throat) -> Throat {
     }
 }
 
+/// `throat` drawn tight and cracked right through, for what is chittered or
+/// snickered: no two pulses of it alike, and nothing in it narrow enough to
+/// ring. A catch of a smooth voice, cut short, is only a bubble.
+fn cracked(throat: Throat) -> Throat {
+    let throat = tight(throat);
+    Throat {
+        formants: throat.formants.map(|(f, bw, a)| (f, 1.8 * bw, a)),
+        rough: 0.75,
+        jitter: 0.06,
+        ..throat
+    }
+}
+
 /// A point on a voice's line: at `at` seconds it is at `hz`, `loud`
 /// (0..1), `voiced` (0 is all breath, 1 all voice) and `mouth` (scales the
 /// two lowest formants: below 1 closing, above 1 opening wide).
@@ -661,10 +674,12 @@ pub(super) fn tell_skeleton(d: &mut Dice) -> Vec<f32> {
     thick(l, 1.3, 6000.0)
 }
 
-/// A thin chitter climbing to the bite, over inside a rat's short windup.
+/// A thin chitter climbing to the bite, over inside a rat's short windup: a
+/// ragged little voice cut up by its own teeth. Smooth, each catch of it
+/// would be a bubble.
 pub(super) fn tell_rat(d: &mut Dice) -> Vec<f32> {
-    let throat = rat_throat(d);
-    let base = d.vary(640.0, 0.08);
+    let throat = cracked(rat_throat(d));
+    let base = d.vary(460.0, 0.08);
     let mut l = Layers::new();
     let n = d.int(4, 5);
     for k in 0..n {
@@ -675,9 +690,12 @@ pub(super) fn tell_rat(d: &mut Dice) -> Vec<f32> {
             key(0.012, hz, 1.0, 1.0, 1.05),
             key(0.042, hz * 0.92, 0.0, 0.8, 0.95),
         ];
-        l.add(&voice(d, &throat, &keys), 0.042 * k as f32, 0.45 + 0.55 * u);
+        let (at, loud) = (0.042 * k as f32, 0.45 + 0.55 * u);
+        l.add(&voice(d, &throat, &keys), at, loud);
+        let f = d.range(2300.0, 3000.0);
+        l.add(&tick(d, f, 0.014), at, 0.8 * loud);
     }
-    darken(&l, 5500.0)
+    thick(l, 1.8, 5500.0)
 }
 
 pub(super) fn tell_ghoul(d: &mut Dice) -> Vec<f32> {
@@ -1303,16 +1321,25 @@ pub(super) fn idle_skeleton(d: &mut Dice) -> Vec<f32> {
 pub(super) fn idle_rat(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     let mut at = 0.0;
+    let nose = d.vary(1500.0, 0.1);
     for _ in 0..d.int(4, 7) {
         let long = d.range(0.045, 0.07);
-        let sniff = rustle(d, long, 900.0, 3200.0, |t| bump(t, 0.0, 0.6 * long, long));
-        l.add(&sniff, at, d.range(0.5, 1.0));
+        let air = rustle(d, long, 700.0, 3200.0, |t| bump(t, 0.0, 0.6 * long, long));
+        // Heard through its nose, not as bare air.
+        let hz = nose * d.vary(1.0, 0.08);
+        let loud = d.range(0.3, 0.6);
+        l.add(&filter(&air, Shape::BandPass, hz, 4.0), at, loud);
+        l.add(
+            &filter(&air, Shape::BandPass, 1.8 * hz, 5.0),
+            at,
+            0.6 * loud,
+        );
         at += long + d.range(0.02, 0.06);
     }
-    for _ in 0..d.int(2, 4) {
+    for _ in 0..d.int(3, 5) {
         let f = d.range(1500.0, 2600.0);
         let click = tick(d, f, 0.012);
-        l.add(&click, d.range(0.0, at), d.range(0.1, 0.25));
+        l.add(&click, d.range(0.0, at), d.range(0.25, 0.6));
     }
     let throat = rat_throat(d);
     let hz = d.vary(700.0, 0.08);
@@ -1321,7 +1348,7 @@ pub(super) fn idle_rat(d: &mut Dice) -> Vec<f32> {
         key(0.03, hz * 1.1, 1.0, 0.8, 1.0),
         key(0.08, hz, 0.0, 0.5, 0.95),
     ];
-    l.add(&voice(d, &throat, &keys), at, 0.25);
+    l.add(&voice(d, &throat, &keys), at, 0.4);
     darken(&l, 5000.0)
 }
 
@@ -1950,13 +1977,11 @@ pub(super) fn throw_imp(d: &mut Dice) -> Vec<f32> {
 const DRAWN_IN: f32 = 0.235;
 
 /// An imp about to blink: a snicker sucked in through its teeth, three
-/// quick catches climbing, and the air drawn in after it, cut off short as
+/// quick cracked catches climbing, and the embers on its hide spitting
+/// faster and louder as the air is drawn in over them, all cut off short as
 /// it goes.
 pub(super) fn draw_in_imp(d: &mut Dice) -> Vec<f32> {
-    let throat = Throat {
-        breath: 0.55,
-        ..imp_throat(d)
-    };
+    let throat = cracked(imp_throat(d));
     let p = d.vary(1.0, 0.06);
     let notes = [
         (300.0 * p, 0.066, 0.4),
@@ -1966,32 +1991,30 @@ pub(super) fn draw_in_imp(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&laugh(d, &throat, &notes), 0.01, 0.9);
     let drawn = |t: f32| (t / DRAWN_IN).clamp(0.0, 1.0);
-    let hi = d.vary(2700.0, 0.08);
-    let raw = pink(d, samples(DRAWN_IN));
-    let mut air = sweep(
-        &raw,
-        Shape::BandPass,
-        |t| 600.0 + (hi - 600.0) * drawn(t).powf(1.5),
-        |_| 1.6,
-    );
-    shape(&mut air, |t| {
-        let shut = 1.0 - ((t - 0.93 * DRAWN_IN) / (0.07 * DRAWN_IN)).clamp(0.0, 1.0);
-        drawn(t).powf(1.6) * shut
+    let embers = grains(d, 0.93 * DRAWN_IN, 170.0, (800.0, 3000.0), 0.0035, |t| {
+        drawn(t).powf(1.4)
     });
-    l.add(&air, 0.0, 0.7);
-    darken(&l, 5200.0)
+    l.add(&embers, 0.0, 0.6);
+    let mut air = rustle(d, DRAWN_IN, 500.0, 1900.0, |t| drawn(t).powf(1.6));
+    shape(&mut air, |t| {
+        1.0 - bump(t, 0.9 * DRAWN_IN, DRAWN_IN, 1.1 * DRAWN_IN)
+    });
+    l.add(&air, 0.0, 0.2);
+    thick(l, 1.6, 5200.0)
 }
 
-/// An imp gone: the air closing on where it was, a small soft pop with
-/// nothing sharp in it.
+/// An imp gone: the air clapping shut on where it was, a dull heavy knock
+/// with no note in it, and a few embers left to tick out.
 pub(super) fn gone_imp(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     let shut = d.range(0.014, 0.02);
-    let inward = rustle(d, shut + 0.012, 400.0, 1700.0, |t| {
-        bump(t, 0.0, shut, shut + 0.012)
-    });
-    l.add(&inward, 0.0, 0.3);
-    l.add(&slump(d, 400.0, 170.0, 0.015, 1300.0, 0.5), shut, 1.0);
+    let clap = strike(d, 0.003, 1600.0);
+    let f = d.vary(210.0, 0.08);
+    let shutting = solid(d, &clap, f, &[1.0, 1.47, 1.93], 0.06, 1500.0);
+    l.add(&shutting, shut, 1.0);
+    l.add(&heft(d, 95.0, 210.0, 0.022), shut, 0.4);
+    drive(&mut l.buf, 1.6);
+    crackle(d, &mut l, shut + 0.02, shut + 0.13, |_| 45.0, 0.16);
     darken(&l, 2200.0)
 }
 
@@ -2050,15 +2073,17 @@ pub(super) fn gob_lands(d: &mut Dice) -> Vec<f32> {
     darken(&l, 4200.0)
 }
 
-/// The floor burning whoever stands on it: a lick of flame and a sizzle,
-/// short, for it comes again and again.
+/// The floor burning whoever stands on it: a lick of flame, and fat and
+/// leather spitting in it, short, for it comes again and again.
 pub(super) fn singe(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     let lick = blaze(d, 0.3, 160.0, 1100.0, |t| ad(t, 0.02, 0.07));
     l.add(&lick, 0.0, 0.8);
-    let hiss = rustle(d, 0.32, 1500.0, 4200.0, |t| ad(t, 0.03, 0.08));
-    l.add(&hiss, 0.01, 0.35);
-    crackle(d, &mut l, 0.02, 0.24, |_| 26.0, 0.3);
+    let spits = grains(d, 0.32, 150.0, (900.0, 3400.0), 0.004, |t| {
+        ad(t, 0.02, 0.09)
+    });
+    l.add(&spits, 0.01, 0.6);
+    crackle(d, &mut l, 0.02, 0.24, |_| 26.0, 0.4);
     darken(&l, 5000.0)
 }
 
