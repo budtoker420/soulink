@@ -4036,13 +4036,17 @@ impl Combat {
                         near.retain(|tile| {
                             !packed.contains(tile) && floor.traps.iter().all(|t| t.plate != *tile)
                         });
-                        if spawn.kind == SpawnKind::Elite || near.len() + 1 < pack.least {
+                        let lever = |tile| floor.gates.iter().any(|g| g.lever.at == tile);
+                        let free = near.iter().filter(|&&tile| !lever(tile)).count();
+                        if spawn.kind == SpawnKind::Elite || free + 1 < pack.least {
                             kind = bestiary::loner(Rank::Ordinary);
                         } else {
                             let more = pack.size(&mut packs) - 1;
                             near.truncate(PACK_SPREAD.max(more));
                             packs.shuffle(&mut near);
-                            for &(x, y) in near.iter().take(more) {
+                            // Passed over only now, so that a pack that never
+                            // drew a lever's tile stands where it always did.
+                            for &(x, y) in near.iter().filter(|&&t| !lever(t)).take(more) {
                                 let at = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
                                 packed.push((x, y));
                                 rest.push(Enemy {
@@ -7319,6 +7323,53 @@ mod tests {
         // They got there and fought.
         assert!(count(&events, |e| matches!(e, Event::PlayerHit { .. })) > 0);
         assert!(count(&events, |e| matches!(e, Event::EnemyDied { .. })) > 0);
+    }
+
+    #[test]
+    fn none_of_a_pack_starts_where_a_lever_is_pulled() {
+        let mut floor = Floor::from_ascii(&[
+            "##########",
+            "#@.......#",
+            "########.#",
+            "#....#...#",
+            "#....+...#",
+            "#....#####",
+            "##########",
+        ]);
+        floor.rooms = vec![dungeon::Room {
+            x: 1,
+            y: 3,
+            w: 4,
+            h: 3,
+            secret: false,
+        }];
+        floor.spawns = vec![dungeon::Spawn {
+            x: 2,
+            y: 4,
+            kind: SpawnKind::Enemy,
+        }];
+        floor.gates = vec![dungeon::Gate {
+            door: (0, 0),
+            lever: dungeon::Lever {
+                at: (2, 3),
+                face: (0, -1),
+            },
+            vault: None,
+        }];
+        let mut packs = 0;
+        for seed in 0..200 {
+            let mut c = Combat::new();
+            c.populate(&floor, seed);
+            let Some(pack) = c.enemies[0].kind.def().pack else {
+                continue;
+            };
+            packs += 1;
+            assert!((pack.least..=pack.most).contains(&c.enemies.len()));
+            for e in &c.enemies {
+                assert_ne!(e.pos, tile_centre((2, 3)), "seed {seed}: {:?}", e.kind);
+            }
+        }
+        assert!(packs > 20, "{packs}");
     }
 
     #[test]
