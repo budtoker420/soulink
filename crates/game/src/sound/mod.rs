@@ -31,7 +31,7 @@ pub use library::{LOOP_RATE, LoopId, SoundId};
 
 use crate::{
     bestiary::Rank,
-    combat::{Chest, EnemyKind, Event, Feat, ShotKind, Stroke},
+    combat::{Chest, EnemyKind, Event, Feat, ShotKind, Stroke, UNBIND_RADIUS},
     decor::{PropKind, Stuff},
     enchants::Enchant,
     gear::{Base, Make},
@@ -927,6 +927,53 @@ impl Cries {
     }
 }
 
+/// Seconds a passive's cue keeps the next one waiting, whichever it is of:
+/// some work at every blow, and a quick weapon's would be a rattle. And how
+/// loud it is: with the enchants, under any blow.
+const PERK_REST: f32 = 1.5;
+const PERK_GAIN: f32 = 0.5;
+/// Seconds between the drips off the bleeding, however many there are and
+/// though each bleeds twice a second.
+const BLED_REST: f32 = 1.3;
+const BLED_GAIN: f32 = 0.4;
+
+/// What the player's passives make heard by themselves, seldom enough to be
+/// a hint and not a noise. An event cannot say when the last was heard, so
+/// that is kept here, beside [`cues_for`] and not in it.
+#[derive(Debug, Clone, Default)]
+pub struct Hints {
+    /// Seconds until a passive is heard again, and until the bleeding are.
+    perk: f32,
+    bled: f32,
+}
+
+impl Hints {
+    /// What is heard of one tick's `events`, `dt` seconds after the last: a
+    /// small glitter as a passive does its work, and a wet drop, lower than
+    /// poison's, off one that bleeds.
+    pub fn tick(&mut self, events: &[Event], dt: f32) -> Vec<Cue> {
+        self.perk = (self.perk - dt).max(0.0);
+        self.bled = (self.bled - dt).max(0.0);
+        let mut out = Vec::new();
+        for event in events {
+            match *event {
+                Event::Perk { .. } if self.perk <= 0.0 => {
+                    self.perk = PERK_REST;
+                    let cue = Cue::new(SoundId::Surge).gain(PERK_GAIN);
+                    out.push(cue.delay(ENCHANT_AFTER_BLOW));
+                }
+                Event::Bled { pos, .. } if self.bled <= 0.0 => {
+                    self.bled = BLED_REST;
+                    let cue = Cue::new(SoundId::Drip).gain(BLED_GAIN);
+                    out.push(cue.at(pos).rate(0.65));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+}
+
 /// Seconds before one of `kind` that has cried out does so again.
 fn rest(kind: EnemyKind) -> f32 {
     if kind.is_boss_tier() {
@@ -1608,11 +1655,25 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 );
             }
             Event::Marked { pos, .. } => out.push(Cue::new(SoundId::MarkSettles).at(pos)),
+            // These come too often to be heard each time: see [`Hints`].
+            Event::Perk { .. } | Event::Bled { .. } => {}
+            // A passive's blast: the raised's burst, higher and drier for a
+            // small one and as deep for one as wide.
+            Event::Blast { pos, radius } => {
+                burst = true;
+                let size = (radius / UNBIND_RADIUS).clamp(0.0, 1.0);
+                out.push(
+                    Cue::new(SoundId::RaisedBurst)
+                        .at(pos)
+                        .gain(0.4 + 0.5 * size)
+                        .rate(MAX_REPITCH - (MAX_REPITCH - 1.0) * size)
+                        .delay(RAISED_SPREAD * raised_burst as f32),
+                );
+                raised_burst += 1;
+            }
             // The raised going off, one after another and each from where it
             // stood; what they catch is heard under it.
-            // What a passive sets off is told by what it does.
-            Event::Perk { .. } | Event::Bled { .. } => {}
-            Event::AllyBurst { pos, .. } | Event::Blast { pos, .. } => {
+            Event::AllyBurst { pos, .. } => {
                 burst = true;
                 let soft = if raised_burst == 0 { 1.0 } else { 0.85 };
                 out.push(
@@ -2295,6 +2356,8 @@ pub struct Sfx {
     muted: bool,
     /// Who has cried out in pain lately.
     cries: Cries,
+    /// The passives' own small sounds.
+    hints: Hints,
     /// A heavy swing is being held back.
     charging: bool,
     /// The dungeon's own noise, from one tick to the next.
@@ -2428,8 +2491,9 @@ impl Sfx {
         if !self.ready() {
             return;
         }
-        let cries = self.cries.tick(events, dt);
-        for cue in cues_for(events, hand).into_iter().chain(cries) {
+        let mut apart = self.cries.tick(events, dt);
+        apart.extend(self.hints.tick(events, dt));
+        for cue in cues_for(events, hand).into_iter().chain(apart) {
             let blocked = cue.at.is_some_and(&occluded);
             self.play(cue, listener, blocked);
         }
@@ -6781,6 +6845,39 @@ mod tests {
             })
             .sum::<f32>()
             / n as f32
+    }
+
+    #[test]
+    fn passives_are_a_hint_now_and_then_and_a_blast_is_as_big_as_it_reaches() {
+        let (kind, pos) = (EnemyKind::Ghoul, Vec2::new(2.0, 1.0));
+        let perk = Event::Perk {
+            sigil: crate::sigils::Sigil::Shatter,
+            pos: Some(pos),
+        };
+        let bled = Event::Bled { kind, pos };
+        // Several in every tenth of a second for six seconds are four of
+        // each, and none is heard with the blows.
+        let mut hints = Hints::default();
+        let heard: Vec<Cue> = (0..60)
+            .flat_map(|_| hints.tick(&[perk, bled, perk, bled], 0.1))
+            .collect();
+        let count = |id| heard.iter().filter(|c| c.id == id).count();
+        assert_eq!(count(SoundId::Surge), 4);
+        assert!((4..=5).contains(&count(SoundId::Drip)), "{heard:?}");
+        assert!(cues_for(&[perk, bled], Hand::Light).is_empty());
+        // A passive's is the player's own and under any blow; a drop falls
+        // where they bleed, softer than one of poison.
+        let (hint, drop) = (heard[0], heard[1]);
+        assert_eq!((hint.at, drop.at), (None, Some(pos)));
+        assert!(heard_db(hint) < heard_db(Cue::new(hit_of(kind))) - 6.0);
+        let bit = cues_for(&[Event::PoisonBit { kind, pos }], Hand::Light)[0];
+        assert!(drop.gain < bit.gain && drop.rate < bit.rate);
+
+        let blast = |radius| cues_for(&[Event::Blast { pos, radius }], Hand::Light)[0];
+        let (small, big) = (blast(1.0), blast(2.0));
+        assert!(small.gain < big.gain && small.rate > big.rate);
+        let raised = cues_for(&[Event::AllyBurst { kind, pos }], Hand::Light)[0];
+        assert!(blast(100.0).gain < raised.gain);
     }
 
     #[test]
