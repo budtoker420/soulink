@@ -1618,6 +1618,9 @@ pub struct Shot {
     pub practised: bool,
     /// The skill that loosed it, if one did.
     pub skill: Option<Skill>,
+    /// Loosed by a rule and not by the player's own hand
+    /// ([`rules::Does::Loose`]): nothing it does sets off another.
+    pub unbidden: bool,
 }
 
 impl Shot {
@@ -5144,6 +5147,7 @@ impl Combat {
             pierce: 0,
             practised: false,
             skill: self.fighter.knack.dealing,
+            unbidden: false,
         }
     }
 
@@ -5167,6 +5171,7 @@ impl Combat {
         let mut shots = std::mem::take(&mut self.shots);
         shots.retain_mut(|shot| {
             self.fighter.knack.dealing = shot.skill;
+            self.fighter.knack.hushed = shot.unbidden;
             let mut budget = (shot.speed * dt).min(shot.left);
             shot.left -= budget;
             while budget > 0.0 {
@@ -5326,6 +5331,7 @@ impl Combat {
             true
         });
         self.fighter.knack.dealing = None;
+        self.fighter.knack.hushed = false;
         // Anything fired while these were flying is kept.
         shots.append(&mut self.shots);
         self.shots = shots;
@@ -5978,6 +5984,7 @@ impl Combat {
                             pierce: 0,
                             practised: false,
                             skill: None,
+                            unbidden: false,
                         });
                         events.push(Event::EnemyShot {
                             kind: e.kind,
@@ -6233,6 +6240,7 @@ impl Combat {
                                     pierce: 0,
                                     practised: false,
                                     skill: None,
+                                    unbidden: false,
                                 });
                             }
                             // One release, however many bolts leave by it.
@@ -10583,6 +10591,7 @@ mod tests {
                 pierce: 0,
                 practised: false,
                 skill: None,
+                unbidden: false,
             });
         };
         let quiet = |weapon| {
@@ -12571,6 +12580,7 @@ mod tests {
                 pierce: 0,
                 practised: false,
                 skill: None,
+                unbidden: false,
             });
             drive(&mut c, &g, &mut player, NORTH, Controls::default(), 2.0);
             let hurt = PLAYER_MAX_HEALTH - c.fighter.health;

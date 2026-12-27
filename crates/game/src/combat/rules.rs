@@ -15,7 +15,8 @@
 //! the player's own blow, guard or dodge is worked out ([`Fighter::moment`]
 //! is never called from [`Fighter::act`]), and what reaches past the one
 //! enemy at hand is put off as a [`Deed`] and lands through
-//! [`Combat::strike_and_reap`], which tells of none.
+//! [`Combat::strike_and_reap`], which tells of none. A shot a rule looses
+//! lands as any other, but in silence ([`Shot::unbidden`]).
 
 use super::*;
 use crate::{poison::Lasting, sigils::Sigil};
@@ -100,8 +101,11 @@ pub enum By {
     Swing,
     Finisher,
     Heavy,
-    /// An arrow or a bolt striking home.
+    /// An arrow or a bolt striking home, and not the edge of its blast;
+    /// one or the other.
     Shot,
+    Arrow,
+    Bolt,
     /// Anything of a staff's or a wand's: a bolt, its blast, a Nova.
     Magic,
     Skill(Skill),
@@ -365,6 +369,9 @@ pub struct Knack {
     pub toxin: f32,
     /// The skill whose blow is landing now, if it is one's.
     pub dealing: Option<Skill>,
+    /// What is landing now a rule loosed, and it sets off no other
+    /// ([`Shot::unbidden`]).
+    pub hushed: bool,
     /// Bolts loosed, for the one in five that comes twice.
     pub casts: u32,
     /// Seconds Flow State has added to the Second Nature that is up.
@@ -461,6 +468,8 @@ impl By {
             By::Finisher => matches!(how, Some(Hit::Swing(Stroke::Finisher))),
             By::Heavy => matches!(how, Some(Hit::Swing(Stroke::Heavy { .. }))),
             By::Shot => how == Some(Hit::Shot),
+            By::Arrow => how == Some(Hit::Shot) && fighter.weapon.attack == Attack::Ranged,
+            By::Bolt => how == Some(Hit::Shot) && fighter.weapon.attack == Attack::Magic,
             By::Magic => {
                 matches!(how, Some(Hit::Shot | Hit::Blast))
                     && fighter.weapon.attack == Attack::Magic
@@ -600,6 +609,9 @@ impl Fighter {
         mut told: Told<'_>,
         events: &mut Vec<Event>,
     ) -> bool {
+        if self.knack.hushed {
+            return false;
+        }
         for i in 0..self.knack.rules.len() {
             let Trained { sigil, rule, wait } = self.knack.rules[i];
             let Rule::On(reply) = rule else {
@@ -690,6 +702,7 @@ impl Fighter {
                 self.put_off(does, told, 0.0);
                 true
             }
+            Does::Loose if self.is_melee() => false,
             Does::Vanish(_) | Does::Loose | Does::Again => {
                 self.put_off(does, told, 0.0);
                 true
@@ -1014,6 +1027,9 @@ impl Combat {
                     };
                     let dir = deed.dir.try_normalize().unwrap_or(player_forward);
                     self.fire(grid, kind, player_pos, dir, events);
+                    if let Some(shot) = self.shots.last_mut() {
+                        shot.unbidden = true;
+                    }
                 }
                 Does::Again => self.echo_master_stroke(grid, player_pos, player_forward, events),
                 Does::Scapegoat => self.crew.make_way(events),

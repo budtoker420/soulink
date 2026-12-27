@@ -218,6 +218,7 @@ impl Trap {
             pierce: 0,
             practised: false,
             skill: None,
+            unbidden: false,
         }
     }
 }
