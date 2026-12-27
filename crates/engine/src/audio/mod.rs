@@ -8,6 +8,10 @@
 //! and the mixer allocates nothing once built. Clips are shared through
 //! `Arc`s that the game also holds, so the audio thread never frees samples.
 //!
+//! A stream stays on the device it was opened on, so one whose device is
+//! unplugged, or is no longer the default, is let go and another opened in
+//! its place ([`Audio::mend`]).
+//!
 //! Audio fails soft: with no output device, or one that will not open, an
 //! [`Audio`] is silent and every call on it does nothing. Headless runs and
 //! tests simply never open one.
@@ -15,14 +19,28 @@
 mod mixer;
 mod reverb;
 
-use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, SyncSender, TrySendError, channel, sync_channel},
+    },
+    time::Duration,
+};
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{
+    ErrorKind,
+    traits::{DeviceTrait, HostTrait, StreamTrait},
+};
 
 pub use mixer::{BEDS, BLOCK, Clip, MASTER, MAX_VOICES, Meter, Mixer, Play, soft_clip};
 
 /// Play commands that can wait for the audio thread at once.
 const QUEUE: usize = 256;
+
+/// How long to wait before each try at opening a device in place of a lost
+/// one: the system takes a moment to settle on the next.
+const REOPEN: Duration = Duration::from_millis(500);
 
 /// What the game asks of the audio thread.
 #[derive(Debug)]
@@ -36,14 +54,32 @@ enum Command {
 struct Live {
     tx: SyncSender<Command>,
     rate: u32,
-    /// Kept alive for as long as sound should play.
-    _stream: cpal::Stream,
+    /// Set by the stream when it has lost its device.
+    lost: Arc<AtomicBool>,
+    /// Kept alive for as long as sound should play. A test has none.
+    _stream: Option<cpal::Stream>,
 }
 
 /// A handle to the sound output, or a silent stand-in for one.
-#[derive(Default)]
 pub struct Audio {
     live: Option<Live>,
+    /// Where the next output comes from, while a thread looks for a device.
+    next: Option<Receiver<Live>>,
+    /// The master gain last set, which the next output starts at.
+    master: f32,
+    /// Opens an output: [`open_default`], but in tests.
+    opener: fn() -> Result<Live, String>,
+}
+
+impl Default for Audio {
+    fn default() -> Self {
+        Self {
+            live: None,
+            next: None,
+            master: MASTER,
+            opener: open_default,
+        }
+    }
 }
 
 impl std::fmt::Debug for Audio {
@@ -64,11 +100,42 @@ impl Audio {
     /// on stderr, if there is none or it will not open.
     pub fn open() -> Self {
         match open_default() {
-            Ok(live) => Self { live: Some(live) },
+            Ok(live) => Self {
+                live: Some(live),
+                ..Self::default()
+            },
             Err(why) => {
                 eprintln!("sound is off: {why}");
                 Self::silent()
             }
+        }
+    }
+
+    /// Looks for another device if the one in use has been lost, and takes
+    /// it up once there is one. Never blocks; call it every so often. What
+    /// was sounding is cut off and the beds are to be steered afresh.
+    pub fn mend(&mut self) {
+        let lost = |live: &mut Live| live.lost.load(Ordering::Relaxed);
+        if let Some(old) = self.live.take_if(lost) {
+            let opener = self.opener;
+            let (tx, rx) = channel();
+            std::thread::spawn(move || {
+                // Here, since closing a stream waits for its thread.
+                drop(old);
+                loop {
+                    std::thread::sleep(REOPEN);
+                    if let Ok(live) = opener() {
+                        let _ = tx.send(live);
+                        return;
+                    }
+                }
+            });
+            self.next = Some(rx);
+        }
+        if let Some(live) = self.next.as_ref().and_then(|next| next.try_recv().ok()) {
+            self.live = Some(live);
+            self.next = None;
+            self.send(Command::Master(self.master));
         }
     }
 
@@ -96,7 +163,8 @@ impl Audio {
     }
 
     /// Sets the master gain (default 1).
-    pub fn set_master(&self, gain: f32) {
+    pub fn set_master(&mut self, gain: f32) {
+        self.master = gain;
         self.send(Command::Master(gain));
     }
 
@@ -121,15 +189,17 @@ fn open_default() -> Result<Live, String> {
     let rate = config.sample_rate;
     let (tx, rx) = sync_channel(QUEUE);
     let mixer = Mixer::new(rate);
+    let lost = Arc::new(AtomicBool::new(false));
+    let told = lost.clone();
     use cpal::SampleFormat as F;
     let stream = match supported.sample_format() {
-        F::F32 => build::<f32>(&device, &config, mixer, rx),
-        F::F64 => build::<f64>(&device, &config, mixer, rx),
-        F::I16 => build::<i16>(&device, &config, mixer, rx),
-        F::I32 => build::<i32>(&device, &config, mixer, rx),
-        F::U16 => build::<u16>(&device, &config, mixer, rx),
-        F::I8 => build::<i8>(&device, &config, mixer, rx),
-        F::U8 => build::<u8>(&device, &config, mixer, rx),
+        F::F32 => build::<f32>(&device, &config, mixer, rx, told),
+        F::F64 => build::<f64>(&device, &config, mixer, rx, told),
+        F::I16 => build::<i16>(&device, &config, mixer, rx, told),
+        F::I32 => build::<i32>(&device, &config, mixer, rx, told),
+        F::U16 => build::<u16>(&device, &config, mixer, rx, told),
+        F::I8 => build::<i8>(&device, &config, mixer, rx, told),
+        F::U8 => build::<u8>(&device, &config, mixer, rx, told),
         other => return Err(format!("unsupported sample format {other}")),
     }
     .map_err(|e| format!("could not open the output stream: {e}"))?;
@@ -139,7 +209,8 @@ fn open_default() -> Result<Live, String> {
     Ok(Live {
         tx,
         rate,
-        _stream: stream,
+        lost,
+        _stream: Some(stream),
     })
 }
 
@@ -150,6 +221,7 @@ fn build<T>(
     config: &cpal::StreamConfig,
     mut mixer: Mixer,
     rx: Receiver<Command>,
+    lost: Arc<AtomicBool>,
 ) -> Result<cpal::Stream, cpal::Error>
 where
     T: cpal::SizedSample + cpal::FromSample<f32>,
@@ -178,8 +250,21 @@ where
                 }
             }
         },
-        |_err| {},
+        move |err| {
+            if loses_device(err.kind()) {
+                lost.store(true, Ordering::Relaxed);
+            }
+        },
         None,
+    )
+}
+
+/// Whether a stream that reports `kind` is done for. The rest are hiccups,
+/// or a stream that has moved to another device by itself.
+fn loses_device(kind: ErrorKind) -> bool {
+    !matches!(
+        kind,
+        ErrorKind::Xrun | ErrorKind::RealtimeDenied | ErrorKind::DeviceChanged
     )
 }
 
@@ -209,7 +294,7 @@ mod tests {
 
     #[test]
     fn a_silent_output_takes_everything_and_does_nothing() {
-        let audio = Audio::silent();
+        let mut audio = Audio::silent();
         assert!(!audio.is_live());
         assert_eq!(audio.device_rate(), None);
         let clip = Clip::new(vec![0.5; 100], 48_000);
@@ -217,6 +302,57 @@ mod tests {
             audio.play(&clip, Play::default());
         }
         audio.set_master(0.5);
+        audio.mend();
+        assert!(!audio.is_live());
+    }
+
+    #[test]
+    fn a_lost_device_is_replaced_and_plays_at_the_volume_that_was_set() {
+        use std::{sync::Mutex, time::Instant};
+        /// What the audio thread of each output opened would take from.
+        static HEARD: Mutex<Vec<Receiver<Command>>> = Mutex::new(Vec::new());
+        fn opener() -> Result<Live, String> {
+            let (tx, rx) = sync_channel(QUEUE);
+            HEARD.lock().unwrap().push(rx);
+            Ok(Live {
+                tx,
+                rate: 48_000,
+                lost: Arc::default(),
+                _stream: None,
+            })
+        }
+        let mut audio = Audio {
+            live: opener().ok(),
+            opener,
+            ..Audio::silent()
+        };
+        audio.set_master(0.25);
+        audio.mend();
+        assert!(audio.is_live(), "nothing to mend yet");
+
+        let live = audio.live.as_ref().unwrap();
+        live.lost.store(true, Ordering::Relaxed);
+        audio.mend();
+        assert!(!audio.is_live(), "the dead stream is let go");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !audio.is_live() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            audio.mend();
+        }
+        assert!(audio.is_live(), "another is opened in its place");
+        let heard = HEARD.lock().unwrap();
+        assert_eq!(heard.len(), 2, "and only one");
+        assert!(matches!(heard[1].try_recv(), Ok(Command::Master(g)) if g == 0.25));
+    }
+
+    #[test]
+    fn a_hiccup_is_not_a_lost_device() {
+        for kind in [ErrorKind::StreamInvalidated, ErrorKind::DeviceNotAvailable] {
+            assert!(loses_device(kind), "{kind:?}");
+        }
+        for kind in [ErrorKind::Xrun, ErrorKind::DeviceChanged] {
+            assert!(!loses_device(kind), "{kind:?}");
+        }
     }
 
     #[test]

@@ -1866,6 +1866,7 @@ impl Sfx {
 
     /// Whether anything can be heard.
     fn ready(&mut self) -> bool {
+        self.audio.mend();
         if !self.audio.is_live() || self.muted {
             return false;
         }
