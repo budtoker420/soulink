@@ -20,10 +20,11 @@
 use std::f32::consts::TAU;
 
 use super::{
+    blows::crunch,
     combat::{air, bow_release, burst, hollow, steel, tap, thud},
     creatures::{bubbles, clank, rustle, slump, tick},
     magic::bolt_release,
-    materials::knock,
+    materials::{knock, solid},
     rest::{breathe, sinking, warm},
     world::{SLAB, dull_knock, low_thump, rub},
 };
@@ -127,11 +128,17 @@ pub(super) fn palm_strike(d: &mut Dice) -> Vec<f32> {
 pub(super) fn palm_crack(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&burst(d, 0.02, 0.003, 600.0, 3000.0), 0.0, 0.8);
-    l.add(&burst(d, 0.11, 0.021, 300.0, 1500.0), 0.0, 1.0);
+    // The flat of the hand: broad and short, and no ring in it.
+    let hit = tap(d, 0.0012);
+    let f = d.vary(470.0, 0.08);
+    let flat = solid(d, &hit, f, &[1.0, 1.62, 2.5], 0.06, 2800.0);
+    l.add(&flat, 0.0, 0.9);
+    l.add(&burst(d, 0.08, 0.014, 300.0, 1500.0), 0.0, 0.7);
     let f = d.vary(290.0, 0.08);
-    l.add(&hollow(d, f, 0.05), 0.0, 0.5);
+    l.add(&hollow(d, f, 0.05), 0.0, 0.4);
     // Only a little weight: the thump of a heavy blow is played with it.
-    l.add(&thud(d, 165.0, 90.0, 0.025), 0.0, 0.25);
+    l.add(&thud(d, 165.0, 90.0, 0.025), 0.0, 0.1);
+    drive(&mut l.buf, 3.6);
     struck(&l, 3500.0)
 }
 
@@ -237,7 +244,7 @@ pub(super) fn master_arrow(d: &mut Dice) -> Vec<f32> {
     l.add(&bow_release(d), 0.0, 1.0);
     // The release has its own lead in, so what goes with it is as late.
     l.add(&burst(d, 0.01, 0.0015, 900.0, 3800.0), LEAD, 0.25);
-    l.add(&thud(d, 145.0, 62.0, 0.035), LEAD, 0.55);
+    l.add(&thud(d, 145.0, 62.0, 0.05), LEAD, 0.9);
     let (lo, hi) = (d.vary(850.0, 0.05), d.vary(1750.0, 0.05));
     let away = whistle(
         d,
@@ -251,15 +258,16 @@ pub(super) fn master_arrow(d: &mut Dice) -> Vec<f32> {
 }
 
 /// Master Stroke with a staff or a wand: the bolt's own release drawn
-/// tight. A harder knock as it goes, and a clear note falling away after
-/// it, where a plain bolt is all air.
+/// tight. A harder knock as it goes, and the staff left ringing after it,
+/// where a plain bolt is all air.
 pub(super) fn master_bolt(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&bolt_release(d), 0.0, 1.0);
-    l.add(&low_thump(d, 215.0, 88.0, 0.045), 0.0, 0.7);
-    let (hi, lo) = (d.vary(620.0, 0.04), d.vary(300.0, 0.04));
-    let note = glide(0.4, hi, lo, 0.09, |t| ad(t, 0.006, 0.075));
-    l.add(&note, 0.0, 0.4);
+    l.add(&low_thump(d, 215.0, 88.0, 0.045), 0.0, 0.5);
+    // The staff itself ringing: struck, so it dies where it stands.
+    let f = d.vary(620.0, 0.04);
+    let rung = [(f, 0.5, 1.0), (f * 1.51, 0.4, 0.6), (f * 2.17, 0.3, 0.4)];
+    l.add(&modal(&tap(d, 0.0008), &rung, 0.5), 0.0, 0.6);
     let (hi, lo) = (d.vary(1500.0, 0.06), d.vary(600.0, 0.06));
     let core = whistle(
         d,
@@ -419,11 +427,11 @@ pub(super) fn unbound(d: &mut Dice) -> Vec<f32> {
         let voice = glide(0.6, f, f * 0.45, 0.16, |t| ad(t, 0.008, 0.12));
         l.add(&voice, 0.0, loud);
     }
-    l.add(&low_thump(d, 140.0, 55.0, 0.09), 0.0, 0.7);
+    l.add(&low_thump(d, 140.0, 55.0, 0.06), 0.0, 0.5);
     let out = whistle(
         d,
         0.5,
-        |t| 260.0 + 640.0 * (-t / 0.12).exp(),
+        |t| 170.0 + 730.0 * (-t / 0.12).exp(),
         1.0,
         |t| ad(t, 0.01, 0.11),
     );
@@ -437,7 +445,7 @@ pub(super) fn unbound(d: &mut Dice) -> Vec<f32> {
 pub(super) fn raised_burst(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&slump(d, 135.0, 48.0, 0.075, 1800.0, 0.8), 0.0, 1.0);
-    l.add(&burst(d, 0.1, 0.02, 250.0, 3200.0), 0.0, 0.8);
+    l.add(&crunch(d, 0.12, 0.024, 260.0, 2600.0), 0.0, 0.9);
     let f = d.vary(260.0, 0.1);
     l.add(&knock(d, f, 0.09, 0.002, 2500.0), 0.0, 0.6);
     // What held it together, let go: gas, and two notes that do not agree.

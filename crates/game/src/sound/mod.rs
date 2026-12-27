@@ -545,7 +545,7 @@ pub fn tier(id: SoundId) -> f32 {
         RiseLong => -5.0,
         FadeShort | FadeLong => -10.0,
         PalmStrike => -3.0,
-        PalmCrack => -1.0,
+        PalmCrack => -3.5,
         PalmSlam => -0.5,
         IronBreath => -7.0,
         IronBody => -4.0,
