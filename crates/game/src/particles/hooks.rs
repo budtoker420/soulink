@@ -10,10 +10,11 @@ use crate::{
     combat::{Combat, EnemyKind, Event, Feat, ShotKind},
     decor::{PropKind, Stuff},
     enchants::{self, Enchant},
+    flintlock,
     grid::TileGrid,
     inventory_ui::rarity_color,
     items::{AttackKind, Consumable, OffHandKind, Slot},
-    models::{self, PORTAL_CENTRE, SCONCE_FLAME_BASE},
+    models::{self, FLINTLOCK_MUZZLE, PORTAL_CENTRE, SCONCE_FLAME_BASE},
     player::EYE_HEIGHT,
     skills::{Refusal, Skill},
     town::{FixtureKind, PORTAL_OPEN_TIME},
@@ -126,6 +127,9 @@ struct Me {
     rings: bool,
     /// Whether their bare hands are Ironhand's.
     iron: bool,
+    /// Whether a bow or a crossbow is in their left hand, so that a pistol is
+    /// in their right.
+    bow: bool,
 }
 
 impl Me {
@@ -133,6 +137,20 @@ impl Me {
     /// look, to where they stand themselves.
     fn toward(&self, pos: Vec2) -> Vec2 {
         (pos - self.pos).try_normalize().unwrap_or(self.forward)
+    }
+
+    /// Where the muzzle of their pistol is seen as it goes off, pointing along
+    /// `dir`, or as near it as the wall before them lets it be; and the way
+    /// out to its own side of the view.
+    fn muzzle(&self, grid: &impl TileGrid, dir: Vec2) -> (Vec3, Vec2) {
+        let held = flintlock::pose(0.0, 0.0, false, self.bow).transform_point3(FLINTLOCK_MUZZLE);
+        // In view space: x to the right, and ahead is less than nothing.
+        let side = dir.perp() * held.x;
+        let out = side - dir * held.z;
+        let (way, far) = (out.normalize_or_zero(), out.length());
+        let far = wall_ahead(grid, self.pos, way, far).unwrap_or(far);
+        let at = over(self.pos + way * far, EYE_HEIGHT + held.y);
+        (at, side.normalize_or_zero())
     }
 
     /// The side the player sees of a `kind` at `pos`, at the height a blow
@@ -359,22 +377,42 @@ impl Particles {
                     kind: ShotKind::Bolt,
                     pos,
                 } => self.burst(Effect::BoltBurst, over(pos, SHOT_HEIGHT), Vec3::Y, 1.0),
-                // The powder of the player's flintlock going off: smoke and
-                // sparks out of the muzzle, along the shot.
-                Event::Gunshot { pos, dir } => {
-                    let at = over(pos, SHOT_HEIGHT);
-                    self.burst(Effect::Gunsmoke, at, over(dir, 0.15), 1.0);
-                    self.burst(Effect::Spark, at, over(dir, 0.1), 1.0);
+                // The powder of the player's flintlock going off: a cloud
+                // out of the muzzle where it is seen, rolling off to its own
+                // side and clear of the middle of the view; grains still
+                // burning, thrown down the hall; and a few that only drop.
+                Event::Gunshot { dir, .. } => {
+                    let (at, side) = me.muzzle(grid, dir);
+                    self.burst(Effect::Powder, at, over(dir + side * 0.35, 0.15), 1.0);
+                    self.burst(Effect::Grain, at, over(dir, 0.08), 1.0);
+                    self.burst(Effect::Ember, at, over(dir, 0.3), 3.0);
                 }
                 // Only an arrow or a bullet that has met a wall, not one that
-                // fell short or struck the player or a barrel.
+                // fell short or struck the player or a barrel. The bullet
+                // bites deeper, and brings dust and a spit of sparks out.
                 Event::ShotSpent {
-                    kind: ShotKind::Arrow | ShotKind::Bullet,
+                    kind: kind @ (ShotKind::Arrow | ShotKind::Bullet),
                     pos,
                 } => {
                     if let Some(out) = off_wall(grid, pos) {
-                        self.burst(Effect::Chip, over(pos, SHOT_HEIGHT), over(out, 0.2), 1.0);
+                        let (at, way) = (over(pos, SHOT_HEIGHT), over(out, 0.2));
+                        if kind == ShotKind::Bullet {
+                            self.burst(Effect::Chip, at, way, 2.4);
+                            self.burst(Effect::Spark, at, way, 1.6);
+                            self.burst(Effect::Pound, at, way, 1.0);
+                        } else {
+                            self.burst(Effect::Chip, at, way, 1.0);
+                        }
                     }
+                }
+                // And in whoever it strikes, a spit of hot lead back the way
+                // it came, on top of what the blow itself throws.
+                Event::ShotHit {
+                    kind: ShotKind::Bullet,
+                    pos,
+                } => {
+                    let back = over(-me.toward(pos), 0.4);
+                    self.burst(Effect::Spark, over(pos, SHOT_HEIGHT), back, 1.2);
                 }
                 // A trap's plate dropping: grit squeezed up out of the
                 // joint round it.
@@ -507,6 +545,7 @@ impl World {
             steel: melee.then_some(self.combat.fighter.weapon.reach),
             rings: melee || shield,
             iron: enchants::ironhand(&self.character) > 0,
+            bow: held.is_some_and(|kind| kind.def().attack == AttackKind::Ranged),
         }
     }
 

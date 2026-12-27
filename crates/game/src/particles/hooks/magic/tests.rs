@@ -24,6 +24,7 @@ fn me() -> Me {
         steel: Some(0.9),
         rings: true,
         iron: false,
+        bow: false,
     }
 }
 

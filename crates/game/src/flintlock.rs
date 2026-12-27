@@ -15,22 +15,27 @@
 //! and never fells an ordinary enemy that has not been touched (see the
 //! tests in [`crate::shop`]).
 
+use std::f32::consts::TAU;
+
 use engine::{
     InputState, Scene,
     glam::{Mat4, Vec2, Vec3},
 };
 
 use crate::{
-    actors::{Flash, FlashKind, ModelSet},
+    actors::{Flash, FlashKind, ModelSet, SHOT_HEIGHT},
     anim::Hold,
     combat::{
         self, Combat, Event, Fighter, MUZZLE, PRESS_BUFFER, Shot, ShotKind, Side, Stance, Swing,
     },
     derived::{self, Derived},
+    fire::{Flame, chance},
     grid::TileGrid,
     items::{Character, Rarity, WeaponKind},
-    models::{FLINTLOCK_MUZZLE, Model},
+    models::{Blaze, FLINTLOCK_MUZZLE, Model},
     moves::{Grip, sway},
+    player::EYE_HEIGHT,
+    textures::fire::FRAMES,
     traits::{Gauge, Trait, TraitState},
     world::{TRAIT_KEY, World},
 };
@@ -52,10 +57,30 @@ const KNOCKBACK: f32 = 0.5;
 /// Seconds the flintlock is seen in the hand after a shot, kicking up and
 /// then going back under the coat.
 pub const SHOWN: f32 = 0.55;
-/// Seconds the fire at its muzzle is seen in the hand.
-const FLARE: f32 = 0.07;
-/// The colour of that fire, far brighter than anything lit.
-const FLARE_GLOW: Vec3 = Vec3::new(3.2, 2.1, 0.9);
+/// Seconds the fire at its muzzle is seen in the hand, and that of the
+/// priming in its pan, which goes up with it.
+const FLARE: f32 = 0.12;
+const PRIMING: f32 = 0.08;
+/// The colour of that fire as it leaves, near white where its pictures are
+/// brightest. The green and the blue go out of it first.
+const FLARE_GLOW: Vec3 = Vec3::new(3.0, 2.4, 1.9);
+/// How long the tongue out along the barrel is against a wall torch's
+/// flame, and the longest of the [`RAYS`] thrown out round the muzzle.
+const TONGUE: f32 = 2.3;
+const RAY: f32 = 1.1;
+const RAYS: usize = 9;
+/// How long the flame that stands up out of the pan is, and where that is
+/// in a [`Model::Flintlock`]'s own space.
+const PAN_FLAME: f32 = 0.42;
+const PAN: Vec3 = Vec3::new(0.02, 0.05, -0.018);
+/// Puffs of smoke that hang where the muzzle and the pan were, and how
+/// bright they are, lit by the shot and then by nothing much.
+const PUFFS: usize = 10;
+const PUFF_LIT: f32 = 0.3;
+const PUFF_DIM: f32 = 0.09;
+/// Tiles the bullet is seen to fly before it is on its true path, having
+/// left from the muzzle in the hand.
+const EASED: f32 = 2.5;
 
 /// Whether the character carries one.
 pub fn carries(ch: &Character) -> bool {
@@ -208,21 +233,22 @@ impl World {
 /// it is all mirrored into the right.
 const LEVELLED: Grip = Grip::new(-0.17, -0.2, -0.36, 0.0, 0.0, -0.1);
 /// Where it is kicked to, and where it goes out of sight below the view.
-const KICKED: Grip = Grip::new(-0.18, -0.16, -0.29, 0.5, 0.08, -0.1);
+const KICKED: Grip = Grip::new(-0.2, -0.13, -0.26, 0.74, 0.14, -0.1);
 const STOWED: Grip = Grip::new(-0.26, -0.62, -0.3, -0.7, 0.2, -0.1);
 
 /// The flintlock's transform in view space `age` seconds after its shot, at
-/// `time`: levelled, kicked up at once, back down, and away. In the left
-/// hand, or the `right`.
+/// `time`: levelled, kicked up at once, slow to come down again, and away.
+/// In the left hand, or the `right`.
 pub fn pose(age: f32, time: f32, moving: bool, right: bool) -> Mat4 {
     const KICK: f32 = 0.05;
-    const SETTLED: f32 = 0.28;
+    const SETTLED: f32 = 0.36;
     let ease = |x: f32| {
         let x = x.clamp(0.0, 1.0);
         x * x * (3.0 - 2.0 * x)
     };
     let mut grip = if age < KICK {
-        LEVELLED.lerp(KICKED, (age / KICK).clamp(0.0, 1.0))
+        // Hardest at the start.
+        LEVELLED.lerp(KICKED, 1.0 - (1.0 - (age / KICK).clamp(0.0, 1.0)).powi(2))
     } else if age < SETTLED {
         KICKED.lerp(LEVELLED, ease((age - KICK) / (SETTLED - KICK)))
     } else {
@@ -245,9 +271,108 @@ fn in_the_right(held: Option<WeaponKind>) -> bool {
     held.is_some_and(|k| matches!(k.def().hold, Hold::Bow | Hold::Crossbow))
 }
 
+/// How far from its true path a bullet that has `flown` so many tiles along
+/// `dir` is drawn: at first at the muzzle in the hand that fired it, across
+/// from the middle and higher than shots fly.
+pub fn from_the_hand(held: Option<WeaponKind>, flown: f32, dir: Vec2) -> Vec3 {
+    let muzzle = pose(0.0, 0.0, false, in_the_right(held)).transform_point3(FLINTLOCK_MUZZLE);
+    let off = 1.0 - (flown / EASED).clamp(0.0, 1.0);
+    Vec3::new(
+        -dir.y * muzzle.x,
+        EYE_HEIGHT + muzzle.y - SHOT_HEIGHT,
+        dir.x * muzzle.x,
+    ) * off
+}
+
+/// The fire and smoke of the shot `age` seconds after it, in view space:
+/// each picture, its transform and its tint. It all burns the way the gun
+/// pointed when it `fired`; the `gun` kicks up out of it, and leaves the
+/// fire behind little by little and the smoke at once. No two shots with
+/// another `seed` are torn alike.
+fn blast(gun: Mat4, fired: Mat4, age: f32, seed: f32) -> Vec<(Blaze, Mat4, Vec3)> {
+    let mut out = Vec::with_capacity(4 + RAYS + PUFFS);
+    // A card with its foot at `at`, burning along `way`.
+    let card = |at: Vec3, way: Vec3, across: f32, long: f32, roll: f32| {
+        let flame = Flame {
+            foot: at,
+            up: way.normalize_or(Vec3::Y),
+            size: 1.0,
+            phase: seed,
+        };
+        flame.card(at, Vec3::ZERO, roll, across, long)
+    };
+    // The `k`th tongue's picture: another every fortieth of a second.
+    let tongue = |k: usize| {
+        let n = (chance(seed, k, 0.0, 1.0) * 8.0 + age * 40.0) as usize;
+        Blaze::Tongue((n % FRAMES) as u8)
+    };
+    // How hot what lasts `life` still is.
+    let heat = |life: f32| {
+        let left = (1.0 - age / life).clamp(0.0, 1.0);
+        FLARE_GLOW * Vec3::new(left.powf(1.9), left.powf(2.7), left.powf(3.8))
+    };
+    if age < FLARE {
+        let spent = age / FLARE;
+        let muzzle = gun
+            .transform_point3(FLINTLOCK_MUZZLE)
+            .lerp(fired.transform_point3(FLINTLOCK_MUZZLE), spent);
+        // It is out at once, and still spreading as it dies.
+        let big = 0.95 + 0.3 * spent;
+        let ahead = fired.transform_vector3(Vec3::NEG_Z);
+        // The tongue along the barrel, a dull one with a hot one in it.
+        for (k, (size, tint)) in [(1.0, Vec3::new(0.8, 0.45, 0.25)), (0.7, Vec3::ONE)]
+            .into_iter()
+            .enumerate()
+        {
+            let long = TONGUE * size * big;
+            let pose = card(muzzle, ahead, 0.75 * long, long, 0.0);
+            out.push((tongue(k), pose, heat(FLARE) * tint));
+        }
+        for k in 0..RAYS {
+            let c = |salt| chance(seed, k, 0.0, salt);
+            let a = (k as f32 + 0.9 * c(2.0)) / RAYS as f32 * TAU;
+            let way = fired.transform_vector3(Vec3::new(a.cos(), a.sin(), -0.9 * c(4.0)));
+            let long = RAY * (0.3 + 0.7 * c(3.0)) * big;
+            let pose = card(muzzle, way, (0.45 + 0.4 * c(5.0)) * long, long, 0.0);
+            // The short ones are the first to go.
+            let life = FLARE * (0.5 + 0.5 * c(3.0));
+            out.push((tongue(k + 2), pose, heat(life) * 0.7));
+        }
+        // The heart: a spark, far bigger than any that flies.
+        let pose = card(muzzle, Vec3::Y, 11.0 * big, 11.0 * big, 0.0);
+        out.push((Blaze::Spark, pose, heat(0.7 * FLARE) * 0.7));
+    }
+    if age < PRIMING {
+        let long = PAN_FLAME * (0.9 + 0.4 * age / PRIMING);
+        let up = Vec3::new(0.12, 1.0, 0.0);
+        let pose = card(gun.transform_point3(PAN), up, 0.8 * long, long, 0.0);
+        out.push((tongue(RAYS + 2), pose, heat(PRIMING)));
+    }
+    let gone = (age / SHOWN).clamp(0.0, 1.0);
+    for k in 0..PUFFS {
+        let c = |salt| chance(seed, k, 1.0, salt) - 0.5;
+        // Two of them from the pan, straight up; the rest blown out ahead,
+        // fast and then hardly at all.
+        let (from, way) = if k < 2 {
+            (PAN, Vec3::new(0.02, 0.16, 0.0))
+        } else {
+            (FLINTLOCK_MUZZLE, Vec3::new(0.0, 0.05, -0.35))
+        };
+        let way = way + Vec3::new(c(4.0), c(5.0), c(6.0)) * Vec3::new(0.45, 0.25, 0.3);
+        let at = fired.transform_point3(from + way * (1.0 - (1.0 - gone).powi(3)))
+            + Vec3::Y * (0.08 * gone);
+        // Drawn out one way or another, so that none is a ball.
+        let big = 0.8 + (2.4 + 2.0 * c(7.0)) * gone.sqrt();
+        let pose = card(at, Vec3::Y, 0.55 * big, 1.3 * big, 3.0 * c(8.0) + gone);
+        let lit = PUFF_DIM + (PUFF_LIT - PUFF_DIM) * (1.0 - age / FLARE).max(0.0);
+        out.push((Blaze::Smoke, pose, Vec3::splat(lit * (1.0 - gone))));
+    }
+    out
+}
+
 /// Adds the flintlock in the player's free hand beside the weapon `held`,
-/// `age` seconds after its shot, and for the first moment the fire at its
-/// muzzle.
+/// `age` seconds after its shot, with the fire at its muzzle and its pan
+/// and the smoke they leave.
 pub fn draw(
     scene: &mut Scene,
     models: &ModelSet,
@@ -260,16 +385,15 @@ pub fn draw(
     if fighter.is_dead() {
         return;
     }
-    let pose = pose(age, time, moving, in_the_right(held));
+    let right = in_the_right(held);
+    let fired = pose(0.0, time, moving, right);
+    let pose = pose(age, time, moving, right);
     let tint = crate::actors::held_tint(fighter);
     scene.draw_held(models.id(Model::Flintlock), pose, tint);
-    if age < FLARE {
-        let left = 1.0 - age / FLARE;
-        // A bolt's own shape, stood on the muzzle and drawn out along it.
-        let flare = pose
-            * Mat4::from_translation(FLINTLOCK_MUZZLE + Vec3::NEG_Z * 0.07)
-            * Mat4::from_scale(Vec3::new(0.7, 0.7, 0.6) * (0.5 + 0.5 * left));
-        scene.draw_held_glow(models.id(Model::Bolt), flare, FLARE_GLOW * left);
+    // The moment it was fired, to a tenth of a second, tells shots apart.
+    let seed = ((time - age) * 10.0).round();
+    for (card, pose, glow) in blast(pose, fired, age, seed) {
+        scene.draw_held_fire(models.id(Model::Fire(card)), pose, glow);
     }
 }
 
@@ -542,5 +666,51 @@ mod tests {
         assert!(gone.y < gone.z * 0.8, "out of sight below: {gone}");
         let other = muzzle(0.0, true);
         assert!((other - fired * Vec3::new(-1.0, 1.0, 1.0)).length() < 0.02);
+    }
+
+    #[test]
+    fn the_fire_is_whole_at_once_and_leaves_only_smoke() {
+        let at = |age, right, seed| {
+            let gun = pose(age, 0.0, false, right);
+            blast(gun, pose(0.0, 0.0, false, right), age, seed)
+        };
+        let glow = |age: f32, smoke: bool| {
+            at(age, false, 3.0)
+                .iter()
+                .filter(|(card, ..)| (*card == Blaze::Smoke) == smoke)
+                .map(|(.., tint)| *tint)
+                .sum::<Vec3>()
+        };
+        // Brightest as it leaves, and redder as it dies.
+        let (first, later) = (glow(0.0, false), glow(0.08, false));
+        assert!(first.x > 2.0 * later.x && later.x > 0.0, "{first} {later}");
+        assert!(first.z / first.x > 2.0 * later.z / later.x);
+        assert_eq!(glow(FLARE, false), Vec3::ZERO);
+        // The smoke thins until the flintlock is out of sight.
+        assert!(glow(0.0, true).x > glow(0.2, true).x);
+        assert!(glow(0.2, true).x > 0.0 && glow(SHOWN, true).x < 1e-4);
+        for i in 0..=60 {
+            for (card, pose, tint) in at(SHOWN * i as f32 / 60.0, i % 2 == 0, i as f32) {
+                assert!(pose.is_finite() && tint.is_finite(), "{card:?}");
+                assert!(tint.min_element() >= 0.0, "{card:?} {tint}");
+            }
+        }
+        // Torn otherwise from shot to shot, and in the other hand across
+        // the view.
+        assert_ne!(at(0.0, false, 3.0), at(0.0, false, 4.0));
+        let tongue = |right| at(0.0, right, 3.0)[0].1.transform_point3(Vec3::ZERO);
+        assert!((tongue(false) * Vec3::new(-1.0, 1.0, 1.0) - tongue(true)).length() < 0.02);
+    }
+
+    #[test]
+    fn the_bullet_is_seen_to_leave_the_muzzle_and_joins_its_path() {
+        let off = |held, flown| from_the_hand(held, flown, Vec2::NEG_Y);
+        let left = off(None, 0.0);
+        assert!(left.x < -0.1 && left.y.abs() < 0.1, "{left}");
+        assert!(off(Some(WeaponKind::Bow), 0.0).x > 0.1);
+        // To the left of a shot to the east is north.
+        assert!(from_the_hand(None, 0.0, Vec2::X).z < -0.1);
+        assert!(off(None, 1.0).length() < left.length());
+        assert_eq!(off(None, EASED), Vec3::ZERO);
     }
 }

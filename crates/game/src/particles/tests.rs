@@ -43,7 +43,7 @@ fn every_effect_is_listed_once_in_the_order_it_is_declared() {
         assert_eq!(effect as usize, i, "{effect:?}");
     }
     // The last declared; a new one after it is one more to list.
-    assert_eq!(Effect::ALL.len(), Effect::Gout as usize + 1);
+    assert_eq!(Effect::ALL.len(), Effect::Pound as usize + 1);
 }
 
 #[test]
@@ -52,21 +52,32 @@ fn every_row_is_small_short_lived_and_sane() {
         let def = effect.def();
         let rising = |(lo, hi): (f32, f32)| lo >= 0.0 && lo <= hi;
         assert!((1.0..=30.0).contains(&def.count), "{effect:?}");
-        assert!(rising(def.speed) && def.speed.1 <= 3.0, "{effect:?}");
+        // Only what a pistol blows out goes any faster.
+        let blown = matches!(effect, Effect::Powder | Effect::Grain);
+        let fastest = if blown { 10.0 } else { 3.0 };
+        assert!(rising(def.speed) && def.speed.1 <= fastest, "{effect:?}");
         assert!((0.0..=PI).contains(&def.spread), "{effect:?}");
         assert!((0.0..=0.6).contains(&def.from), "{effect:?}");
         assert!(rising(def.life) && def.life.0 > 0.0, "{effect:?}");
-        // Nothing larger than a thumb, and nothing too small to see.
+        // Nothing larger than a thumb but a puff of smoke, and nothing too
+        // small to see.
+        let puff = matches!(def.look, Look::Puff(_));
+        let largest = if puff { 0.16 } else { 0.03 };
         assert!(rising(def.size) && def.size.0 >= 0.004, "{effect:?}");
-        assert!(def.size.1 <= 0.03 && def.long >= 1.0, "{effect:?}");
+        assert!(def.size.1 <= largest && def.long >= 1.0, "{effect:?}");
         assert!((0.0..=0.05).contains(&def.streak), "{effect:?}");
         assert!((0.0..=0.5).contains(&def.gathers), "{effect:?}");
         assert!((0.0..=4.0).contains(&def.drag), "{effect:?}");
         assert!(def.gravity.abs() <= 6.0, "{effect:?}");
         assert!(def.colours.iter().all(|&c| c <= 0xff_ff_ff), "{effect:?}");
-        // Only a little dust hangs about in the air.
-        let hangs = effect == Effect::Haze;
-        assert!(def.life.1 <= if hangs { 8.0 } else { 1.5 }, "{effect:?}");
+        // Only a little dust hangs about in the air, and powder smoke for a
+        // breath or two.
+        let longest = match effect {
+            Effect::Haze => 8.0,
+            Effect::Powder => 2.7,
+            _ => 1.5,
+        };
+        assert!(def.life.1 <= longest, "{effect:?}");
         match def.landing {
             Landing::Lies { seconds, wide } => {
                 assert!((1.0..=10.0).contains(&seconds), "{effect:?}");
@@ -77,8 +88,11 @@ fn every_row_is_small_short_lived_and_sane() {
             }
             Landing::Gone => {}
         }
-        if let Look::Glow(bright) = def.look {
-            assert!(bright > 0.0 && bright <= 2.0, "{effect:?}");
+        match def.look {
+            Look::Lit => {}
+            Look::Glow(bright) => assert!(bright > 0.0 && bright <= 2.0, "{effect:?}"),
+            // One over another burns out soon enough.
+            Look::Puff(bright) => assert!(bright > 0.0 && bright <= 0.25, "{effect:?}"),
         }
     }
 }
@@ -276,7 +290,8 @@ fn what_the_player_has_walked_away_from_is_not_drawn() {
 #[test]
 fn however_near_they_come_they_hide_next_to_nothing() {
     let grid = rooms();
-    for effect in Effect::ALL {
+    let puffs = |e: &Effect| matches!(e.def().look, Look::Puff(_));
+    for effect in Effect::ALL.into_iter().filter(|e| !puffs(e)) {
         for far in [0.1, 0.35, 0.6, 2.0] {
             let mut p = Particles::default();
             p.burst(effect, EYE + Vec3::Z * far, Vec3::Z, 3.0);
@@ -289,10 +304,12 @@ fn however_near_they_come_they_hide_next_to_nothing() {
                 let off = at.distance(EYE);
                 assert!(off >= NEAR, "{effect:?} against the eye");
                 let across = i.transform.x_axis.length().max(i.transform.y_axis.length());
-                assert!(
-                    across / off <= WIDEST + 1e-4,
-                    "{effect:?}: {across} at {off}"
-                );
+                let most = match effect {
+                    Effect::Grain => WIDEST * DRAWN_OUT,
+                    _ => WIDEST,
+                };
+                assert!(across / off <= most + 1e-4, "{effect:?}: {across} at {off}");
+                assert!(i.transform.x_axis.length() / off <= WIDEST + 1e-4);
                 // Its face to the eye.
                 let face = i.transform.transform_vector3(Vec3::NEG_Z).normalize();
                 assert!(face.dot((EYE - at).normalize()) > 0.99, "{effect:?}");
@@ -331,6 +348,44 @@ fn light_glows_and_fades_and_things_are_lit() {
     for i in scene.instances() {
         let face = i.transform.transform_vector3(Vec3::NEG_Z).normalize();
         assert!(face.y > 0.999);
+    }
+}
+
+#[test]
+fn a_puff_swells_and_thins_out_and_the_middle_of_the_view_clears_first() {
+    let grid = rooms();
+    // The one puff, seen from `eye`: how wide and how bright it is.
+    let seen = |p: &Particles, eye: Vec3, forward: Vec2| {
+        let mut one = p.clone();
+        one.live.truncate(1);
+        let mut scene = Scene::new();
+        one.draw(&mut scene, &ModelSet::empty(), eye, forward, 1.0, 1.0);
+        let i = &scene.instances()[0];
+        assert!(i.transform.is_finite() && i.tint.is_finite());
+        (i.transform.x_axis.length() * PUFF, i.tint)
+    };
+    for effect in [Effect::Powder, Effect::Pound] {
+        let mut p = thrown(effect, 1.0);
+        run(&mut p, &grid, 0.1);
+        let life = p.live[0].life;
+        let (wide, lit) = seen(&p, EYE, SOUTH);
+        run(&mut p, &grid, 0.4 * life);
+        let (wider, grey) = seen(&p, EYE, SOUTH);
+        run(&mut p, &grid, 0.4 * life);
+        let (widest, last) = seen(&p, EYE, SOUTH);
+        assert!(wide < wider && wider < widest, "{effect:?}");
+        assert!(widest <= SWELL * effect.def().size.1, "{effect:?}");
+        assert!(lit.x > 2.0 * grey.x && grey.x > 2.0 * last.x, "{effect:?}");
+        // The flash is warm, and what it leaves is next to grey.
+        assert!(lit.x > 1.5 * lit.z && grey.x < 2.2 * grey.z, "{effect:?}");
+        // Straight ahead a pistol's is thinner than out to the side.
+        let puff = p.live[0].pos;
+        let eye = Vec3::new(puff.x, EYE.y, puff.z - 1.0);
+        let aside = Vec2::new(1.0, 1.0).normalize();
+        let clears = seen(&p, eye, SOUTH).1.x < 0.2 * seen(&p, eye, aside).1.x;
+        assert_eq!(clears, effect == Effect::Powder);
+        run(&mut p, &grid, effect.def().life.1);
+        assert_eq!(p.len(), 0, "{effect:?}");
     }
 }
 
@@ -423,7 +478,7 @@ fn the_effects_waiting_for_the_classes_to_come_look_as_they_are_meant_to() {
         run(&mut p, &grid, 0.3);
         assert!(middle(&p).y > start.y + 0.02, "{effect:?}");
     }
-    let mut p = thrown(Effect::Gunsmoke, 1.0);
+    let mut p = thrown(Effect::Powder, 1.0);
     let start = middle(&p);
     run(&mut p, &grid, 0.2);
     let on = middle(&p);

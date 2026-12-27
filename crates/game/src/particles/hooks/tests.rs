@@ -27,6 +27,7 @@ fn me() -> Me {
         steel: Some(0.9),
         rings: true,
         iron: false,
+        bow: false,
     }
 }
 
@@ -255,23 +256,57 @@ fn an_arrow_chips_the_wall_it_strikes_and_nothing_else() {
 }
 
 #[test]
-fn a_gunshot_smokes_and_sparks_out_of_the_muzzle_along_the_shot() {
-    let (pos, dir) = (Vec2::new(3.5, 3.15), Vec2::NEG_Y);
-    let shot = seen(&[Event::Gunshot { pos, dir }]);
-    for effect in [Effect::Gunsmoke, Effect::Spark] {
-        assert!(flecks(&shot, effect) > 0.0, "{effect:?}");
-    }
-    for ask in &shot.asked {
-        assert_eq!(ask.pos, Vec3::new(pos.x, SHOT_HEIGHT, pos.y));
-        assert!(ask.dir.z < 0.0 && ask.dir.x == 0.0, "{:?}", ask.dir);
-    }
-    // The bullet itself chips stone as an arrow does, and nothing else.
-    let spent = |pos| {
-        let kind = ShotKind::Bullet;
-        flecks(&seen(&[Event::ShotSpent { kind, pos }]), Effect::Chip)
+fn a_gunshot_smokes_and_burns_out_of_the_muzzle_where_it_is_seen() {
+    let dir = Vec2::NEG_Y;
+    let shot = |me: &Me| {
+        let pos = me.pos + 0.35 * dir;
+        seen_by(me, &[Event::Gunshot { pos, dir }])
     };
-    assert!(spent(Vec2::new(3.5, 1.05)) > 0.0);
-    assert_eq!(spent(Vec2::new(3.5, 3.5)), 0.0);
+    let bow = Me { bow: true, ..me() };
+    // In the left hand, and beside a bow in the right.
+    for (me, side) in [(me(), -1.0), (bow, 1.0)] {
+        let shot = shot(&me);
+        for effect in [Effect::Powder, Effect::Grain, Effect::Ember] {
+            assert!(flecks(&shot, effect) > 0.0, "{effect:?}");
+        }
+        for ask in &shot.asked {
+            let from = ask.pos - over(me.pos, EYE_HEIGHT);
+            assert!((0.1..0.25).contains(&(side * from.x)), "{from}");
+            assert!((-0.25..0.0).contains(&from.y), "{from}");
+            assert!((-0.7..-0.5).contains(&from.z), "{from}");
+            // Along the shot, and never in across the view.
+            assert!(ask.dir.z < -0.9 && side * ask.dir.x >= 0.0, "{:?}", ask.dir);
+        }
+    }
+    // With a wall at the muzzle, and in a corner, on this side of the stone.
+    for pos in [Vec2::new(3.5, 1.3), Vec2::new(1.25, 1.25)] {
+        for ask in shot(&Me { pos, ..me() }).asked {
+            let (x, z) = (ask.pos.x.floor() as i32, ask.pos.z.floor() as i32);
+            assert!(!room().blocks(x, z), "{}", ask.pos);
+        }
+    }
+}
+
+#[test]
+fn a_bullet_bites_deeper_than_an_arrow_and_spits_off_whoever_it_strikes() {
+    let spent = |kind, pos| seen(&[Event::ShotSpent { kind, pos }]);
+    let wall = Vec2::new(3.5, 1.05);
+    let (bullet, arrow) = (spent(ShotKind::Bullet, wall), spent(ShotKind::Arrow, wall));
+    assert!(flecks(&bullet, Effect::Chip) > 2.0 * flecks(&arrow, Effect::Chip));
+    for effect in [Effect::Spark, Effect::Pound] {
+        assert!(flecks(&bullet, effect) > 0.0, "{effect:?}");
+        assert_eq!(flecks(&arrow, effect), 0.0, "{effect:?}");
+    }
+    let fell_short = Vec2::new(3.5, 3.5);
+    assert!(spent(ShotKind::Bullet, fell_short).asked.is_empty());
+    let hit = |kind| {
+        let pos = Vec2::new(3.5, 2.5);
+        seen(&[Event::ShotHit { kind, pos }])
+    };
+    assert!(flecks(&hit(ShotKind::Bullet), Effect::Spark) > 0.0);
+    // Back towards whoever fired it.
+    assert!(hit(ShotKind::Bullet).asked[0].dir.z > 0.5);
+    assert!(hit(ShotKind::Arrow).asked.is_empty());
 }
 
 #[test]

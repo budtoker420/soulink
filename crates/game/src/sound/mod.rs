@@ -394,7 +394,8 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// Nova's gathering with a cast. A Blink's clap sits with the tells. The
 /// War Cry is bellowed to stagger, and stands with the braces over the
 /// middle; a Nova's burst is a bolt's made bigger, and stands a step over
-/// it, the loudest thing the player does.
+/// it. Over that, and over everything else there is, is the flintlock: it
+/// is powder going off indoors, and there is one shot of it at a time.
 ///
 /// Resting is the player's own and quiet: settling down and getting up sit
 /// with the handling of things, well under the level-up's bell. What a rest
@@ -500,9 +501,9 @@ pub fn tier(id: SoundId) -> f32 {
         Blink => -3.0,
         WarCry => 2.0,
         NovaBurst => 4.7,
-        // A step under a Nova: near as loud, and heard far oftener. Its
-        // reload clicks home with the small sounds of the hands.
-        Gunshot => 4.0,
+        // The loudest thing there is. Its reload clicks home with the small
+        // sounds of the hands.
+        Gunshot => 6.0,
         FlintlockReady => -7.0,
         IdleWight => -6.0 + ambience::LEVEL,
         TellWight => -3.0,
@@ -2103,6 +2104,8 @@ const FAR: f32 = 24.0;
 /// Reverb send of the player's own sounds: a hint of the room, some 20 dB
 /// under the dry sound.
 const OWN_REVERB: f32 = 0.15;
+/// The least of a gunshot that goes to the room.
+const SHOT_REVERB: f32 = 0.35;
 /// How much more of a sound goes to the room as it fades with distance.
 const FAR_REVERB: f32 = 0.4;
 
@@ -2342,7 +2345,11 @@ impl Sfx {
     /// Plays `cue` as heard by `listener`; `occluded` says whether a wall
     /// stands between them.
     pub fn play(&mut self, cue: Cue, listener: Listener, occluded: bool) {
-        let heard = place(listener, cue.at, occluded);
+        let mut heard = place(listener, cue.at, occluded);
+        // Nothing else fills the halls as powder does.
+        if cue.id == SoundId::Gunshot {
+            heard.reverb = heard.reverb.max(SHOT_REVERB);
+        }
         self.play_heard(cue, heard);
     }
 

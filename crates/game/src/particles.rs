@@ -14,7 +14,8 @@
 //!
 //! Restraint is the rule (docs/ART.md 2.4): small, short-lived and few. No
 //! fleck is ever drawn against the eye or larger in the view than
-//! [`WIDEST`], and there are never more than [`MOST`].
+//! [`WIDEST`], and there are never more than [`MOST`]. The one thing let off
+//! is what a pistol blows about ([`Look::Puff`]).
 
 use std::f32::consts::{PI, TAU};
 
@@ -27,7 +28,7 @@ use crate::{
     actors::{ModelSet, linear},
     combat::line_of_sight,
     grid::TileGrid,
-    models::Model,
+    models::{Blaze, Model},
     rng::Rng,
 };
 
@@ -47,9 +48,26 @@ const NEAR: f32 = 0.3;
 /// The most of the view a fleck may take up: its size over how far off it
 /// is. A sixtieth of the picture's height, or so.
 const WIDEST: f32 = 0.018;
+/// How many times that long the streak of a burning grain may be: it is only
+/// a line.
+const DRAWN_OUT: f32 = 2.5;
 /// How dark the paint of a lit fleck is against its row's colour, which is
 /// what it is to be seen as: a fire close by makes that much of it again.
 const PAINT: f32 = 0.55;
+/// How many times as wide a puff is at its last as at its first.
+const SWELL: f32 = 5.0;
+/// How wide the picture of one is as it is modelled ([`Blaze::Smoke`]).
+const PUFF: f32 = 0.1;
+/// The light of the powder on a puff as it is thrown, times its own colour,
+/// and how many seconds it takes to sink to a third.
+const FLASH_LIT: Vec3 = Vec3::new(14.0, 7.0, 2.4);
+const FLASH_SINKS: f32 = 0.11;
+/// Over how many tiles from [`NEAR`] a puff comes up to its whole light, so
+/// that none winks out as the eye goes through it.
+const PUFF_NEAR: f32 = 0.4;
+/// How nearly along the look (as a cosine) powder smoke has to be for it to be let
+/// go early, so that the cloud parts first in the middle of the view.
+const PARTS: f32 = 0.93;
 /// Ticks between looks at whether a fleck is behind a wall.
 const LOOK_AGAIN: u8 = 20;
 /// Walls stop a fleck and give this much of its speed back.
@@ -71,6 +89,9 @@ pub enum Look {
     Lit,
     /// A point of light added to what is behind it, this bright.
     Glow(f32),
+    /// A soft puff of smoke, this bright: added light too, [`SWELL`]ing and
+    /// thinning out all its life. Lit by the powder's flash as it is thrown.
+    Puff(f32),
 }
 
 /// What becomes of a fleck that reaches the floor.
@@ -170,8 +191,7 @@ pub enum Effect {
     /// A corpse raised to fight for whoever called it: light up out of the
     /// floor it lay on.
     Raise,
-    /// The smoke of a pistol, along the shot. Its flash is a
-    /// [`Effect::Spark`] with it.
+    /// Scraps of smoke: off a smoke bomb, and where an enemy blinked.
     Gunsmoke,
     /// Live scraps thrown out of a gob of fire as it bursts.
     Cinder,
@@ -187,12 +207,18 @@ pub enum Effect {
     Force,
     /// Poison taken all at once: a gout of it out of whoever had it in them.
     Gout,
+    /// The cloud a pistol's black powder blows out along the shot.
+    Powder,
+    /// Grains of that powder still burning, thrown far down the hall.
+    Grain,
+    /// The dust a bullet knocks out of a wall.
+    Pound,
 }
 
 impl Effect {
     /// Every effect, in declaration order.
     #[cfg(test)]
-    pub const ALL: [Effect; 28] = [
+    pub const ALL: [Effect; 31] = [
         Effect::Blood,
         Effect::Bone,
         Effect::Ichor,
@@ -221,6 +247,9 @@ impl Effect {
         Effect::Shade,
         Effect::Force,
         Effect::Gout,
+        Effect::Powder,
+        Effect::Grain,
+        Effect::Pound,
     ];
 
     /// Its row. The colours are the art direction's (docs/ART.md 2.3) and
@@ -699,6 +728,54 @@ impl Effect {
                 look: Look::Glow(0.9),
                 landing: Landing::Gone,
             },
+            Effect::Powder => &EffectDef {
+                count: 22.0,
+                speed: (0.4, 4.6),
+                spread: 0.42,
+                from: 0.04,
+                gravity: -0.18,
+                drag: 3.6,
+                life: (1.4, 2.6),
+                size: (0.08, 0.16),
+                long: 1.0,
+                streak: 0.0,
+                gathers: 0.03,
+                colours: [0xb8b4a6, 0xa09c90, 0x8b8a7e],
+                look: Look::Puff(0.16),
+                landing: Landing::Gone,
+            },
+            Effect::Grain => &EffectDef {
+                count: 30.0,
+                speed: (2.5, 9.0),
+                spread: 0.2,
+                from: 0.02,
+                gravity: 3.2,
+                drag: 1.2,
+                life: (0.25, 0.8),
+                size: (0.004, 0.008),
+                long: 5.0,
+                streak: 0.02,
+                gathers: 0.0,
+                colours: [0xffd98a, 0xe8862a, 0xf0a850],
+                look: Look::Glow(1.8),
+                landing: Landing::Gone,
+            },
+            Effect::Pound => &EffectDef {
+                count: 8.0,
+                speed: (0.3, 1.4),
+                spread: 0.9,
+                from: 0.03,
+                gravity: 0.1,
+                drag: 3.5,
+                life: (0.6, 1.2),
+                size: (0.06, 0.11),
+                long: 1.0,
+                streak: 0.0,
+                gathers: 0.03,
+                colours: [0x9a9078, 0x8b8a7e, 0x7a6c55],
+                look: Look::Puff(0.2),
+                landing: Landing::Gone,
+            },
         }
     }
 }
@@ -739,6 +816,17 @@ impl Particle {
             (x / gathers).min(1.0)
         };
         up * ((1.0 - x) / DWINDLE).min(1.0)
+    }
+
+    /// A puff's width against what it was thrown at, quick to swell and then
+    /// slower, and the light on it against its own colour. `middle` is how
+    /// far in the middle of the view it is, 0 to 1.
+    fn puff(&self, middle: f32) -> (f32, Vec3) {
+        let left = (1.0 - self.age / self.life).clamp(0.0, 1.0);
+        let wide = 1.0 + (SWELL - 1.0) * (1.0 - left * left);
+        let thin = left * (1.0 - middle * (2.0 * (1.0 - left)).min(1.0));
+        let flash = FLASH_LIT * (-self.age / FLASH_SINKS).exp();
+        (wide, (Vec3::ONE + flash) * (self.share() * thin))
     }
 }
 
@@ -896,7 +984,7 @@ impl Particles {
         let haste = 0.8 + 0.2 * ask.strength;
         let glow = match def.look {
             Look::Lit => PAINT,
-            Look::Glow(bright) => bright,
+            Look::Glow(bright) | Look::Puff(bright) => bright,
         };
         for _ in 0..count {
             let rng = &mut self.rng;
@@ -968,6 +1056,19 @@ impl Particles {
                 Look::Glow(_) => {
                     let tint = p.colour * (share * brightness);
                     scene.draw_fire(mesh, pose(p, at, to_eye / off, off, 1.0), tint);
+                }
+                Look::Puff(_) => {
+                    let along = -ground(to_eye / off).dot(forward);
+                    // Dust off a wall is behind whoever is before it.
+                    let middle = match p.effect {
+                        Effect::Powder => ((along - PARTS) / (1.0 - PARTS)).clamp(0.0, 1.0),
+                        _ => 0.0,
+                    };
+                    let (wide, light) = p.puff(middle);
+                    let near = ((off - NEAR) / PUFF_NEAR).min(1.0);
+                    let tint = p.colour * light * (near * brightness);
+                    let puff = models.id(Model::Fire(Blaze::Smoke));
+                    scene.draw_fire(puff, pose(p, at, to_eye / off, off, wide / PUFF), tint);
                 }
             }
         }
@@ -1056,8 +1157,15 @@ fn pose(p: &Particle, at: Vec3, to_eye: Vec3, off: f32, share: f32) -> Mat4 {
     };
     let left = face.cross(up);
     let tall = p.size * def.long + p.vel.length() * def.streak;
-    // However near it comes, it hides next to nothing.
-    let share = share * (WIDEST * off / tall.max(p.size)).min(1.0);
+    // However near it comes, it hides next to nothing. (A puff is thin.)
+    let most = match p.effect {
+        Effect::Grain => WIDEST * DRAWN_OUT,
+        _ => WIDEST,
+    };
+    let share = match def.look {
+        Look::Puff(_) => share,
+        _ => share * (most * off / tall.max(p.size)).min(1.0),
+    };
     Mat4::from_cols(
         (left * (p.size * share)).extend(0.0),
         (up * (tall * share)).extend(0.0),
