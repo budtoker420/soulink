@@ -717,10 +717,10 @@ impl ItemIds {
         self.next
     }
 
-    /// The next unused id.
+    /// The next unused id; past the last there is, they begin again.
     pub fn next(&mut self) -> ItemId {
         let id = ItemId(self.next);
-        self.next += 1;
+        self.next = self.next.checked_add(1).unwrap_or(1);
         id
     }
 }
@@ -2563,6 +2563,13 @@ mod tests {
     }
 
     // ---- totals and compare -----------------------------------------------
+
+    #[test]
+    fn item_ids_never_run_out() {
+        let mut ids = ItemIds::starting_at(u32::MAX);
+        assert_eq!(ids.next(), ItemId(u32::MAX));
+        assert_eq!(ids.next(), ItemId(1));
+    }
 
     #[test]
     fn bonuses_armour_damage_totals() {
