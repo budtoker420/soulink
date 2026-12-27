@@ -4384,7 +4384,6 @@ impl Combat {
     /// Keeps the player out of enemies, chests and standing props.
     fn push_player_out(&self, grid: &impl TileGrid, player_pos: &mut Vec2) {
         let mut p = *player_pos;
-        let mut moved = false;
         let solids = self
             .enemies
             .iter()
@@ -4398,13 +4397,11 @@ impl Combat {
             if d < min {
                 // Standing dead centre has no direction to leave by; pick one.
                 let away = offset.try_normalize().unwrap_or(Vec2::X);
-                p = centre + away * min;
-                moved = true;
+                // Walked, not set down there: that may be past a wall.
+                p = collision::move_circle(grid, p, away * (min - d), player::RADIUS);
             }
         }
-        if moved {
-            *player_pos = collision::resolve(grid, p, player::RADIUS);
-        }
+        *player_pos = p;
     }
 
     /// The weapon's own clock, then what the attack button asks of it.
@@ -7090,6 +7087,16 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn nobody_shoves_the_player_through_the_corner_of_a_room() {
+        // Past the rock at that corner's back lies somewhere else.
+        let g = AsciiGrid::new(&["#####", "#...#", "#####", "#.###", "#####"]);
+        let mut c = with_enemy(EnemyKind::CaveTroll, Vec2::new(1.5, 3.5));
+        let mut player = Vec2::new(1.72, 3.28);
+        run(&mut c, &g, &mut player, NORTH, false, DT);
+        assert_eq!(tile_of(player), (1, 3), "{player}");
     }
 
     #[test]
