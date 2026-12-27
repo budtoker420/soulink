@@ -2640,12 +2640,18 @@ once, and leaves the character stronger for some minutes after.
   minutes") and when a buff is over ("Well Rested wears off: you are
   Rested still").
 - **(proposed)** **The flintlock is seen and heard.** It comes up into the
-  free hand as it fires, kicks, and goes back under the coat within half a
-  second; a torch in that hand is out of view meanwhile, though its light
-  stays. Its muzzle burns for an instant, lights the room warmly for an
-  eighth of a second and lets out smoke and sparks along the shot; the
-  bullet is a thin hot streak that chips the wall it strikes. The bang is a
-  crack over a deep thud, with an echo off the halls, a step under a Nova.
+  free hand as it fires, kicks hard, and goes back under the coat within
+  half a second or so; a torch in that hand is out of view meanwhile, though
+  its light stays. It is the biggest thing a hand can do and looks it: a torn
+  star of fire off the muzzle and a smaller flame up out of the pan, gone in
+  an eighth of a second; a light that fills the room and falls at once to
+  embers; burning grains thrown down the hall; and a cloud of powder smoke
+  that rolls off to the pistol's side and thins over a couple of seconds,
+  never over the middle of the view. The bullet is a thin hot streak that
+  knocks chips, sparks and dust off the wall it strikes, and sparks off
+  whoever it hits. The pan spits, the charge cracks, and after a breath of
+  nothing comes a low boom that rolls on for a third of a second and runs off
+  down the halls: the loudest sound there is, and the most of it in the room.
   Two small iron clicks say it is loaded again, and a press while it is not
   gives the soft refusal of a skill that is not ready.
 - **(proposed)** **Magic is seen in the hand.** A weapon that carries an
