@@ -388,7 +388,9 @@ impl Lettering {
         if self.width(text) <= max_w {
             return text.to_string();
         }
-        let mut s = text.to_string();
+        // No letter is less than a pixel wide, and a damaged save can have
+        // megabytes of them.
+        let mut s: String = text.chars().take(max_w as usize).collect();
         while s.pop().is_some() {
             let candidate = format!("{}..", s.trim_end());
             if self.width(&candidate) <= max_w {
@@ -2414,6 +2416,15 @@ mod tests {
         assert_eq!(scale(&Ui::new(800, 600)), 1);
         assert_eq!(scale(&Ui::new(2560, 1440)), 2);
         assert_eq!(scale(&Ui::new(3840, 2160)), 3);
+    }
+
+    /// A damaged save can hold one word of megabytes, and is listed.
+    #[test]
+    fn text_of_any_length_is_cut_to_the_same_and_at_once() {
+        let lt = Lettering::label(1);
+        let cut = lt.fit(&"w".repeat(300), 200.0);
+        assert!(cut.len() > 10 && cut.ends_with("..") && lt.width(&cut) <= 200.0);
+        assert_eq!(lt.fit(&"w".repeat(5_000_000), 200.0), cut);
     }
 
     #[test]

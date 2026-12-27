@@ -10,6 +10,21 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 27 December 2026
 
+#### Saves that tell you
+
+- **A save the game cannot read is listed**, last of all under "Cannot be
+  read", greyed, with its name and why. It used to be left off the list
+  without a word, as if the character were gone. The file is left alone, so
+  a version of the game that can read it still will; it can be deleted from
+  the list as any other can.
+- **An enemy never comes back as one of another kind.** A save now says what
+  each enemy left on the floor is. If a later version of the game would
+  stand others there, the floor starts afresh and says that it has shifted,
+  where some used to be swapped without a word.
+- **Saves** keep their format and version. One from before says nothing of
+  kinds and is taken as it always was, and 0.3.0 reads a new one, passing
+  over what it does not know.
+
 #### What the deeper bosses leave
 
 - **Every boss and sub-boss pays as one.** The Bone Abbot and the Cave Troll

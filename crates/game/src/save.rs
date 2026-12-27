@@ -80,16 +80,37 @@ pub struct Summary {
     /// Whether death is the end of them
     /// ([`crate::items::Character::permadeath`]).
     pub permadeath: bool,
+    /// Why its file cannot be read, if it cannot. Only the id and the name
+    /// then mean anything.
+    pub unread: Option<String>,
+}
+
+impl Summary {
+    /// What a list says of a file that cannot be read, and `why` it cannot.
+    pub fn unread(id: SaveId, name: String, why: String) -> Summary {
+        Summary {
+            id,
+            name,
+            class: Class::ALL[0],
+            level: 0,
+            at: Where::Floor { depth: 0 },
+            currency: 0,
+            kills: 0,
+            saved_at: 0,
+            permadeath: true,
+            unread: Some(why),
+        }
+    }
 }
 
 /// `saves` in the order they are listed: by character, which is to say the
 /// classes in their own order ([`Class::ALL`]) and within a class the one
-/// played last first.
+/// played last first. Those that cannot be read come after them all.
 pub fn in_order(mut saves: Vec<Summary>) -> Vec<Summary> {
     let class_rank = |c: Class| Class::ALL.iter().position(|&k| k == c).unwrap_or(0);
     saves.sort_by(|a, b| {
-        class_rank(a.class)
-            .cmp(&class_rank(b.class))
+        (a.unread.is_some(), class_rank(a.class))
+            .cmp(&(b.unread.is_some(), class_rank(b.class)))
             .then(b.saved_at.cmp(&a.saved_at))
             .then(a.id.cmp(&b.id))
     });
@@ -114,6 +135,7 @@ pub fn samples() -> Vec<Summary> {
         kills,
         saved_at,
         permadeath: true,
+        unread: None,
     };
     // One whom death is not the end of.
     let undying = |s: Summary| Summary {

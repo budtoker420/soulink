@@ -8,7 +8,11 @@
 
 use std::{collections::BTreeMap, io, path::PathBuf};
 
-use super::{SaveId, Summary, format::Save, in_order};
+use super::{
+    SaveId, Summary,
+    format::{Save, name_in},
+    in_order,
+};
 use crate::items::Class;
 
 /// A saved character's file is its id and this.
@@ -150,8 +154,8 @@ impl Store {
     }
 
     /// Every saved character there is, in listing order. A file that
-    /// cannot be read as a save is left where it is and left out; why is
-    /// said on stderr.
+    /// cannot be read as a save is left as it is and listed with why, by
+    /// the name it says or else its id ([`Summary::unread`]).
     pub fn list(&self) -> Vec<Summary> {
         let mut saves = Vec::new();
         for name in self.names() {
@@ -161,7 +165,11 @@ impl Store {
             let id = SaveId(id.to_string());
             match self.load(&id) {
                 Ok(save) => saves.push(save.summary(id)),
-                Err(why) => eprintln!("leaving out the save {name}: {why}"),
+                Err(why) => {
+                    let who = self.read(&name).ok().and_then(|text| name_in(&text));
+                    let who = who.unwrap_or_else(|| id.0.clone());
+                    saves.push(Summary::unread(id, who, why));
+                }
             }
         }
         in_order(saves)
@@ -173,7 +181,7 @@ impl Store {
         let name = Self::file_of(id).map_err(|e| e.to_string())?;
         let text = self
             .read(&name)
-            .map_err(|e| format!("it cannot be read ({e})"))?;
+            .map_err(|e| format!("the file will not open ({e})"))?;
         Save::parse(&text)
     }
 
@@ -355,17 +363,32 @@ mod tests {
     }
 
     #[test]
-    fn what_is_not_a_save_is_left_out_and_left_alone() {
+    fn what_cannot_be_read_is_listed_last_with_why_and_left_alone() {
         let dir = scratch_dir("junk");
         let mut store = Store::at(dir.clone());
         store.save(&id("good"), &sample(Class::Mage)).unwrap();
-        std::fs::write(dir.join("broken.sav"), "version = 1\nclass = bard\n").unwrap();
+        std::fs::write(
+            dir.join("broken.sav"),
+            "version = 1\nname = Dag\nclass = bard\n",
+        )
+        .unwrap();
         std::fs::write(dir.join("bytes.sav"), [0xffu8, 0xfe, 0x00]).unwrap();
         std::fs::write(dir.join("notes.txt"), "not a save").unwrap();
         std::fs::write(dir.join("odd name.sav"), sample(Class::Mage).to_text()).unwrap();
         std::fs::create_dir_all(dir.join("folder.sav")).unwrap();
-        let ids: Vec<_> = store.list().into_iter().map(|s| s.id.0).collect();
-        assert_eq!(ids, ["good"]);
+        let listed = store.list();
+        let rows: Vec<_> = listed
+            .iter()
+            .map(|s| (s.id.0.as_str(), s.name.as_str(), s.unread.as_deref()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("good", listed[0].name.as_str(), None),
+                ("broken", "Dag", Some("class: no such class as \"bard\"")),
+                ("bytes", "bytes", Some("version is missing")),
+            ]
+        );
         assert!(store.load(&id("broken")).is_err());
         // Nothing was deleted or rewritten for being unreadable.
         assert!(dir.join("broken.sav").is_file());

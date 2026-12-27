@@ -2305,8 +2305,13 @@ once, and leaves the character stronger for some minutes after.
   floor has shifted since you were here". The secret doors, ways round,
   vaults and traps of section 4.1 changed every floor there is, so whoever
   was saved in the middle of one before they came in, or in [Town] on a
-  visit from one by waystone, is met by that once. A file that cannot be
-  read is left alone and left off the list. The headless
+  visit from one by waystone, is met by that once. So is a floor whose
+  enemies still standing would come back as others: each has a line with its
+  kind (`kind = 9f3c21aa04e1b7d2 skeleton`), and a floor without them, as
+  every floor from before is, takes its enemies as they come, the version
+  unchanged. A file that cannot be read is left alone, and listed after all
+  the others under "Cannot be read", greyed, by the name it says and with
+  why; it can be deleted as any other can, and not carried on. The headless
   runs neither read nor write any of it. An item's enchants are written on
   its line, each as its key and its power (`leeching:5`); a save from
   before enchants reads as it always did, its gear with none, and the

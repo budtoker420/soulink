@@ -12,6 +12,7 @@
 //! pack = 3 15 2 1 0 2 1 0 0 0 armour 3 9 thorns:52 | Barbed Hauberk
 //! place = floor
 //! enemy = 9f3c21aa04e1b7d2 14.5 9.5 1.2 18 0
+//! kind = 9f3c21aa04e1b7d2 skeleton
 //! ```
 //!
 //! A floor is not written out tile by tile. It is made again from the run's
@@ -64,6 +65,10 @@ pub struct FloorState {
     /// The enemies still standing. Any other the floor was made with is
     /// dead.
     pub enemies: Vec<EnemyState>,
+    /// For each of those, its loot seed and the word for its kind: a floor
+    /// the game now fills with others is another floor. Empty from a file
+    /// written before kinds were, whose enemies are taken as they come.
+    pub kinds: Vec<(u64, String)>,
     /// For each enemy that has called others up more times than its health
     /// alone would say (a boss made whole again, see
     /// [`crate::combat::Mind::Returning`]), its loot seed and how many
@@ -183,8 +188,16 @@ impl Save {
             kills: self.kills,
             saved_at: self.saved_at,
             permadeath: self.character.permadeath,
+            unread: None,
         }
     }
+}
+
+/// The character's name in the text of a file that cannot be read as a
+/// save, if it says that much.
+pub fn name_in(text: &str) -> Option<String> {
+    let name = Lines::of(text).opt("name")?;
+    (!name.is_empty()).then(|| name.to_string())
 }
 
 /// A number that names a floor as it was made: its size, its tiles, where
@@ -243,7 +256,7 @@ pub fn fingerprint(floor: &Floor) -> u64 {
 // ---------------------------------------------------------------------------
 
 /// A name as the file spells it: lower case, no spaces.
-fn word(name: &str) -> String {
+pub(super) fn word(name: &str) -> String {
     name.to_ascii_lowercase().replace(' ', "-")
 }
 
@@ -331,6 +344,10 @@ fn floor_lines(f: &FloorState, line: &mut impl FnMut(&str, String)) {
             text.push_str(&format!(" {t}"));
         }
         line("enemy", text);
+    }
+    // On lines of their own, which a game from before them passes over.
+    for (loot_seed, kind) in &f.kinds {
+        line("kind", format!("{loot_seed:016x} {kind}"));
     }
     // Written only of one made whole after calling, so that every other
     // floor reads as it always did and the version stands.
@@ -1070,6 +1087,13 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
         w.end()?;
     }
 
+    let mut kinds = Vec::new();
+    for value in lines.all("kind") {
+        let mut w = Words::of("kind", value);
+        kinds.push((w.hex()?, w.word()?.to_string()));
+        w.end()?;
+    }
+
     let mut calls = Vec::new();
     for value in lines.all("calls") {
         let mut w = Words::of("calls", value);
@@ -1173,6 +1197,7 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
     Ok(FloorState {
         fingerprint,
         enemies,
+        kinds,
         calls,
         returning,
         chests_open,
@@ -1259,6 +1284,7 @@ pub(crate) mod tests {
                         swelling: Some(0.35),
                     },
                 ],
+                kinds: vec![(u64::MAX, "tomb-guardian".to_string())],
                 calls: vec![(u64::MAX, 2)],
                 returning: vec![u64::MAX],
                 chests_open: vec![true, false, true],

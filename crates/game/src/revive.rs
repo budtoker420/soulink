@@ -642,6 +642,16 @@ mod tests {
         };
         assert_eq!(kept(&woken), kept(&world));
 
+        // Told so if the floor they fell on is no longer as it was.
+        let mut shifted = save.clone();
+        let Spot::Floor(state) = &mut shifted.spot else {
+            panic!("on a floor");
+        };
+        state.fingerprint ^= 1;
+        let woken = World::from_save(&shifted);
+        assert!(woken.town.is_some());
+        assert_eq!(woken.notice(), Some(crate::save::world::FLOOR_SHIFTED));
+
         // And one made in town after waking goes back to the same place.
         press_on(&mut world);
         let parked = world.parked.clone().unwrap();

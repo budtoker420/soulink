@@ -103,10 +103,11 @@ impl Pick {
     }
 }
 
-/// One line of the list: a class's heading, or a save by its index.
+/// One line of the list: a class's heading, or that of the saves that
+/// cannot be read (`None`), or a save by its index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Line {
-    Heading(Class),
+    Heading(Option<Class>),
     Save(usize),
 }
 
@@ -116,9 +117,10 @@ pub fn lines(saves: &[Summary]) -> Vec<Line> {
     let mut out = Vec::with_capacity(saves.len() + Class::ALL.len());
     let mut last = None;
     for (i, s) in saves.iter().enumerate() {
-        if last != Some(s.class) {
-            out.push(Line::Heading(s.class));
-            last = Some(s.class);
+        let class = s.unread.is_none().then_some(s.class);
+        if last != Some(class) {
+            out.push(Line::Heading(class));
+            last = Some(class);
         }
         out.push(Line::Save(i));
     }
@@ -144,12 +146,13 @@ fn show_save(scroll: usize, lines: &[Line], i: usize, visible: usize) -> usize {
     scroll_to_show(s, at, visible, len)
 }
 
-/// The save played last of all: the greatest `saved_at`, the first in the
+/// The save played last of all that can be read: the greatest `saved_at`, the first in the
 /// list among equals.
 pub fn last_played(saves: &[Summary]) -> Option<usize> {
     saves
         .iter()
         .enumerate()
+        .filter(|(_, s)| s.unread.is_none())
         .max_by_key(|&(i, s)| (s.saved_at, Reverse(i)))
         .map(|(i, _)| i)
 }
@@ -185,6 +188,11 @@ pub fn time_ago(now: u64, then: u64) -> String {
     }
 }
 
+/// "Cannot be read: version is missing".
+fn cannot_read(why: &str) -> String {
+    format!("{UNREAD}: {why}")
+}
+
 /// "Level 6 Barbarian".
 fn level_and_class(s: &Summary) -> String {
     format!("Level {} {}", s.level, s.class.name())
@@ -202,7 +210,10 @@ fn waits(at: Where) -> String {
 /// cut down if it must be for the whole to fit `room` pixels in `lt`:
 /// "Delete Brakka, level 6 Barbarian?".
 pub(crate) fn delete_question(s: &Summary, lt: Lettering, room: f32) -> String {
-    let ask = |name: &str| format!("Delete {name}, level {} {}?", s.level, s.class.name());
+    let ask = |name: &str| match s.unread {
+        Some(_) => format!("Delete {name}, which cannot be read?"),
+        None => format!("Delete {name}, level {} {}?", s.level, s.class.name()),
+    };
     let whole = ask(&s.name);
     if lt.width(&whole) <= room {
         return whole;
@@ -221,6 +232,10 @@ pub const NO_CHARACTERS_HINT: &str = "Begin one with New character";
 /// What a row says after the name of a character whom death is not the end
 /// of ([`Summary::permadeath`] is off).
 pub const NO_PERMADEATH: &str = "No permadeath";
+
+/// The heading over the saves that cannot be read, and what each says
+/// before why.
+pub const UNREAD: &str = "Cannot be read";
 
 /// The key hints, and a shorter line for a small window.
 pub const SAVES_HINTS: &str =
@@ -804,8 +819,8 @@ impl SavesScreen {
 }
 
 /// A class's heading in the list: its name, the columns' captions, and a
-/// rule under them.
-fn draw_heading_row(l: &SavesLayout, ui: &mut Ui, r: Rect, class: Class) {
+/// rule under them. The saves that cannot be read have no columns.
+fn draw_heading_row(l: &SavesLayout, ui: &mut Ui, r: Rect, class: Option<Class>) {
     let f = &l.frame;
     let k = f.k();
     let p = l.row(r);
@@ -813,14 +828,18 @@ fn draw_heading_row(l: &SavesLayout, ui: &mut Ui, r: Rect, class: Class) {
     // Capitals stand on the seventh row of the font's nine.
     let base = r.bottom() - 8.0 * k;
     let ty = base - 7.0 * title.scale as f32;
-    title.draw(ui, r.x + 8.0 * k, ty, GOLD, class.name());
+    let (words, color) = class.map_or((UNREAD, FAINT), |c| (c.name(), GOLD));
+    title.draw(ui, r.x + 8.0 * k, ty, color, words);
     let label = f.label();
     let ly = base - 7.0 * label.scale as f32;
     for (right, caption) in [
         (p.purse_right, "Purse"),
         (p.slain_right, "Slain"),
         (p.played_right, "Last played"),
-    ] {
+    ]
+    .into_iter()
+    .filter(|_| class.is_some())
+    {
         label.draw_right(ui, right, ly, FAINT, caption);
     }
     ui.rect(
@@ -834,8 +853,9 @@ fn draw_heading_row(l: &SavesLayout, ui: &mut Ui, r: Rect, class: Class) {
 
 /// One saved character: the class emblem, the name and whether death is not
 /// the end of it, the level and class and where it waits, then the purse,
-/// the enemies slain and when it was played. `mark` is the delete mark on the selected row: lit while the
-/// screen asks.
+/// the enemies slain and when it was played. One that cannot be read is
+/// greyed, and has only its name and why. `mark` is the delete mark on the
+/// selected row: lit while the screen asks.
 fn draw_save_row(
     l: &SavesLayout,
     ui: &mut Ui,
@@ -848,6 +868,17 @@ fn draw_save_row(
     let f = &l.frame;
     let k = f.k();
     let p = l.row(r);
+    if let Some(lit) = mark {
+        draw_mark(ui, p.mark, k, lit);
+    }
+    if let Some(why) = &s.unread {
+        let (body, small) = (f.body(), f.small());
+        let room = p.played_right - p.text_x;
+        body.draw(ui, p.text_x, p.line1, FAINT, &body.fit(&s.name, room));
+        let why = small.fit(&cannot_read(why), room);
+        small.draw(ui, p.text_x, p.line2, DIM_TEXT, &why);
+        return;
+    }
     let tint = if picked {
         Color::WHITE
     } else {
@@ -883,10 +914,6 @@ fn draw_save_row(
     let ago = label.fit(&time_ago(now, s.saved_at), PLAYED_COL * k);
     let ly = (r.y + (r.h - label.height()) / 2.0).round();
     label.draw_right(ui, p.played_right, ly, DIM_TEXT, &ago);
-
-    if let Some(lit) = mark {
-        draw_mark(ui, p.mark, k, lit);
-    }
 }
 
 /// The delete mark: a small X on leather, red while the screen asks.
@@ -911,6 +938,9 @@ fn status(saves: &[Summary], pick: Pick, now: u64) -> (StatusText, Option<(Strin
     match pick {
         Pick::Save(i) if i < saves.len() => {
             let s = &saves[i];
+            if let Some(why) = &s.unread {
+                return ((s.name.clone(), FAINT, cannot_read(why), Vec::new()), None);
+            }
             let detail = format!("{}   {} coin   {} slain", waits(s.at), s.currency, s.kills);
             let tag = vec![(level_and_class(s), GOLD)];
             let note = (format!("Played {}", time_ago(now, s.saved_at)), DIM_TEXT);
@@ -984,6 +1014,7 @@ mod tests {
                     kills: 3 * i as u32,
                     saved_at: SAMPLE_NOW - 3600 * (i as u64 + 1),
                     permadeath: true,
+                    unread: None,
                 })
                 .collect(),
         )
@@ -1607,16 +1638,49 @@ mod tests {
         assert_eq!(
             lines(&saves),
             [
-                Line::Heading(Class::Barbarian),
+                Line::Heading(Some(Class::Barbarian)),
                 Line::Save(0),
                 Line::Save(1),
-                Line::Heading(Class::Ranger),
+                Line::Heading(Some(Class::Ranger)),
                 Line::Save(2),
-                Line::Heading(Class::Mage),
+                Line::Heading(Some(Class::Mage)),
                 Line::Save(3),
                 Line::Save(4),
             ]
         );
         assert!(lines(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_save_that_cannot_be_read_is_listed_last_with_why_and_can_be_deleted() {
+        let mut saves = samples();
+        let n = saves.len();
+        let lost = Summary::unread(SaveId("lost".into()), "Dag".into(), "too new".into());
+        saves.insert(0, lost);
+        let saves = in_order(saves);
+        assert_eq!(saves[n].name, "Dag");
+        let all = lines(&saves);
+        assert_eq!(all[all.len() - 2..], [Line::Heading(None), Line::Save(n)]);
+        // It is never the one picked to begin with, even with no other.
+        assert_ne!(last_played(&saves), Some(n));
+        assert_eq!(last_played(&saves[n..]), None);
+        let ((title, _, detail, tag), note) = status(&saves, Pick::Save(n), SAMPLE_NOW);
+        assert_eq!(
+            (title.as_str(), detail.as_str()),
+            ("Dag", "Cannot be read: too new")
+        );
+        assert!(tag.is_empty() && note.is_none());
+        for (w, h) in SIZES {
+            let mut s = screen_at(w, h, &saves);
+            s.selected = Pick::Save(n);
+            s.placed = true;
+            assert_eq!(tick(&mut s, &saves, press(|i| i.delete = true)), None);
+            s.draw(&mut Ui::new(w, h), &saves, SAMPLE_NOW);
+            let f = SavesLayout::new(w, h).frame;
+            let q = delete_question(&saves[n], f.body(), f.status.w);
+            assert_eq!(q, "Delete Dag, which cannot be read?");
+            let gone = tick(&mut s, &saves, press(|i| i.activate = true));
+            assert_eq!(gone, Some(SavesChoice::Delete(SaveId("lost".into()))));
+        }
     }
 }

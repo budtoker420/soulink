@@ -11,7 +11,7 @@
 
 use dungeon::Floor;
 
-use super::format::{Back, EnemyState, FloorState, Save, Spot, fingerprint};
+use super::format::{Back, EnemyState, FloorState, Save, Spot, fingerprint, word};
 use crate::{
     collision,
     combat::{self, Mind},
@@ -116,13 +116,16 @@ impl World {
         let hidden = self.floor.secret_doors();
         // A portal that is shutting is as good as gone.
         let portal = self.portal.filter(|p| !p.shutting);
+        let standing = || {
+            let enemies = self.combat.enemies.iter();
+            enemies.filter(|e| e.is_alive() || e.swell_progress().is_some())
+        };
         FloorState {
             fingerprint: self.made.fingerprint,
-            enemies: self
-                .combat
-                .enemies
-                .iter()
-                .filter(|e| e.is_alive() || e.swell_progress().is_some())
+            kinds: standing()
+                .map(|e| (e.loot_seed, word(e.kind.def().name)))
+                .collect(),
+            enemies: standing()
                 .map(|e| EnemyState {
                     loot_seed: e.loot_seed,
                     pos: e.pos,
@@ -292,13 +295,13 @@ impl World {
 
         world.phase = Phase::Arriving { t: 0.0 };
         world.look_around();
-        if !as_left {
-            world.notify(FLOOR_SHIFTED);
-        }
         // Saved where they fell: it is in town that they wake. (Nobody
         // death is the end of is ever saved so.)
         if save.fallen && !save.character.permadeath {
             world.wake_in_town();
+        }
+        if !as_left {
+            world.notify(FLOOR_SHIFTED);
         }
         world
     }
@@ -315,17 +318,17 @@ impl World {
             .iter()
             .flat_map(combat::Enemy::could_call)
             .collect();
-        let known = |e: &EnemyState| {
-            self.combat
-                .enemies
-                .iter()
-                .any(|x| x.loot_seed == e.loot_seed)
-                || callable.iter().any(|x| x.loot_seed == e.loot_seed)
+        let kind_of = |loot_seed: u64| {
+            let mut made = self.combat.enemies.iter().chain(&callable);
+            made.find(|x| x.loot_seed == loot_seed).map(|x| x.kind)
         };
         let same = state.fingerprint == self.made.fingerprint
             && state.chests_open.len() == self.combat.chests.len()
             && state.props.len() == self.combat.props.len()
-            && state.enemies.iter().all(known)
+            && state.enemies.iter().all(|e| kind_of(e.loot_seed).is_some())
+            && state.kinds.iter().all(|(loot_seed, kind)| {
+                kind_of(*loot_seed).is_some_and(|k| word(k.def().name) == *kind)
+            })
             && state
                 .doors_found
                 .iter()
@@ -996,6 +999,29 @@ mod tests {
         };
         state.enemies[0].loot_seed ^= 0xFFFF;
         assert_eq!(World::from_save(&save).notice(), Some(FLOOR_SHIFTED));
+    }
+
+    #[test]
+    fn an_enemy_never_comes_back_as_one_of_another_kind() {
+        let world = on_a_floor_with_a_secret(3);
+        let save = Save::parse(&world.to_save(1).unwrap().to_text()).unwrap();
+        assert_eq!(World::from_save(&save).notice(), None);
+        let with = |change: fn(&mut FloorState)| {
+            let mut save = save.clone();
+            let Spot::Floor(state) = &mut save.spot else {
+                panic!("on a floor");
+            };
+            assert_eq!(state.kinds.len(), state.enemies.len());
+            change(state);
+            World::from_save(&save).notice().map(str::to_string)
+        };
+        // As if the game that wrote it stood another there, or one there no
+        // longer is.
+        let shifted = Some(FLOOR_SHIFTED.to_string());
+        assert_eq!(with(|s| s.kinds[0].1 = "lord".to_string()), shifted);
+        assert_eq!(with(|s| s.kinds[0].1 = "gone".to_string()), shifted);
+        // A file from before kinds were written is taken as it always was.
+        assert_eq!(with(|s| s.kinds.clear()), None);
     }
 
     #[test]
