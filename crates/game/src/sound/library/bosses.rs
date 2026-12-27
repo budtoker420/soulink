@@ -284,15 +284,16 @@ pub(super) fn notice_abbot(d: &mut Dice) -> Vec<f32> {
 /// How long the Abbot's bolts take to gather.
 const GATHER: f32 = 0.86;
 
-/// The Abbot's bolts gathering: one hollow note climbing an octave, louder
-/// all the way, with a cold draught drawn in round it, broken off short.
+/// The Abbot's bolts gathering: its jaw knocked open, one hollow note
+/// climbing an octave, louder all the way, and the bones of it shaken
+/// faster and faster by what it calls up, broken off short.
 pub(super) fn gather_abbot(d: &mut Dice) -> Vec<f32> {
     let p = d.vary(1.0, 0.04);
     let k =
         |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
     let keys = [
         k(0.0, 98.0, 0.0, 0.5, 0.8),
-        k(0.08, 100.0, 0.35, 0.9, 0.9),
+        k(0.08, 100.0, 0.2, 0.9, 0.9),
         k(0.4, 124.0, 0.55, 0.95, 1.1),
         k(0.72, 184.0, 1.0, 1.0, 1.4),
         k(GATHER - 0.03, 196.0, 1.0, 1.0, 1.5),
@@ -300,18 +301,17 @@ pub(super) fn gather_abbot(d: &mut Dice) -> Vec<f32> {
     ];
     let mut l = Layers::new();
     l.add(&chant(d, &keys), 0.0, 1.0);
-    let raw = pink(d, samples(GATHER));
-    let air = sweep(
-        &raw,
-        Shape::BandPass,
-        |t| 500.0 + 1900.0 * (t / GATHER).powi(2),
-        |_| 3.0,
+    let f = d.vary(300.0, 0.08);
+    l.add(&knock(d, f, 0.08, 0.002, 2600.0), 0.0, 0.5);
+    l.add(&tick(d, 3.1 * f, 0.035), 0.004, 0.45);
+    let shaken = patter(
+        d,
+        GATHER - 0.04,
+        |u| 9.0 + 26.0 * u,
+        1300.0,
+        |u| 0.15 + 0.85 * u * u,
     );
-    let mut air = lowpass4(&air, 4200.0);
-    shape(&mut air, |t| {
-        (t / GATHER).powf(1.5) * bump(t, 0.0, 0.94 * GATHER, GATHER)
-    });
-    l.add(&air, 0.0, 0.45);
+    l.add(&shaken, 0.03, 0.35);
     darken(&l, 5000.0)
 }
 
