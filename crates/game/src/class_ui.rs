@@ -270,10 +270,10 @@ const VIEW_H: f32 = 2.0;
 /// The top of the cards, and their bottom up from the design's.
 const CARDS_Y: f32 = 104.0;
 const CARDS_UP: f32 = 42.0;
-/// The most cards side by side, and the narrowest a card may be: a window
-/// without the room shows fewer.
+/// The most cards side by side, and the narrowest a card may be, which the
+/// row of weapons takes: a window without the room shows fewer.
 const CARDS_MAX: usize = 4;
-pub const CARD_MIN: f32 = 224.0;
+pub const CARD_MIN: f32 = 227.0;
 /// The hints up from the design's bottom.
 const HINTS_UP: f32 = 33.0;
 /// Between two cards.
@@ -1929,8 +1929,9 @@ mod tests {
     };
 
     /// The window sizes the other screens' layouts are tested at, two wide
-    /// ones, and one between four cards and three.
-    const SIZES: [(u32, u32); 9] = [
+    /// ones, one between four cards and three, and one a line of pixels short
+    /// of four.
+    const SIZES: [(u32, u32); 10] = [
         (1280, 720),
         (1920, 1080),
         (2560, 1440),
@@ -1940,6 +1941,7 @@ mod tests {
         (1366, 768),
         (2560, 1080),
         (960, 720),
+        (1007, 720),
     ];
 
     /// The screen at `w` x `h` slid to every place it can be, so that every
