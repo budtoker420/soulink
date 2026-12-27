@@ -78,6 +78,8 @@ mod skills;
 mod smoke;
 #[cfg(test)]
 mod soak;
+#[cfg(test)]
+mod soak_goods;
 mod sound;
 mod strata;
 mod textures;
