@@ -596,6 +596,7 @@ impl World {
         self.shop.opened();
         self.jeweller.opened();
         self.smuggler.opened();
+        self.trainer.opened();
         self.inventory_open = false;
         self.character_open = false;
         self.map_open = false;

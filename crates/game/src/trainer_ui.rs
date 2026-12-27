@@ -413,6 +413,9 @@ pub struct TrainerScreen {
     notice: Notice,
     /// The entry under the mouse, while the mouse is the latest thing used.
     hovered: Option<usize>,
+    /// The entry the last click picked, for a second one to train: never the
+    /// one the keyboard or the screen itself chose.
+    clicked: Option<usize>,
     cursor: Option<Vec2>,
     /// The screen size at the last draw, for the mouse in `update`.
     screen_size: Cell<(u32, u32)>,
@@ -449,9 +452,18 @@ impl TrainerScreen {
             scroll: 0,
             notice: Notice::default(),
             hovered: None,
+            clicked: None,
             cursor: None,
             screen_size: Cell::new((crate::inventory_ui::DESIGN_W, crate::inventory_ui::DESIGN_H)),
         }
+    }
+
+    /// Call as the screen opens: it is kept while closed, and must not
+    /// remember where the mouse was or what it had picked.
+    pub fn opened(&mut self) {
+        self.cursor = None;
+        self.hovered = None;
+        self.clicked = None;
     }
 
     /// The entry selected, by index into the catalogue.
@@ -520,6 +532,7 @@ impl TrainerScreen {
                 self.selected = (self.selected + 1).min(len.saturating_sub(1));
             }
             self.hovered = None;
+            self.clicked = None;
             self.scroll = scroll_to_show(self.scroll, self.selected, visible, len);
         }
 
@@ -547,7 +560,8 @@ impl TrainerScreen {
                 self.scroll = (self.scroll + page).min(max_scroll(len, visible));
             }
             Some(TrainerHit::Entry(i)) if input.left_click || input.right_click => {
-                let again = self.selected == i;
+                let again = self.clicked == Some(i);
+                self.clicked = Some(i);
                 self.selected = i;
                 self.hovered = Some(i);
                 if input.right_click || again {
@@ -1299,6 +1313,21 @@ mod tests {
             assert!(s.update(&mut ch, &click(close, true), 0.016).close);
             assert!(s.update(&mut ch, &press(|i| i.close = true), 0.016).close);
         }
+    }
+
+    #[test]
+    fn a_first_click_only_selects_whatever_was_selected_before() {
+        let mut ch = Character::new("Tester", Class::Ranger);
+        let def = &training::catalogue(ch.class)[0];
+        (ch.level, ch.currency) = (def.level, def.price);
+        let mut s = TrainerScreen::new();
+        let row = TrainerLayout::new(1280, 720).list.rows[0].center();
+        // The first entry is selected as the screen opens.
+        assert!(!s.update(&mut ch, &click(row, true), 0.016).trained);
+        // Nor does a click from the visit before count.
+        s.opened();
+        assert!(!s.update(&mut ch, &click(row, true), 0.016).trained);
+        assert!(s.update(&mut ch, &click(row, true), 0.016).trained);
     }
 
     #[test]
