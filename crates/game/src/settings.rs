@@ -1,7 +1,8 @@
 //! The player's settings: the frame rate cap, how many lines of pixels the
 //! world is drawn in, whether the game covers the whole screen or runs in a
-//! window, mouse sensitivity, the sound volume and whether Discord is told
-//! what the player is doing (Rich Presence). Changed on the pause screen
+//! window, mouse sensitivity, the sound volume, whether Discord is told
+//! what the player is doing (Rich Presence) and whether the game looks for
+//! a newer release when it starts. Changed on the pause screen
 //! ([`crate::settings_ui`]) and kept between runs in a small text file of
 //! `key = value` lines:
 //!
@@ -12,15 +13,16 @@
 //! mouse_sensitivity = 1.00
 //! volume = 100
 //! discord_presence = on
+//! check_for_updates = on
 //! ```
 //!
-//! `fullscreen` and `discord_presence` are `on` or `off` (read in any case,
-//! and `true`, `yes` and `1` or `false`, `no` and `0` too). One more line
-//! may be added by hand, `discord_app_id = ` and the number of a Discord
-//! application of the player's own, for the game to appear in Discord under
-//! that in place of the one built in. It must be a whole number above zero,
-//! or the line counts for nothing. It is set in the file only, never on a
-//! screen, and written back only when there is one.
+//! `fullscreen`, `discord_presence` and `check_for_updates` are `on` or
+//! `off` (read in any case, and `true`, `yes` and `1` or `false`, `no` and
+//! `0` too). One more line may be added by hand, `discord_app_id = ` and the
+//! number of a Discord application of the player's own, for the game to
+//! appear in Discord under that in place of the one built in. It must be a
+//! whole number above zero, or the line counts for nothing. It is set in the
+//! file only, never on a screen, and written back only when there is one.
 //!
 //! The file lives beside the game's executable ([`default_path`]), with the
 //! saves in a folder next to it. Reading it never fails: a
@@ -79,6 +81,7 @@ const KEY_FULLSCREEN: &str = "fullscreen";
 const KEY_SENSITIVITY: &str = "mouse_sensitivity";
 const KEY_VOLUME: &str = "volume";
 const KEY_DISCORD: &str = "discord_presence";
+const KEY_UPDATES: &str = "check_for_updates";
 const KEY_DISCORD_APP_ID: &str = "discord_app_id";
 
 /// What the player has set.
@@ -99,6 +102,8 @@ pub struct Settings {
     pub volume: u32,
     /// Whether Discord is told what the player is doing (Rich Presence).
     pub discord: bool,
+    /// Whether the game looks for a newer release when it starts.
+    pub updates: bool,
     /// The Discord application id to appear under, in place of the one
     /// built into the game. Set in the settings file only.
     pub discord_app_id: Option<u64>,
@@ -116,6 +121,7 @@ impl Default for Settings {
             sensitivity: 1.0,
             volume: VOLUME_MAX,
             discord: true,
+            updates: true,
             discord_app_id: None,
         }
     }
@@ -204,6 +210,14 @@ impl Settings {
         self.discord != before
     }
 
+    /// Turns looking for a newer release when the game starts on or off.
+    /// True if it changed.
+    pub fn set_updates(&mut self, on: bool) -> bool {
+        let before = self.updates;
+        self.updates = on;
+        self.updates != before
+    }
+
     /// The master gain the volume gives (see [`volume_gain`]).
     pub fn volume_gain(&self) -> f32 {
         volume_gain(self.volume)
@@ -241,6 +255,7 @@ impl Settings {
                     }
                 }
                 KEY_DISCORD => s.discord = parse_on_off(value).unwrap_or(s.discord),
+                KEY_UPDATES => s.updates = parse_on_off(value).unwrap_or(s.updates),
                 KEY_DISCORD_APP_ID => s.discord_app_id = parse_app_id(value).or(s.discord_app_id),
                 _ => {}
             }
@@ -258,6 +273,7 @@ impl Settings {
         let lines = screen_lines_text(self.screen_lines);
         let fullscreen = on_off_text(self.fullscreen);
         let discord = on_off_text(self.discord);
+        let updates = on_off_text(self.updates);
         let mut text = format!(
             "# Soulink settings. fps_cap is vsync, unlimited or a number\n\
              # of frames a second; screen_lines is native or how many lines of\n\
@@ -270,12 +286,15 @@ impl Settings {
              # are doing in the game. A line discord_app_id = a number may be\n\
              # added: the id of a Discord application of your own, to show\n\
              # under in place of the game's. Leave it out to use the game's.\n\
+             # check_for_updates is on or off, whether the game looks for a\n\
+             # newer release when it starts.\n\
              {KEY_FPS} = {fps}\n\
              {KEY_SCREEN_LINES} = {lines}\n\
              {KEY_FULLSCREEN} = {fullscreen}\n\
              {KEY_SENSITIVITY} = {:.2}\n\
              {KEY_VOLUME} = {}\n\
-             {KEY_DISCORD} = {discord}\n",
+             {KEY_DISCORD} = {discord}\n\
+             {KEY_UPDATES} = {updates}\n",
             self.sensitivity, self.volume
         );
         if let Some(id) = self.discord_app_id {
@@ -549,6 +568,7 @@ mod tests {
         assert_eq!(s.volume, 100);
         assert_eq!(s.volume_gain(), 1.0);
         assert!(s.discord, "Discord is told unless the player says not");
+        assert!(s.updates, "looked for unless the player says not");
         assert_eq!(s.discord_app_id, None, "the game's own application");
         assert_eq!(Settings::parse(""), s);
     }
@@ -564,6 +584,7 @@ mod tests {
                 sensitivity: snap_sensitivity(0.2 + 0.35 * i as f32),
                 volume: (i as u32 * 13) % 101,
                 discord: i % 2 == 0,
+                updates: i % 4 > 1,
                 discord_app_id: [None, Some(1), Some(731_604_219_558_812_345)][i % 3],
             });
         }
@@ -574,6 +595,7 @@ mod tests {
             sensitivity: SENSITIVITY_MIN,
             volume: 0,
             discord: false,
+            updates: false,
             discord_app_id: Some(u64::MAX),
         });
         cases.push(Settings {
@@ -598,17 +620,20 @@ mod tests {
         assert!(text.contains("\nfullscreen = on\n"), "{text}");
         assert!(text.contains("\nmouse_sensitivity = 1.25\n"), "{text}");
         assert!(text.contains("\nvolume = 40\n"), "{text}");
-        assert!(text.ends_with("\ndiscord_presence = on\n"), "{text}");
+        assert!(text.contains("\ndiscord_presence = on\n"), "{text}");
+        assert!(text.ends_with("\ncheck_for_updates = on\n"), "{text}");
         let text = Settings::default().to_text();
         assert!(text.contains("\nscreen_lines = native\n"), "{text}");
         assert!(text.contains("\nfullscreen = off\n"), "{text}");
         let text = Settings {
             discord: false,
+            updates: false,
             discord_app_id: Some(u64::MAX),
             ..Settings::default()
         }
         .to_text();
         assert!(text.contains("\ndiscord_presence = off\n"), "{text}");
+        assert!(text.contains("\ncheck_for_updates = off\n"), "{text}");
         assert!(
             text.ends_with("\ndiscord_app_id = 18446744073709551615\n"),
             "{text}"
@@ -618,7 +643,7 @@ mod tests {
     #[test]
     fn the_app_id_line_is_written_only_when_there_is_one() {
         let text = Settings::default().to_text();
-        // The comment at the top tells of both keys...
+        // The comment at the top tells of every key...
         let comment: String = text
             .lines()
             .take_while(|l| l.starts_with('#'))
@@ -626,8 +651,9 @@ mod tests {
             .join("\n");
         assert!(comment.contains("discord_presence"), "{comment}");
         assert!(comment.contains("discord_app_id"), "{comment}");
-        // ...but only presence gets a line of its own: a line for each
-        // setting the pause screen has, and no id.
+        assert!(comment.contains("check_for_updates"), "{comment}");
+        // ...but the id gets no line of its own: there is one for each
+        // setting the pause screen has, and no more.
         let lines: Vec<_> = text.lines().filter(|l| !l.starts_with('#')).collect();
         assert_eq!(
             lines,
@@ -638,6 +664,7 @@ mod tests {
                 "mouse_sensitivity = 1.00",
                 "volume = 100",
                 "discord_presence = on",
+                "check_for_updates = on",
             ]
         );
         for on in [true, false] {
@@ -729,6 +756,25 @@ mod tests {
     }
 
     #[test]
+    fn updates_are_read_leniently_and_nonsense_is_the_default() {
+        let updates = |v: &str| Settings::parse(&format!("check_for_updates = {v}")).updates;
+        for v in ["on", "ON", "True", "yes", "1", "  on  "] {
+            assert!(updates(v), "{v:?}");
+        }
+        for v in ["off", "OFF", "False", "no", "0", "\toff"] {
+            assert!(!updates(v), "{v:?}");
+        }
+        // Nonsense keeps the default, or what an earlier line said.
+        for v in ["", "maybe", "2", "-1", "o n", "nope"] {
+            assert!(updates(v), "{v:?}");
+        }
+        assert!(!Settings::parse("check_for_updates = off\ncheck_for_updates = sure").updates);
+        assert!(Settings::parse("check_for_updates = off\ncheck_for_updates = yes").updates);
+        // The key is exact, as every key is.
+        assert!(Settings::parse("CHECK_FOR_UPDATES = off").updates);
+    }
+
+    #[test]
     fn fullscreen_is_read_leniently_and_nonsense_is_the_default() {
         let full = |v: &str| Settings::parse(&format!("fullscreen = {v}")).fullscreen;
         for v in [
@@ -796,13 +842,20 @@ mod tests {
                 sensitivity: 1.25,
                 volume: 40,
                 discord: false,
+                updates: true,
                 discord_app_id: Some(42),
             }
         );
-        // Written again, it gains the line and keeps the rest.
+        // Written again, it gains the lines and keeps the rest.
         let again = s.to_text();
         assert!(
             again.contains("\nscreen_lines = 480\nfullscreen = off\nmouse_sensitivity = 1.25\n"),
+            "{again}"
+        );
+        assert!(
+            again.ends_with(
+                "\ndiscord_presence = off\ncheck_for_updates = on\ndiscord_app_id = 42\n"
+            ),
             "{again}"
         );
         assert_eq!(Settings::parse(&again), s);
@@ -970,6 +1023,14 @@ mod tests {
         assert!(s.set_discord(true));
         assert!(s.discord);
 
+        assert!(s.updates);
+        assert!(!s.set_updates(true), "already on");
+        assert!(s.set_updates(false));
+        assert!(!s.updates);
+        assert!(!s.set_updates(false), "already off");
+        assert!(s.set_updates(true));
+        assert!(s.updates);
+
         assert!(!s.fullscreen);
         assert!(!s.set_fullscreen(false), "already off");
         assert!(s.set_fullscreen(true));
@@ -1056,6 +1117,7 @@ mod tests {
             sensitivity: 0.75,
             volume: 64,
             discord: false,
+            updates: false,
             discord_app_id: Some(u64::MAX),
         };
         save(&path, &s).unwrap();
@@ -1066,6 +1128,7 @@ mod tests {
             screen_lines: None,
             fullscreen: false,
             discord: true,
+            updates: true,
             discord_app_id: None,
             ..s
         };
@@ -1114,6 +1177,10 @@ mod tests {
         prefs.touch();
         prefs.save_if_changed();
         assert!(!Prefs::at(path.clone()).values.discord);
+        prefs.values.set_updates(false);
+        prefs.touch();
+        prefs.save_if_changed();
+        assert!(!Prefs::at(path.clone()).values.updates);
         // In-memory prefs never write anywhere.
         let mut mem = Prefs::default();
         mem.values.set_volume(5);

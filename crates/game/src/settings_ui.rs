@@ -5,16 +5,17 @@
 //! lines of pixels the world is drawn in, for an older look), Fullscreen
 //! (whether the game covers the whole screen or runs in a window, On or
 //! Off), mouse sensitivity, volume, Discord (whether Discord is told what
-//! the player is doing, On or Off), Main menu and Quit. Main menu leaves
-//! the run for the list of characters (the game saves the run on the way
-//! out, as it does on Quit; a small line under the rows says so). The mouse
-//! clicks a row, steps the frame rate, the screen lines, Fullscreen and
-//! Discord with the arrows either side of their values and drags the
-//! sliders; the keyboard moves up and down the rows, changes the one picked
-//! with left and right (held, a slider keeps going) and takes Resume, Main
-//! menu or Quit with Enter. Escape resumes. Enter or a click on a stepped
-//! row goes round its choices. The Discord application id the settings file
-//! may hold is never shown here.
+//! the player is doing, On or Off), Check for updates (whether the game
+//! looks for a newer release when it starts, On or Off), Main menu and
+//! Quit. Main menu leaves the run for the list of characters (the game
+//! saves the run on the way out, as it does on Quit; a small line under the
+//! rows says so). The mouse clicks a row, steps the frame rate, the screen
+//! lines, Fullscreen, Discord and Check for updates with the arrows either
+//! side of their values and drags the sliders; the keyboard moves up and
+//! down the rows, changes the one picked with left and right (held, a slider
+//! keeps going) and takes Resume, Main menu or Quit with Enter. Escape
+//! resumes. Enter or a click on a stepped row goes round its choices. The
+//! Discord application id the settings file may hold is never shown here.
 //!
 //! While the screen is up nothing in the dungeon moves or ticks at all: the
 //! world hands each tick here instead ([`World::tick_pause`]). Every change
@@ -68,13 +69,15 @@ pub enum Row {
     Volume,
     /// Whether Discord is told what the player is doing.
     Discord,
+    /// Whether the game looks for a newer release when it starts.
+    Updates,
     /// Leave the run for the list of characters.
     MainMenu,
     Quit,
 }
 
 impl Row {
-    pub const ALL: [Row; 9] = [
+    pub const ALL: [Row; 10] = [
         Row::Resume,
         Row::FrameRate,
         Row::ScreenLines,
@@ -82,6 +85,7 @@ impl Row {
         Row::Sensitivity,
         Row::Volume,
         Row::Discord,
+        Row::Updates,
         Row::MainMenu,
         Row::Quit,
     ];
@@ -99,6 +103,7 @@ impl Row {
             Row::Sensitivity => "Mouse sensitivity",
             Row::Volume => "Volume",
             Row::Discord => "Discord",
+            Row::Updates => "Check for updates",
             Row::MainMenu => "Main menu",
             Row::Quit => "Quit",
         }
@@ -111,13 +116,14 @@ impl Row {
     }
 
     /// The step arrows on this row, if it has them: 0 the frame rate, 1 the
-    /// screen lines, 2 Fullscreen, 3 Discord.
+    /// screen lines, 2 Fullscreen, 3 Discord, 4 Check for updates.
     fn stepper(self) -> Option<usize> {
         match self {
             Row::FrameRate => Some(0),
             Row::ScreenLines => Some(1),
             Row::Fullscreen => Some(2),
             Row::Discord => Some(3),
+            Row::Updates => Some(4),
             _ => None,
         }
     }
@@ -146,7 +152,7 @@ pub fn screen_lines_label(lines: Option<u32>) -> String {
     lines.map_or_else(|| "Native".to_string(), |n| n.to_string())
 }
 
-/// Fullscreen, and whether Discord is told, as the screen shows them.
+/// Fullscreen, Discord and Check for updates as the screen shows them.
 pub fn on_off_label(on: bool) -> &'static str {
     if on { "On" } else { "Off" }
 }
@@ -184,6 +190,7 @@ fn step(row: Row, s: &mut Settings, dir: i32) -> bool {
         // Off then On, as the arrows read: left is Off, right is On.
         Row::Fullscreen => dir != 0 && s.set_fullscreen(dir > 0),
         Row::Discord => dir != 0 && s.set_discord(dir > 0),
+        Row::Updates => dir != 0 && s.set_updates(dir > 0),
         Row::Resume | Row::MainMenu | Row::Quit => false,
     }
 }
@@ -197,6 +204,7 @@ fn value_text(row: Row, s: &Settings) -> String {
         Row::Sensitivity => format!("{:.2}x", s.sensitivity),
         Row::Volume => format!("{}%", s.volume),
         Row::Discord => on_off_label(s.discord).to_string(),
+        Row::Updates => on_off_label(s.updates).to_string(),
         Row::Resume | Row::MainMenu | Row::Quit => String::new(),
     }
 }
@@ -211,7 +219,7 @@ const DESIGN_W: f32 = 1280.0;
 const DESIGN_H: f32 = 720.0;
 /// The panel, centred on the design: its height is what the rows, the
 /// hints and the line on saving take.
-const PANEL: (f32, f32, f32, f32) = (360.0, 61.0, 560.0, 598.0);
+const PANEL: (f32, f32, f32, f32) = (360.0, 36.0, 560.0, 648.0);
 /// The least the screen is laid out at, the panel and a little air round it:
 /// in a smaller window it is all shrunk to fit.
 const LEAST: (u32, u32) = (PANEL.2 as u32 + 16, PANEL.3 as u32 + 16);
@@ -238,10 +246,10 @@ pub struct PauseLayout {
     pub k: f32,
     origin: Vec2,
     pub panel: Rect,
-    pub rows: [Rect; 9],
+    pub rows: [Rect; 10],
     /// The step arrows, left then right, of the frame rate, of the screen
-    /// lines, of Fullscreen and of Discord.
-    pub arrows: [[Rect; 2]; 4],
+    /// lines, of Fullscreen, of Discord and of Check for updates.
+    pub arrows: [[Rect; 2]; 5],
     /// The sliders' tracks: sensitivity, volume.
     pub tracks: [Rect; 2],
 }
@@ -282,6 +290,7 @@ impl PauseLayout {
                 Row::ScreenLines,
                 Row::Fullscreen,
                 Row::Discord,
+                Row::Updates,
             ]
             .map(|r| {
                 [
@@ -374,7 +383,7 @@ pub struct PauseInput {
     pub left_held: bool,
     pub right_held: bool,
     /// Enter: take Resume or Quit, or step the frame rate, the screen
-    /// lines, Fullscreen or Discord.
+    /// lines, Fullscreen, Discord or Check for updates.
     pub activate: bool,
     /// Escape: resume.
     pub close: bool,
@@ -637,6 +646,7 @@ impl PauseMenu {
             Row::ScreenLines => out.changed |= s.step_screen_lines(1, true),
             Row::Fullscreen => out.changed |= s.set_fullscreen(!s.fullscreen),
             Row::Discord => out.changed |= s.set_discord(!s.discord),
+            Row::Updates => out.changed |= s.set_updates(!s.updates),
             Row::Sensitivity | Row::Volume => {}
         }
     }
@@ -826,11 +836,12 @@ mod tests {
     const DT: f32 = 1.0 / 60.0;
     const SIZES: [(u32, u32); 4] = [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)];
     /// The rows with step arrows.
-    const STEPPED: [Row; 4] = [
+    const STEPPED: [Row; 5] = [
         Row::FrameRate,
         Row::ScreenLines,
         Row::Fullscreen,
         Row::Discord,
+        Row::Updates,
     ];
 
     fn menu() -> PauseMenu {
@@ -867,13 +878,15 @@ mod tests {
                 assert!(l.row(row).encloses(&down) && l.row(row).encloses(&up));
                 assert!(!down.overlaps(&up));
             }
-            // Fullscreen sits right after the screen lines and Discord right
-            // after the volume, with the stepped rows' arrows exactly where
-            // theirs are across the row.
+            // Fullscreen sits right after the screen lines, Discord right
+            // after the volume and Check for updates right after that, with
+            // the stepped rows' arrows exactly where theirs are across the
+            // row.
             assert_eq!(Row::Fullscreen.index(), Row::ScreenLines.index() + 1);
             assert_eq!(Row::Discord.index(), Row::Volume.index() + 1);
+            assert_eq!(Row::Updates.index(), Row::Discord.index() + 1);
             let [fd, fu] = l.arrows(Row::FrameRate).unwrap();
-            for row in [Row::Fullscreen, Row::Discord] {
+            for row in [Row::Fullscreen, Row::Discord, Row::Updates] {
                 let [down, up] = l.arrows(row).unwrap();
                 assert_eq!((down.x, up.x, down.w), (fd.x, fu.x, fd.w), "{w}x{h}");
                 assert_eq!(down.center().y, l.row(row).center().y, "{w}x{h}");
@@ -905,7 +918,7 @@ mod tests {
             Row::FrameRate => fps_label(FrameCap::Unlimited),
             Row::ScreenLines => screen_lines_label(None),
             Row::Sensitivity => format!("{SENSITIVITY_MAX:.2}x"),
-            Row::Fullscreen | Row::Discord => on_off_label(false).to_string(),
+            Row::Fullscreen | Row::Discord | Row::Updates => on_off_label(false).to_string(),
             _ => format!("{VOLUME_MAX}%"),
         };
         for (w, h) in SIZES {
@@ -1089,7 +1102,26 @@ mod tests {
         assert!(!out.resume && !out.quit && !out.leave);
         let out = tick(&mut m, &mut s, keys(|i| i.activate = true));
         assert!(out.changed && s.discord);
+        // Check for updates the same, on the row after it.
+        tick(&mut m, &mut s, keys(|i| i.down = true));
+        assert_eq!(m.selected(), Row::Updates);
+        assert!(s.updates);
+        let out = tick(&mut m, &mut s, keys(|i| i.right = true));
+        assert!(!out.changed, "already on");
+        let out = tick(&mut m, &mut s, keys(|i| i.left = true));
+        assert!(out.changed && !out.preview);
+        assert!(!s.updates);
+        let out = tick(&mut m, &mut s, keys(|i| i.left = true));
+        assert!(!out.changed, "already off");
+        let out = tick(&mut m, &mut s, keys(|i| i.right = true));
+        assert!(out.changed && s.updates);
+        let out = tick(&mut m, &mut s, keys(|i| i.activate = true));
+        assert!(out.changed && !s.updates);
+        assert!(!out.resume && !out.quit && !out.leave);
+        let out = tick(&mut m, &mut s, keys(|i| i.activate = true));
+        assert!(out.changed && s.updates);
         // Nothing else moved, and the id is never touched.
+        assert!(s.discord);
         assert_eq!(s.discord_app_id, None);
         assert_eq!(s.fps, FrameCap::Vsync);
         assert!(!s.fullscreen);
@@ -1165,6 +1197,15 @@ mod tests {
             assert!(!out.changed);
         }
         assert!(s.discord && !m.adjusting(), "not a slider");
+        // Nor does Check for updates.
+        tick(&mut m, &mut s, keys(|i| i.down = true));
+        assert_eq!(m.selected(), Row::Updates);
+        for _ in 0..60 {
+            let out = tick(&mut m, &mut s, keys(|i| i.left_held = true));
+            assert!(!out.changed);
+        }
+        assert!(s.updates && !m.adjusting(), "not a slider");
+        tick(&mut m, &mut s, keys(|i| i.up = true));
         // Nor does Fullscreen.
         tick(&mut m, &mut s, keys(|i| i.up = true));
         tick(&mut m, &mut s, keys(|i| i.up = true));
@@ -1301,6 +1342,26 @@ mod tests {
             assert!(s.discord && !s.fullscreen);
             assert_eq!((s.screen_lines, s.fps), (Some(480), FrameCap::Fps(60)));
 
+            // And so do those of Check for updates.
+            let [off, on] = l.arrows(Row::Updates).unwrap();
+            let out = tick(&mut m, &mut s, click(off.center()));
+            assert!(out.changed && !s.updates, "{w}x{h}");
+            assert_eq!(m.selected(), Row::Updates);
+            let out = tick(&mut m, &mut s, click(off.center()));
+            assert!(!out.changed && !s.updates);
+            let out = tick(&mut m, &mut s, click(on.center()));
+            assert!(out.changed && s.updates);
+            let updates_row = l.row(Row::Updates);
+            let out = tick(
+                &mut m,
+                &mut s,
+                click(Vec2::new(updates_row.x + 20.0, updates_row.center().y)),
+            );
+            assert!(out.changed && !s.updates);
+            assert!(!out.resume && !out.quit && !out.leave);
+            tick(&mut m, &mut s, click(updates_row.center()));
+            assert!(s.updates && s.discord && !s.fullscreen);
+
             // Grabbing the volume slider sets it where it was clicked, and
             // dragging follows the cursor, past the ends too.
             let track = l.track(Row::Volume).unwrap();
@@ -1366,10 +1427,10 @@ mod tests {
             leave: true,
             ..Default::default()
         };
-        // By the keyboard: seven down from Resume, then Enter.
+        // By the keyboard: eight down from Resume, then Enter.
         let mut m = menu();
         let mut s = Settings::default();
-        for _ in 0..7 {
+        for _ in 0..8 {
             tick(&mut m, &mut s, keys(|i| i.down = true));
         }
         assert_eq!(m.selected(), Row::MainMenu);
@@ -1405,7 +1466,7 @@ mod tests {
         let mut world = calm(6);
         run_ticks(&mut world, &[KeyCode::Escape], 1);
         assert!(!world.pause.leave, "not until it is chosen");
-        for _ in 0..7 {
+        for _ in 0..8 {
             run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
         }
         run_ticks(&mut world, &[KeyCode::Enter], 1);
@@ -1432,6 +1493,7 @@ mod tests {
             s.set_sensitivity(SENSITIVITY_MAX);
             s.set_fullscreen(!s.fullscreen);
             s.set_discord(!s.discord);
+            s.set_updates(!s.updates);
         }
         assert_eq!(fps_label(FrameCap::Vsync), "VSync");
         assert_eq!(fps_label(FrameCap::Fps(144)), "144 FPS");
@@ -1443,6 +1505,14 @@ mod tests {
         assert_eq!(shown, ["Native", "720", "540", "480", "360"]);
         assert_eq!((on_off_label(true), on_off_label(false)), ("On", "Off"));
         assert_eq!(value_text(Row::Discord, &Settings::default()), "On");
+        // Check for updates reads by its own setting, not Discord's.
+        assert_eq!(value_text(Row::Updates, &Settings::default()), "On");
+        let no_updates = Settings {
+            updates: false,
+            ..Settings::default()
+        };
+        assert_eq!(value_text(Row::Updates, &no_updates), "Off");
+        assert_eq!(value_text(Row::Discord, &no_updates), "On");
         // The Fullscreen row reads by its own setting: one letter more is
         // drawn for Off than for On.
         assert_eq!(Row::Fullscreen.label(), "Fullscreen");
@@ -1815,6 +1885,11 @@ mod tests {
         assert!(crate::settings::load(&path).discord);
         run_ticks(&mut world, &[KeyCode::Enter], 1);
         assert!(!crate::settings::load(&path).discord);
+        // Check for updates likewise, on the row after that.
+        run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
+        run_ticks(&mut world, &[KeyCode::ArrowLeft], 1);
+        assert!(!world.prefs.values.updates);
+        assert!(!crate::settings::load(&path).updates, "and is saved");
         // Mouse look turns by the setting.
         run_ticks(&mut world, &[KeyCode::Escape], 1);
         let yaw = world.player.yaw;
@@ -1836,6 +1911,7 @@ mod tests {
         assert_eq!(world.screen_lines(), Some(540));
         assert!(world.prefs.values.fullscreen);
         assert!(!world.prefs.values.discord);
+        assert!(!world.prefs.values.updates);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
