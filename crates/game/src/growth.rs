@@ -610,6 +610,21 @@ mod in_the_world {
     }
 
     #[test]
+    fn a_level_reaches_the_weapon_of_whoever_grows_with_it() {
+        for class in [
+            crate::items::Class::Apprentice,
+            crate::items::Class::Swashbuckler,
+        ] {
+            let mut world = World::with_class(Run::new(5), class);
+            let before = world.combat.fighter.weapon;
+            world.gain_xp(5_000);
+            let after = world.combat.fighter.weapon;
+            assert_eq!(after, crate::derived::weapon(&world.character), "{class:?}");
+            assert_ne!(after, before, "{class:?}");
+        }
+    }
+
+    #[test]
     fn levels_die_with_the_run() {
         let mut world = calm(Run::new(6));
         world.gain_xp(500);

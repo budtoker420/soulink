@@ -1844,6 +1844,8 @@ impl World {
         let levels = self.character.gain_xp(xp);
         self.xp_feed.gain(xp, levels);
         if levels > 0 {
+            // Some hands are the better for every level (`crate::mastery`).
+            self.apply_gear();
             self.lift();
         }
         if levels > 0
