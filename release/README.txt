@@ -1,4 +1,4 @@
-SOULINK 0.5.0 (pre-alpha)
+SOULINK 0.5.1 (pre-alpha)
 =========================
 
 Soulink is a real-time, first-person 3D roguelike dungeon crawler with a
@@ -127,9 +127,11 @@ UPDATES
 -------
 
 When it starts, the game asks GitHub whether there is a newer version. If
-there is, the first screen says so, and U fetches it, puts it in place of
-this one and starts it. Nothing is installed unless you press U, and the game
-takes only an update signed by its maker.
+there is, a card in the middle of the first screen says so. Install (U)
+fetches it, puts it in place of this one and starts it, and a bar shows how
+much has come. Later (Esc) puts the card away until the next start. Nothing is
+installed unless you ask, and the game takes only an update signed by its
+maker.
 
 Only Soulink.exe is replaced: this file and CHANGELOG.md stay as they came.
 What is new is told at https://github.com/budtoker420/soulink/releases

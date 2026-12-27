@@ -6,7 +6,11 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
-## Unreleased
+## 0.5.1, pre-alpha (27 December 2026)
+
+The sixth release, and still a pre-alpha. It makes word of a newer version
+hard to miss, and shows how far the download has come. Nothing else in the
+game has changed.
 
 ### 27 December 2026
 
@@ -18,6 +22,12 @@ figures quoted are the ones in force when that day's work landed; the spec
   line stays, and U still gets the update. Enter does nothing on the card and
   its first half second takes no key or click, so nothing is installed by
   accident.
+- **A bar on the card fills as the update downloads**, with the percentage.
+  Hide (Escape) puts the card away and the download goes on: the line at the
+  foot gives the percentage too, and the card comes back only if the download
+  fails.
+- Whoever updates from 0.5.0 still sees 0.5.0's small line for this update,
+  and the card from the next one on.
 
 ## 0.5.0, pre-alpha (27 December 2026)
 
