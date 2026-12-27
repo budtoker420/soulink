@@ -2952,11 +2952,9 @@ once, and leaves the character stronger for some minutes after.
   player is doing (Rich Presence), and Discord shows it on their profile
   under the game's name, to whoever the player's own Discord settings let
   see what they play.
-- It needs a Discord application id, which is what names the game there.
-  None is built in yet (`presence::APP_ID`), so until there is one only a
-  player with `discord_app_id` in their settings file is shown at all;
-  that id is used in place of the built-in one when both exist. With no
-  id nothing is opened and nothing is looked for.
+- It goes by a Discord application id, which is what names the game there.
+  One is built in (`presence::APP_ID`); `discord_app_id` in the player's
+  settings file is used in its place.
 - Two lines and a clock:
   - The first says where: "Choosing a character" or "Choosing a class" at
     the screens before a run; "In Town"; "Trading with the merchant",

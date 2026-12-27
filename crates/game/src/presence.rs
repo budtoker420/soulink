@@ -17,10 +17,9 @@ use crate::{
 };
 
 /// The Discord application id built into the game: what the profile shows
-/// the game as. `None` until the project has one, and then only a player
-/// who puts an id of their own (`discord_app_id`) in their settings file is
-/// shown.
-pub const APP_ID: Option<u64> = None;
+/// the game as, but for a player who puts an id of their own
+/// (`discord_app_id`) in their settings file.
+pub const APP_ID: u64 = 1_584_693_609_557_528_658;
 
 /// Who is being played, as the profile says it: "Level 4 Barbarian".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -80,10 +80,10 @@ thing lives and what adding one takes.
 
 ## Discord
 
-Optional. The game can show on your Discord profile what you are playing. For
-that, make an application in Discord's developer portal and put its id in
-`settings.cfg` in `%APPDATA%\Dungeon Engine` as a line
-`discord_app_id = <the id>`. The pause screen turns it off and on. The game
+The game shows on your Discord profile what you are playing. The pause screen
+turns it off and on. To appear under a Discord application of your own, put its
+id in `settings.cfg` in `%APPDATA%\Dungeon Engine` as a line
+`discord_app_id = <the id>`. The game
 talks only to the Discord running on the same machine, and tells it where the
 character is and what they are at, their level and class, and how long the
 game has been open. No names, no seed.
