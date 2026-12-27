@@ -33,7 +33,15 @@ figures quoted are the ones in force when that day's work landed; the spec
 - **Arrows, blocks, parries, spells, doors, gates, levers, smashed barrels and
   urns, potions, chests and a new level** are all reworked: a sharper crack,
   more body and more weight.
-- The dungeon's own noise dips for a moment under a loud blow.
+- The dungeon's own noise dips a little under a loud blow.
+
+#### No more pops and hiss
+
+- **Menus no longer pop.** Choosing something is a small iron latch dropping
+  home on old oak, and nothing on a screen echoes as if it were in a dungeon.
+- **Chests, doors, drinks, coins and packs sound solid**: wood, iron and hide
+  with weight in them, where some went off like a cork.
+- **Cloth, leather, mail and stone rub and catch** where they used to hiss.
 
 ## 0.5.1, pre-alpha (27 December 2026)
 

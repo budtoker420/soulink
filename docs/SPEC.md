@@ -2427,8 +2427,8 @@ once, and leaves the character stronger for some minutes after.
   heavy held back creaks as it is drawn. The blow that kills has a sound
   over it, lower and louder for an elite and more so for a boss, smaller for
   what comes in packs, once a tick however many fall, and never for poison.
-  Under a loud sound the beds dip to 40% at the least and are back within
-  half a second.
+  Under a loud sound the beds dip to 65% at the least, over 0.06 s, and are
+  back within 0.7 s.
 - **(proposed)** **Creatures are heard in pain and on their feet.** Each kind
   has its own cry when struck, no more than one in 0.65 s from the same
   creature (1.2 s from a boss), and none where its death or its stagger
@@ -2445,12 +2445,13 @@ once, and leaves the character stronger for some minutes after.
   fall or traded is heard as what it is made of: plate, mail, leather,
   cloth, a blade, wood, a jewel or glass. The pack opens and shuts with a
   sound, and on every screen the choice moving and something chosen are
-  heard, short and dark. A rare, epic or legendary thing laid on the floor
-  lands with a sound 0.35 s after the deed, each longer and deeper than the
-  one before; it is heard from the way it lies, and nearer than it is. A
-  legendary lands like a great bell and opens into a chord with a shimmer
-  over it. `--sounds` writes each. Everything in these four has been
-  measured and tested but not yet listened to by anyone.
+  heard, short and dark, and dry: what is on a screen has no echo. A rare,
+  epic or legendary thing laid on the floor lands with a sound 0.35 s after
+  the deed, each longer and deeper than the one before; it is heard from
+  the way it lies, and nearer than it is. A legendary lands like a great
+  bell and opens into a chord with a shimmer over it. `--sounds` writes
+  each. Everything in these four has been measured and tested but not yet
+  listened to by anyone.
 - **Enemies show and sound what they are about to do.** Before a blow an
   enemy draws back, its weapon or claws raised high, with a tell in its own
   voice. Gathering itself to charge (section 4.4) it does the opposite: it
