@@ -203,7 +203,14 @@ off):
   middle of the view. Several at once are several small things a moment and
   a hand's breadth apart, never one burst, and together they are less than
   the blood of the same blow. The colour says which magic it is, so no two
-  enchants share one.
+  enchants share one. A trained passive that answers the fight shows as
+  magic does, in the strongest colour of its own sigil; a blast it sets off
+  is one pale ring along the floor, out to where it reaches.
+- **What ails a creature colours the whole of it**, for as long as it lasts
+  and fading as it runs out: poison a sick green, bleeding a dull blood red
+  with a drop or two let fall twice a second, a chill a cold blue. Each is
+  told from the others, from the pallor of a Death Mark and from the
+  brighter flash of a blow at a glance, and none hides what it is on.
 - **(proposed)** A place may have one light that is not fire, and then it
   owns the place: the red glow of molten rock coming up from the floor of
   a burning cavern, or a cold blue shaft standing over a thing of power.
@@ -418,7 +425,10 @@ off):
   brass, bone, blood, the cold blue of magic), and shown engraved, its
   corners rounded and its edges lit. It names the thing, plainly: a
   battlement for Bulwark, a well for Deep Well. One not yet in reach is
-  the same picture as a single dim silhouette.
+  the same picture as a single dim silhouette. The two of a pick stand side
+  by side, so they must part at a glance: another shape and, where there is
+  a choice, another colour. In a fight a passive's sigil lights beside the
+  skills for a moment as it works, on a dark ground in a brass rim.
 - One lettering everywhere, HUD and full screens alike: the built-in font,
   always in capitals, spaced by role. Its letters are planned on a grid of
   five by nine; at the size of a small label they are shown as that, and
