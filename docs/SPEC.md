@@ -2766,7 +2766,8 @@ once, and leaves the character stronger for some minutes after.
   experience gain does. In [Town] the floor depth reads "Town".
   Screens: inventory, character, pause, death, and in [Town] the
   merchant's and the trainer's; before a run, the characters screen and the
-  class screen (sections 4.7 and 4.6), which have the picture to themselves.
+  class screen (sections 4.7 and 4.6), which have the picture to themselves
+  but for the card that tells of a newer release (section 4.11).
   In a window under 1280 x 720 the inventory and character screens are
   shrunk to fit it. Everything else over the view is shrunk only in a window
   under the least it is laid out at: 760 x 520 for the HUD, the map and the
@@ -3015,16 +3016,25 @@ once, and leaves the character stronger for some minutes after.
 
 ### 4.11 Updates
 - A released game looks, once as it starts and on a thread of its own, at
-  whether the latest release on GitHub is newer than it is. If so the
-  characters screen and the class screen say so in a line, and U fetches it.
-  Nothing is fetched or replaced unless U is pressed. With no answer, or
-  nothing newer, nothing is said.
+  whether the latest release on GitHub is newer than it is. If so a card says
+  so in the middle of the characters screen or the class screen, whichever is
+  up, with Install (U, or a click) and Later (Escape, or a click). With no
+  answer, or nothing newer, nothing is said.
+- Nothing is fetched or replaced unless the player asks. The card takes no key
+  or click in its first half second, Enter does nothing on it, and while it is
+  up the screen under it hears neither keys nor mouse.
+- While the release is fetched the card says so, with Hide (Escape, or a
+  click), which does not stop it. If it fails the card says why, with Try
+  again (U, or a click) and Later.
+- Put away, the card leaves a line at the foot of the screen's panel that
+  says the same, and stays away until the next start, unless there is
+  something new to say: U gets the release and brings the card back up, and
+  so does a fetch that fails.
 - The new program is put in the place of the old one, which is kept beside it
   as `Soulink.exe.old` until the next start; then the game closes and the new
   one starts. There is a program in place at every moment of this, but on a
   disk without hard links (exFAT). Saves and settings are not touched. If
-  anything fails the old
-  program stays, the line says what went wrong, and U tries again.
+  anything fails the old program stays.
 - **Only what is signed is taken.** Each release has a signature made with a
   key kept off GitHub and out of the repository, over the program and its
   version both. The game has the public half (`release/soulink.pub`) and
@@ -3036,7 +3046,9 @@ once, and leaves the character stronger for some minutes after.
   sees an address, as any site does. "Check for updates" turned off (4.9), the
   game never uses the network at all.
 - Only a build made by `release/package.ps1` does any of this: one made with
-  cargo never looks, nor do the headless runs or the tests.
+  cargo never looks, nor do the headless runs or the tests. `--update out`,
+  `getting` or `failed`, with `--class-select` or `--saves` in a
+  `--screenshot`, pictures the card, made up.
 - Making a release: `release/package.ps1`, then `release/sign.ps1`, which asks
   for the key's password. The zip, `Soulink.exe` and `Soulink.exe.minisig` go
   on the GitHub release `v<version>`, which must not be marked a pre-release,

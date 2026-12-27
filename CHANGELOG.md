@@ -6,6 +6,19 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
+## Unreleased
+
+### 27 December 2026
+
+#### A newer version is hard to miss
+
+- **A card in the middle of the screen says when a newer version is out**, on
+  the screens before a run, where it was one small line at the foot. Install
+  (U) gets it and Later (Escape) puts the card away until the next start; the
+  line stays, and U still gets the update. Enter does nothing on the card and
+  its first half second takes no key or click, so nothing is installed by
+  accident.
+
 ## 0.5.0, pre-alpha (27 December 2026)
 
 The fifth release, and still a pre-alpha. The game has a name of its own,

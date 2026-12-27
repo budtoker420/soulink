@@ -105,21 +105,45 @@ enum State {
     Getting(Release, Receiver<Result<(), String>>),
 }
 
+/// What there is to tell the player of a newer release, by its number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Word {
+    /// It is out.
+    Out(String),
+    /// It is being fetched.
+    Getting(String),
+    /// It was tried, and why it did not work.
+    Failed(String, String),
+}
+
+impl Word {
+    /// All of it in one line, for when the card is put away.
+    pub fn line(&self) -> String {
+        match self {
+            Word::Out(version) => format!("Update {version} is out - press U to install it"),
+            Word::Getting(version) => format!("Getting update {version}..."),
+            Word::Failed(version, why) => {
+                format!("Update {version} did not work: {why} - press U to try again")
+            }
+        }
+    }
+}
+
 /// What the game knows of a newer release, and the work of getting it. The
 /// default is idle for good: what tests and the headless modes get.
 #[derive(Default)]
 pub struct Updater {
     state: State,
-    /// For the tests of the screens: a line to show, and the presses heard.
+    /// For the tests of the screens: word to give, and the presses heard.
     #[cfg(test)]
-    pub said: Option<String>,
+    pub said: Option<Word>,
     #[cfg(test)]
     pub presses: u32,
 }
 
 impl std::fmt::Debug for Updater {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("Updater").field(&self.line()).finish()
+        f.debug_tuple("Updater").field(&self.word()).finish()
     }
 }
 
@@ -190,22 +214,18 @@ impl Updater {
     }
 
     /// What to tell the player on the screens before a run, if anything.
-    pub fn line(&self) -> Option<String> {
+    pub fn word(&self) -> Option<Word> {
         #[cfg(test)]
         if self.said.is_some() {
             return self.said.clone();
         }
         match &self.state {
             State::Idle | State::Looking(_) => None,
-            State::Offered(Release { version, .. }, None) => {
-                Some(format!("Update {version} is out - press U to install it"))
+            State::Offered(release, None) => Some(Word::Out(release.version.to_string())),
+            State::Offered(release, Some(why)) => {
+                Some(Word::Failed(release.version.to_string(), why.clone()))
             }
-            State::Offered(Release { version, .. }, Some(why)) => Some(format!(
-                "Update {version} did not work: {why} - press U to try again"
-            )),
-            State::Getting(Release { version, .. }, _) => {
-                Some(format!("Getting update {version}..."))
-            }
+            State::Getting(release, _) => Some(Word::Getting(release.version.to_string())),
         }
     }
 
@@ -631,31 +651,37 @@ VhcCN0skPb7mvJ1J/NaRusLEAB0ryw4AqZza+YGAjr6pmWXzvkKoJrUReOMP4ewa2s7ttwSxo4sEF/Mo
         };
         let mut updates = Updater::default();
         updates.press();
-        assert!(!updates.poll() && updates.line().is_none());
+        assert!(!updates.poll() && updates.word().is_none());
 
         let (tell, answer) = channel();
         updates.state = State::Looking(answer);
-        assert!(!updates.poll() && updates.line().is_none());
+        assert!(!updates.poll() && updates.word().is_none());
         tell.send(Some(release())).unwrap();
         assert!(!updates.poll());
-        assert!(updates.line().unwrap().starts_with("Update 9.8.7 is out"));
+        assert!(
+            updates
+                .word()
+                .unwrap()
+                .line()
+                .starts_with("Update 9.8.7 is out")
+        );
 
         let (tell, answer) = channel();
         updates.state = State::Getting(release(), answer);
         assert!(!updates.poll());
-        assert_eq!(updates.line().unwrap(), "Getting update 9.8.7...");
+        assert_eq!(updates.word().unwrap().line(), "Getting update 9.8.7...");
         updates.press();
         assert!(matches!(updates.state, State::Getting(..)), "one at a time");
         tell.send(Err("the download failed".into())).unwrap();
         assert!(!updates.poll());
-        let line = updates.line().unwrap();
+        let line = updates.word().unwrap().line();
         assert!(line.contains("the download failed"), "{line}");
 
         let (tell, answer) = channel();
         updates.state = State::Getting(release(), answer);
         tell.send(Ok(())).unwrap();
         assert!(updates.poll(), "the game is to close");
-        assert!(!updates.poll() && updates.line().is_none());
+        assert!(!updates.poll() && updates.word().is_none());
     }
 
     #[test]

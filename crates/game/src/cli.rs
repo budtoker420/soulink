@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -129,6 +129,10 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --saves               with --screenshot: picture the characters screen
                         up over the town, listing made-up saves (the
                         player's own are never read headless)
+  --update <which>      with --class-select or --saves: with the card that
+                        tells of a newer release up over it, made up: one
+                        that is out, being fetched (getting) or that failed;
+                        nothing is looked for
   --light <which>       start with a torch (in the off hand) or a lantern
                         (at the belt) equipped, whatever was in its way
                         put in the pack; without a light of their own only
@@ -262,6 +266,8 @@ pub struct Options {
     pub lines: Option<Option<u32>>,
     pub class_select: bool,
     pub saves: bool,
+    /// What the card of a newer release tells, up over either of those.
+    pub update: Option<crate::update::Word>,
     pub sounds: Option<PathBuf>,
     pub zoom: Option<f32>,
     pub aim: Option<f32>,
@@ -358,6 +364,16 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             }
             "--class-select" => opts.class_select = true,
             "--saves" => opts.saves = true,
+            "--update" => {
+                use crate::update::Word;
+                let version = "0.6.0".to_string();
+                opts.update = Some(match value("--update")?.as_str() {
+                    "out" => Word::Out(version),
+                    "getting" => Word::Getting(version),
+                    "failed" => Word::Failed(version, "the download failed".into()),
+                    other => bail!("--update: {other:?} is not out, getting or failed"),
+                })
+            }
             "--class" => opts.class = Some(value("--class")?),
             "--trait" => opts.run_trait = Some(value("--trait")?),
             "--specialty" => opts.specialty = Some(value("--specialty")?),
@@ -601,6 +617,21 @@ mod tests {
             assert!(USAGE.contains(&format!("\n  {flag} ")), "{flag}");
             assert!(USAGE.contains(&format!("[{flag}]")), "{flag}");
         }
+        use crate::update::Word;
+        assert_eq!(p(&[]).unwrap().update, None);
+        for (which, word) in [
+            ("out", Word::Out("0.6.0".into())),
+            ("getting", Word::Getting("0.6.0".into())),
+            (
+                "failed",
+                Word::Failed("0.6.0".into(), "the download failed".into()),
+            ),
+        ] {
+            assert_eq!(p(&["--update", which]).unwrap().update, Some(word));
+        }
+        assert!(p(&["--update"]).is_err() && p(&["--update", "later"]).is_err());
+        assert!(USAGE.contains("\n  --update <which> "));
+        assert!(USAGE.contains("[--update <out|getting|failed>]"));
         let o = p(&["--trait", "big-game-hunter", "--trait-count", "40"]).unwrap();
         assert_eq!(o.run_trait.as_deref(), Some("big-game-hunter"));
         assert_eq!(o.trait_count, Some(40));

@@ -94,6 +94,7 @@ mod traps;
 mod trim;
 mod trophies;
 mod update;
+mod update_ui;
 mod valuables;
 mod waystone;
 mod weapons;
@@ -616,6 +617,11 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
                 screen.draw(&mut ui, &saves, save::SAMPLE_NOW);
             } else {
                 world.draw_ui(&mut ui);
+            }
+            if let Some(word) = &opts.update
+                && (opts.class_select || opts.saves)
+            {
+                update_ui::UpdateCard::default().draw(&mut ui, word);
             }
             let image =
                 offscreen::render_to_image_scene(&gpu, &mut renderer, w, h, &frame, &scene, &ui)?;

@@ -34,6 +34,8 @@ use crate::{
     save::{self, Held, Lock, SaveId, Store, Summary},
     saves_ui::{self, SavesChoice, SavesScreen},
     shop_ui::TownFrame,
+    update::Word,
+    update_ui::{CardChoice, UpdateCard},
     world::{Phase, World},
 };
 
@@ -111,6 +113,10 @@ pub struct Session {
     pub next_seed: u64,
     /// Word of a newer release. Idle unless the game opens it.
     pub updates: crate::update::Updater,
+    /// The card that tells of it, and the word it told when the player put
+    /// it away: any other brings it back up.
+    card: UpdateCard,
+    card_away: Option<Word>,
     /// Seconds of play since the run was last saved.
     since_save: f32,
     /// A save has failed and the player has been told: not again until one
@@ -130,6 +136,8 @@ impl Default for Session {
             listing: Vec::new(),
             next_seed: 1,
             updates: crate::update::Updater::default(),
+            card: UpdateCard::default(),
+            card_away: None,
             since_save: 0.0,
             save_failed: false,
         }
@@ -229,8 +237,22 @@ impl World {
             // Nothing chosen just now may begin a run and take that back.
             return;
         }
-        if input.was_pressed(UPDATE_KEY) {
-            self.session.updates.press();
+        if let Some(word) = self.session.updates.word() {
+            let session = &mut self.session;
+            if session.card_away.as_ref() != Some(&word) {
+                // The card has all the keys and clicks while it is up.
+                match session.card.update(&word, input, dt) {
+                    Some(CardChoice::Install) => session.updates.press(),
+                    Some(CardChoice::Later) => session.card_away = Some(word),
+                    None => {}
+                }
+                return;
+            }
+            if input.was_pressed(UPDATE_KEY) {
+                session.updates.press();
+                session.card_away = None;
+                return;
+            }
         }
         match self.session.menu {
             None => {}
@@ -293,7 +315,8 @@ impl World {
     }
 
     /// Draws the screen that is up before a run, alone: no HUD under it.
-    /// Word of a newer release goes over whichever it is.
+    /// Word of a newer release goes over whichever it is: on its card, or
+    /// in a line once that is put away.
     pub(crate) fn draw_menu(&self, ui: &mut Ui, menu: Menu) {
         match menu {
             Menu::Characters => {
@@ -303,12 +326,18 @@ impl World {
             }
             Menu::Classes => self.session.classes.draw(ui, &self.class_info()),
         }
-        if let Some(line) = self.session.updates.line() {
+        let Some(word) = self.session.updates.word() else {
+            return;
+        };
+        if self.session.card_away.as_ref() == Some(&word) {
+            let line = word.line();
             ui.at_least(menu.least(), |ui| {
                 let f = TownFrame::new(ui.width(), ui.height());
                 let (text, r) = update_line(&f, &line);
                 f.label().draw(ui, r.x, r.y, SELECT, &text);
             });
+        } else {
+            self.session.card.draw(ui, &word);
         }
     }
 
@@ -1123,8 +1152,10 @@ mod tests {
     }
 
     /// The longest word there is of a newer release.
-    const UPDATE_LINE: &str = "Update 0.10.12 did not work: \
-        the game's file could not be replaced - press U to try again";
+    fn longest_word() -> Word {
+        let why = "the game's file could not be replaced";
+        Word::Failed("0.10.12".into(), why.into())
+    }
 
     /// Windows with room for the screens, and without.
     const WINDOWS: [(u32, u32); 12] = [
@@ -1173,8 +1204,14 @@ mod tests {
                 }
                 world.session.updates.said = None;
                 assert_eq!(quads(&world), alone.quad_count(), "{menu:?} {w}x{h}");
-                world.session.updates.said = Some(UPDATE_LINE.to_string());
-                let letters = UPDATE_LINE.chars().filter(|&c| c != ' ').count();
+                world.session.updates.said = Some(longest_word());
+                world.session.card_away = None;
+                let mut card = Ui::new(w, h);
+                world.session.card.draw(&mut card, &longest_word());
+                let with = alone.quad_count() + card.quad_count();
+                assert_eq!(quads(&world), with, "{menu:?} {w}x{h}: the card");
+                world.session.card_away = Some(longest_word());
+                let letters = longest_word().line().chars().filter(|&c| c != ' ').count();
                 let with = alone.quad_count() + letters;
                 assert_eq!(quads(&world), with, "{menu:?} {w}x{h}");
             }
@@ -1187,8 +1224,8 @@ mod tests {
         for size in WINDOWS {
             for menu in [Menu::Characters, Menu::Classes] {
                 let ((w, h), _) = fitted(size, menu.least());
-                let (text, r) = update_line(&TownFrame::new(w, h), UPDATE_LINE);
-                assert_eq!(text, UPDATE_LINE, "{menu:?} {size:?}");
+                let (text, r) = update_line(&TownFrame::new(w, h), &longest_word().line());
+                assert_eq!(text, longest_word().line(), "{menu:?} {size:?}");
                 let (panel, k, parts) = match menu {
                     Menu::Characters => {
                         let l = SavesLayout::new(w, h);
@@ -1218,7 +1255,7 @@ mod tests {
     }
 
     #[test]
-    fn u_gets_the_newer_release_on_both_screens_and_in_no_run() {
+    fn the_card_has_the_keys_until_it_is_put_away_and_u_brings_it_back() {
         for menu in [Menu::Characters, Menu::Classes] {
             let mut world = opened_on(menu);
             ticks(&mut world, &[], 1);
@@ -1228,11 +1265,34 @@ mod tests {
             };
             let before = screens(&world);
             ticks(&mut world, &[UPDATE_KEY], 5);
+            assert_eq!(world.session.updates.presses, 0, "{menu:?}: nothing to get");
+
+            world.session.updates.said = Some(Word::Out("9.8.7".into()));
+            ticks(&mut world, &[], 60);
+            ticks(&mut world, &[KeyCode::Enter], 5);
+            ticks(&mut world, &[KeyCode::ArrowDown], 5);
+            assert_eq!(screens(&world), before, "{menu:?}: under the card");
+            assert_eq!(world.session.updates.presses, 0, "nor do they get it");
+            ticks(&mut world, &[UPDATE_KEY], 5);
             assert_eq!(world.session.updates.presses, 1, "{menu:?}: once a press");
-            assert_eq!(screens(&world), before, "and nothing else");
+
+            ticks(&mut world, &[KeyCode::Escape], 5);
+            assert!(world.session.card_away.is_some(), "{menu:?}");
+            assert_eq!(screens(&world), before, "Escape is the card's alone");
+            ticks(&mut world, &[UPDATE_KEY], 5);
+            assert_eq!(world.session.card_away, None, "{menu:?}: back up");
+            assert_eq!(world.session.updates.presses, 2, "{menu:?}");
+
+            ticks(&mut world, &[KeyCode::Escape], 5);
+            ticks(&mut world, &[KeyCode::ArrowDown], 5);
+            let moved = screens(&world);
+            assert_ne!(moved, before, "{menu:?}: the screen's again");
+            world.session.updates.said = Some(longest_word());
+            ticks(&mut world, &[KeyCode::ArrowUp], 5);
+            assert_eq!(screens(&world), moved, "{menu:?}: other word, card up");
             world.begin(Class::Mage);
             ticks(&mut world, &[UPDATE_KEY], 5);
-            assert_eq!(world.session.updates.presses, 1, "{menu:?}: in a run");
+            assert_eq!(world.session.updates.presses, 2, "{menu:?}: in a run");
         }
     }
 }
