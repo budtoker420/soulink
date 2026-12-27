@@ -1894,7 +1894,7 @@ once, and leaves the character stronger for some minutes after.
   one. Over the cards, the coin passed on that the new character will start
   with.
   - **(proposed)** There are more classes than cards that fit: four at the
-    design size and up, three on a narrow window (a card is never under 224
+    design size and up, three on a narrow window (a card is never under 227
     pixels wide at the design's scale). The cards slide along, a card at a
     time and only as far as it takes, to keep the class picked in view.
     Over them a strip has every class at once, its emblem and, where all of
@@ -2768,7 +2768,12 @@ once, and leaves the character stronger for some minutes after.
   merchant's and the trainer's; before a run, the characters screen and the
   class screen (sections 4.7 and 4.6), which have the picture to themselves.
   In a window under 1280 x 720 the inventory and character screens are
-  shrunk to fit it, and the pause screen where its panel does not fit.
+  shrunk to fit it. Everything else over the view is shrunk only in a window
+  under the least it is laid out at: 760 x 520 for the HUD, the map and the
+  death screen, 800 x 600 for the class screen, 800 x 400 for the characters
+  screen, 640 x 348 for the trainer's, the panel for the pause screen, and
+  906 x 542, 790 x 600 or 674 x 658 for the merchant's, whichever shrinks it
+  least.
   The death
   screen says the level reached and the coin that passes on, and Enter on
   it leads to the class screen. Over a character made without permadeath

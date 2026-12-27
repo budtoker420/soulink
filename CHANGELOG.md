@@ -15,9 +15,11 @@ figures quoted are the ones in force when that day's work landed; the spec
 - **The game pauses by itself** when you switch to another window or
   minimise it, and waits for you to resume. The click that brings its window
   back no longer presses whatever is under it.
-- **The inventory and character screens fit a small window.** Under
-  1280 x 720 they are shrunk to fit, where their edges used to be cut off.
-  So is the pause screen, where its panel does not fit.
+- **Everything fits a small window.** Under 1280 x 720 the inventory and
+  character screens are shrunk to fit, where their edges used to be cut off.
+  So are the HUD, the map, the town's screens, the class screen, the list of
+  characters, and the death and pause screens, wherever their parts would be
+  cut off or run into each other.
 - **A character is played in one copy of the game at a time.** Another copy
   says who is being played, and will not carry them on or delete them. The
   last copy to save used to win, which could undo a death. 0.3.0 does not
