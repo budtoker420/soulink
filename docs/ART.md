@@ -179,11 +179,7 @@ off):
 - **What flies off a blow is small, dull and soon gone.** Blood, chips,
   splinters, sparks and motes are flecks: flat, hard-edged scraps a few
   pixels across, never soft puffs, and never larger in the view than a
-  sixtieth of its height however near they come. The one exception is black
-  powder: a pistol blows out a soft cloud, warm from its flash and then a
-  faint grey, that parts first in the middle of the view and is gone in
-  about two seconds, and burning grains in thin streaks, and its bullet
-  knocks a puff of dust out of a wall. Blood is the palette's
+  sixtieth of its height however near they come. Blood is the palette's
   Blood and darker, a few drops to a blow and a couple of dozen to a kill;
   those that land lie on the floor for some seconds and dwindle away. No
   gore and no parts of bodies. What is not flesh does not bleed: old bone
@@ -198,11 +194,12 @@ off):
   near it, a hundredth of a tile or so across, and gone in about half a
   second. What happens at every blow gets a mote or two; what happens once
   in a while gets three to five; what stands gets one every second or so.
-  It comes off whoever it was done to, or is drawn in low towards the
-  player, always under the middle of the view. Several
-  at once are several small things a moment and a hand's breadth apart,
-  never one burst, and together they are less than the blood of the same
-  blow. The colour says which magic it is, so no two enchants share one.
+  It comes off whoever it was done to (what is handed on, off whoever
+  catches it), or is drawn in low towards the player, always under the
+  middle of the view. Several at once are several small things a moment and
+  a hand's breadth apart, never one burst, and together they are less than
+  the blood of the same blow. The colour says which magic it is, so no two
+  enchants share one.
 - **(proposed)** A place may have one light that is not fire, and then it
   owns the place: the red glow of molten rock coming up from the floor of
   a burning cavern, or a cold blue shaft standing over a thing of power.

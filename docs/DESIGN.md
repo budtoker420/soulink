@@ -31,11 +31,12 @@ with several of each is one the player finds.
 
 | State | Made by | Cashed in by | Room for more |
 |---|---|---|---|
-| Staggered | Sundering, a parry, War Cry, heavy blows | Cruel, the stagger bonus | Little: this is the model |
+| Staggered | Sundering, a parry, War Cry, heavy blows, Feint | Cruel, the stagger bonus | Little: this is the model |
 | Unaware | Smoke Bomb, Shadowstep, distance | Ambush | No melee weapon carries Ambush |
-| Poisoned | A Rogue's blade, a Venom Vial | Coup de Grace | Nothing else cares |
-| Death Marked | Death Mark | More damage, raising | No gear touches it |
-| Just blocked, just dodged | The guard, the dodge | Thorns, Slipstream | Few payoffs |
+| Poisoned | A Rogue's blade, a Venom Vial | Coup de Grace, Contagion | Only a Rogue makes it |
+| Death Marked | Death Mark | More damage, raising, Contagion | Only a Necromancer makes it |
+| Just blocked | The guard | Thorns, Resolve | Nothing for the blow after it |
+| Just dodged | The dodge | Slipstream, Feint | Nothing for the blow after it |
 | Low health | Being hit | Berserk | One payoff |
 | Standing still | Choosing to | Steady | One payoff |
 

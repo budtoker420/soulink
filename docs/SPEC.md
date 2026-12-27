@@ -723,9 +723,10 @@ once, and leaves the character stronger for some minutes after.
   Leeching gives back a share of what a blow takes. A parry with Riposte
   worn makes the next swing that reaches an enemy within 2 s hit harder;
   Flurry's count of hits in a row quickens swings, shots and casts; a blow
-  that
-  passes through a dodge with Slipstream worn gives back stamina, once a
-  dodge; Thorns hurts an enemy whose melee blow lands or is blocked, never
+  that passes through a dodge with Slipstream worn gives back stamina, once
+  a dodge, and with Feint worn costs whoever swung it some footing; a blow
+  blocked with Resolve worn shortens the waits of the skills; one who dies
+  poisoned or marked with Contagion worn hands some of it on; Thorns hurts an enemy whose melee blow lands or is blocked, never
   one parried or dodged, nor an arrow or a bolt. With Ironhand worn, bare
   hands hit harder and a bare-handed guard lets 30% of a blocked blow
   through, not 60%. A kill by the chain's finisher or a heavy with Plunder
@@ -1539,19 +1540,19 @@ once, and leaves the character stronger for some minutes after.
 
     | Piece | May carry |
     |---|---|
-    | Sword, dagger, axe, mace, greataxe, quarterstaff, spear, warhammer | Leeching, Runed, Sundering, Cruel, Flurry, Giant-slayer, Berserk, Plunder |
+    | Sword, dagger, axe, mace, greataxe, quarterstaff, spear, warhammer | Leeching, Runed, Sundering, Cruel, Flurry, Giant-slayer, Berserk, Plunder, Contagion |
     | Bow, crossbow | Leeching, Runed, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady |
-    | Staff, wand | Leeching, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady, Siphoning |
-    | Shield | Thorns, Riposte, Reaver |
-    | Focus | Siphoning, Vigil, Mending, Scholar |
-    | Cloak | Slipstream, Muffled, Vigil |
+    | Staff, wand | Leeching, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady, Siphoning, Contagion |
+    | Shield | Thorns, Riposte, Resolve, Reaver |
+    | Focus | Siphoning, Contagion, Vigil, Mending, Scholar |
+    | Cloak | Slipstream, Feint, Muffled, Vigil |
     | Quiver | Steady, Ambush, Giant-slayer, Slipstream |
     | Head | Scholar, Vigil, Reaver |
-    | Shoulders | Thorns, Riposte, Reaver |
-    | Chest | Thorns, Riposte, Reaver, Vigil |
+    | Shoulders | Thorns, Riposte, Resolve, Reaver |
+    | Chest | Thorns, Riposte, Resolve, Reaver, Vigil |
     | Hands | Ironhand, Riposte, Thorns, Reaver |
     | Waist | Mending, Reaver, Slipstream |
-    | Legs, feet | Slipstream, Muffled, Reaver |
+    | Legs, feet | Slipstream, Feint, Muffled, Reaver |
     | Amulet, ring, trinket | Mending, Vigil, Gilded, Scholar, Reaver, Siphoning |
 
     A trophy, a torch, a lantern and the consumables carry none. No melee weapon carries
@@ -1563,8 +1564,10 @@ once, and leaves the character stronger for some minutes after.
     sees Siphoning, Steady or Ambush, the Ranger seldom Riposte,
     Plunder, Berserk, Ironhand or Siphoning, the Mage seldom Riposte,
     Plunder, Berserk, Ironhand or Runed, and the Monk, as the Barbarian,
-    seldom Siphoning, Steady or Ambush. Nothing stops anyone wearing any
-    of it.
+    seldom Siphoning, Steady or Ambush. Resolve seldom comes to those who
+    fight from range. Contagion is made only for a Rogue or a Necromancer:
+    nobody else leaves anything to hand on. Nothing stops anyone wearing
+    any of it.
   - **Worn enchants add up.** Only what is equipped counts; what lies in
     the pack does nothing. The same enchant on several worn pieces adds
     together, up to a cap of its own, so two rings of Gilded are worth more
@@ -1587,9 +1590,12 @@ once, and leaves the character stronger for some minutes after.
     | Berserk | Up to that share more damage, growing evenly from nothing at full health to its full at a quarter of health and below. | 15 to 30% | 40% |
     | Plunder | A kill made by the chain's finisher or a heavy pays that share more coin. | 25 to 50% | 75% |
     | Siphoning | A kill gives back that much mana. | 2 to 5 mana | 10 |
+    | Contagion | An enemy that dies poisoned, or with a Death Mark on it, by whoever's hand, hands that share on to the nearest enemy still up within 3 tiles of it (to its edge) and in its plain sight. Of poison, it is that share of the strength, for the time it had left or a first dose's 3 s if that is longer; it does not add to poison already there, but the stronger and the longer of the two stay. Of a mark, it is that share of the time it had left, and one who falls under it rises like any marked. Poison a Coup de Grace has taken is gone and not handed on. | 40 to 70% | 80% |
     | Thorns | An enemy whose melee blow lands on the player or is blocked takes that share of the blow's damage, the whole blow's before armour turns any of it. Not on a parried or dodged blow, and not from arrows or bolts. It can kill, and that is a kill like any other. | 40 to 80% | 150% |
     | Riposte | After a parry, the next swing that reaches an enemy within 2 s deals that share more, to all it hits, and is then spent. A swing at the air does not spend it. | 30 to 60% | 100% |
     | Slipstream | A blow that passes through a dodge gives back that much stamina, once per dodge. | 10 to 20 stamina | 20 |
+    | Feint | An enemy whose melee blow, charge, slam or hook passes through a dodge loses that share of what a parry would cost it: of its whole poise, or of 60 for a sub-boss or a boss. If that breaks its footing it staggers as from any blow. Not for arrows, bolts or anything thrown. | 30 to 50% | 75% |
+    | Resolve | A blow blocked takes that share of each skill's whole wait off what is left of it, once a second at most. Not a parry, not a blow that breaks the guard, and not while Iron Body or Second Nature is up, or either would be ready again before it had run out. | 3 to 6% | 10% |
     | Reaver | A kill gives back that much stamina. | 8 to 15 stamina | 30 |
     | Ironhand | Bare hands deal that many more points of damage (before Strength), and a bare-handed guard lets 30% of a blocked blow through, not 60%. | 3 to 6 points | none |
     | Muffled | Enemies see and hear the player from that share nearer. | 15 to 30% | 50% |
@@ -2571,11 +2577,14 @@ once, and leaves the character stronger for some minutes after.
   under an Ambush, a ratchet wound tight when Flurry's count is full, a
   breath drawn in for stamina given back (Slipstream and Reaver alike), a
   soft tone drawn upwards for Siphoning's mana, and a coin flicked and
-  caught for Plunder. What answers a kill waits for its death cry to begin,
-  and a kill that gives coin, stamina and mana at once is heard as three
-  small sounds one after another. Each is heard once a tick however many
-  did it. The steady enchants (Leeching, Cruel and the like) make no sound,
-  but are seen (Magic shows, below).
+  caught for Plunder. A Feint borrows Riposte's ring and Resolve the
+  ratchet, each a tenth lower and slower. What answers a kill waits for its
+  death cry to begin, and a kill that gives coin, stamina and mana at once
+  is heard as three small sounds one after another. Each is heard once a
+  tick however many did it, and so are two that share a sound. Contagion
+  adds nothing to the sound of the poison or the mark taking hold. The
+  steady enchants (Leeching, Cruel and the like) make no sound, but are
+  seen (Magic shows, below).
 - **(proposed)** **The skills are heard**, each in a synthesised voice of
   its own (section 4.6). Whirl is a long round whoosh that starts with
   the skill and is paced by the weapon in hand to be loudest as the blow
@@ -2640,18 +2649,12 @@ once, and leaves the character stronger for some minutes after.
   minutes") and when a buff is over ("Well Rested wears off: you are
   Rested still").
 - **(proposed)** **The flintlock is seen and heard.** It comes up into the
-  free hand as it fires, kicks hard, and goes back under the coat within
-  half a second or so; a torch in that hand is out of view meanwhile, though
-  its light stays. It is the biggest thing a hand can do and looks it: a torn
-  star of fire off the muzzle and a smaller flame up out of the pan, gone in
-  an eighth of a second; a light that fills the room and falls at once to
-  embers; burning grains thrown down the hall; and a cloud of powder smoke
-  that rolls off to the pistol's side and thins over a couple of seconds,
-  never over the middle of the view. The bullet is a thin hot streak that
-  knocks chips, sparks and dust off the wall it strikes, and sparks off
-  whoever it hits. The pan spits, the charge cracks, and after a breath of
-  nothing comes a low boom that rolls on for a third of a second and runs off
-  down the halls: the loudest sound there is, and the most of it in the room.
+  free hand as it fires, kicks, and goes back under the coat within half a
+  second; a torch in that hand is out of view meanwhile, though its light
+  stays. Its muzzle burns for an instant, lights the room warmly for an
+  eighth of a second and lets out smoke and sparks along the shot; the
+  bullet is a thin hot streak that chips the wall it strikes. The bang is a
+  crack over a deep thud, with an echo off the halls, a step under a Nova.
   Two small iron clicks say it is loaded again, and a press while it is not
   gives the soft refusal of a skill that is not ready.
 - **(proposed)** **Magic is seen in the hand.** A weapon that carries an
@@ -2765,7 +2768,9 @@ once, and leaves the character stronger for some minutes after.
   (`Enchant::light`), each gone in about half a second.
   - *What a blow did* comes off the enemy it was done to: five motes for a
     Riposte or an Ambush, four as Flurry's count fills, three as Thorns
-    bite an attacker back. The steady enchants let go a mote or two off a
+    bite an attacker back, as a blow dodged costs its dealer some footing
+    (Feint) and as one enemy catches another's Contagion, beside the motes
+    of the poison or the mark. The steady enchants let go a mote or two off a
     blow they had a hand in: Runed at every swing or shot, Cruel on the
     staggered, Giant-slayer on elites and bosses, Sundering as it breaks an
     enemy's footing, Berserk from half its full share, Steady at its full
@@ -2775,6 +2780,7 @@ once, and leaves the character stronger for some minutes after.
     to mend, and three each for a kill's stamina (Reaver), mana (Siphoning)
     and coin (Plunder), a tenth of a second and a hand's breadth apart as
     they are heard. A Powersurge's kill draws in four of its violet.
+    Three of Resolve's come in off whoever's blow was blocked.
     Slipstream's four stream by low, against the dash.
   - *What stands*: Vigil lets a mote rise low before the player every other
     second while it mends them; a potion that Mending made more of has a few

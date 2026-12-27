@@ -28,6 +28,17 @@ figures quoted are the ones in force when that day's work landed; the spec
 - [docs/DESIGN.md](docs/DESIGN.md) is new: the rules for how the game's systems
   link.
 
+#### Three new enchants
+
+- **Contagion** (melee weapons, staves, wands and foci, for a Rogue or a
+  Necromancer): an enemy that dies poisoned or Death Marked hands 40 to 70% of
+  it on to the nearest one.
+- **Feint** (cloaks, legs and feet): dodging through a blow throws whoever
+  swung it off balance, 30 to 50% as much as a parry would. Now a Ranger or a
+  Mage can stagger what is on them too.
+- **Resolve** (shields, shoulders and chests): a blocked blow takes 3 to 6% of
+  its wait off every skill.
+
 ## 0.5.2, pre-alpha (27 December 2026)
 
 The seventh release, and still a pre-alpha. It is all about sound: blows land
