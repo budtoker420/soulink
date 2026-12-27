@@ -2283,6 +2283,14 @@ once, and leaves the character stronger for some minutes after.
   with the mouse a click picks and a second click takes. With nothing
   saved the game opens on the class screen instead. Main menu on the pause
   screen (section 4.9) comes back here.
+- **(proposed)** A character is played in one copy of the game at a time.
+  Another copy still lists them, but will not carry them on, and says why:
+  "Brakka is being played in another window". They are free again as soon
+  as the copy playing them leaves for the characters screen or ends,
+  however it ends. What keeps them is a lock on a file beside their save
+  (`.lock`), which goes when they are let go of; one left behind by a crash
+  holds nobody up, and where nothing can be locked the game plays on
+  without.
 - **Carrying on** puts the character where they stood, their weapon at
   rest, the floor as they left it; it fades in as an arrival does.
 - Because of permadeath, the save is a suspended run, not a checkpoint: it

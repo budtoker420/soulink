@@ -5,8 +5,16 @@
 //! The default keeps everything in memory and touches no file: what tests
 //! and the headless modes get, so they never read or write the player's
 //! own saves. Either way the game uses it the same.
+//!
+//! Two copies of the game may have the same folder open. The one playing a
+//! character holds a [`Lock`] on it, and the other is refused it.
 
-use std::{collections::BTreeMap, io, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs::{File, OpenOptions, TryLockError},
+    io,
+    path::PathBuf,
+};
 
 use super::{
     SaveId, Summary,
@@ -17,6 +25,9 @@ use crate::items::Class;
 
 /// A saved character's file is its id and this.
 const EXTENSION: &str = ".sav";
+/// The file locked while a character is played is its id and this. It is
+/// not the save itself, which each saving puts a new file in the place of.
+const LOCK_EXTENSION: &str = ".lock";
 /// The folder the saves are in, inside the game's config folder.
 const FOLDER: &str = "saves";
 /// The file that holds the coin passed on, as a plain number.
@@ -45,6 +56,27 @@ impl Default for Store {
         }
     }
 }
+
+/// A character held by this copy of the game, until this is dropped. The
+/// system lets go of it if the game is killed, and a file left behind by
+/// that holds nobody up.
+#[derive(Debug)]
+pub struct Lock {
+    /// Closed, and so unlocked, only after [`Drop::drop`] has removed it:
+    /// whoever locks it next can tell that it is gone.
+    _file: File,
+    path: PathBuf,
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// The character is being played in another copy of the game.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Held;
 
 /// Whether `id` is safe to make a file name of: letters, digits, dashes
 /// and underscores, and not empty. Nothing else is ever read or written.
@@ -188,27 +220,59 @@ impl Store {
         self.remove(&name)
     }
 
+    /// Holds the character with this id for this copy of the game, whether
+    /// there is a save of it yet or not. Refused only if another copy has
+    /// it: where nothing can be locked (a folder that cannot be written, a
+    /// file system without locks, a store in memory) there is no lock, and
+    /// the game goes on without.
+    pub fn hold(&self, id: &SaveId) -> Result<Option<Lock>, Held> {
+        let Backing::Folder(dir) = &self.backing else {
+            return Ok(None);
+        };
+        if !is_plain(&id.0) {
+            return Ok(None);
+        }
+        let path = dir.join(format!("{}{LOCK_EXTENSION}", id.0));
+        let _ = std::fs::create_dir_all(dir);
+        // Another copy may let go, and remove the file, between its being
+        // opened here and locked: then it is another file that counts.
+        for _ in 0..3 {
+            let mut options = OpenOptions::new();
+            let Ok(file) = options.write(true).create(true).open(&path) else {
+                return Ok(None);
+            };
+            match file.try_lock() {
+                Ok(()) if path.exists() => return Ok(Some(Lock { _file: file, path })),
+                Ok(()) => {}
+                Err(TryLockError::WouldBlock) => return Err(Held),
+                Err(TryLockError::Error(_)) => return Ok(None),
+            }
+        }
+        Ok(None)
+    }
+
     /// Whether there is a save with this id.
-    #[cfg(test)]
     pub fn has(&self, id: &SaveId) -> bool {
         Self::file_of(id).is_ok_and(|name| self.names().contains(&name))
     }
 
     /// An id no save has yet, for a new character of `class` on a run with
     /// this seed: the class and eight digits from the seed, e.g.
-    /// `ranger-03fa91c2`, with a number after it if that is taken.
-    pub fn new_id(&self, class: Class, seed: u64) -> SaveId {
+    /// `ranger-03fa91c2`, with a number after it if that is taken. It comes
+    /// held ([`Store::hold`]), so that no other copy of the game is given
+    /// the same before it is saved.
+    pub fn new_id(&self, class: Class, seed: u64) -> (SaveId, Option<Lock>) {
         let folded = (seed ^ (seed >> 32)) as u32;
         let base = format!("{}-{folded:08x}", class.name().to_ascii_lowercase());
-        let taken = self.names();
-        let free = |id: &str| !taken.contains(&format!("{id}{EXTENSION}"));
-        if free(&base) {
-            return SaveId(base);
-        }
-        (2u32..)
-            .map(|n| format!("{base}-{n}"))
-            .find(|id| free(id))
+        std::iter::once(base.clone())
+            .chain((2u32..).map(|n| format!("{base}-{n}")))
             .map(SaveId)
+            .find_map(|id| {
+                // Held first and looked for after: the copy that let go of
+                // it may just have saved it.
+                let lock = self.hold(&id).ok()?;
+                (!self.has(&id)).then_some((id, lock))
+            })
             .expect("there is always another number")
     }
 
@@ -406,20 +470,75 @@ mod tests {
     #[test]
     fn a_new_characters_id_is_its_class_and_its_own() {
         let mut store = Store::default();
-        let first = store.new_id(Class::Ranger, 0x0000_0001_03fa_91c3);
+        let (first, _) = store.new_id(Class::Ranger, 0x0000_0001_03fa_91c3);
         assert_eq!(first.0, "ranger-03fa91c2");
         assert!(is_plain(&first.0));
         // Until it is saved the name is still free.
-        assert_eq!(store.new_id(Class::Ranger, 0x0000_0001_03fa_91c3), first);
+        assert_eq!(store.new_id(Class::Ranger, 0x0000_0001_03fa_91c3).0, first);
         store.save(&first, &sample(Class::Ranger)).unwrap();
-        let second = store.new_id(Class::Ranger, 0x0000_0001_03fa_91c3);
+        let (second, _) = store.new_id(Class::Ranger, 0x0000_0001_03fa_91c3);
         assert_eq!(second.0, "ranger-03fa91c2-2");
         store.save(&second, &sample(Class::Ranger)).unwrap();
         assert_eq!(
-            store.new_id(Class::Ranger, 0x0000_0001_03fa_91c3).0,
+            store.new_id(Class::Ranger, 0x0000_0001_03fa_91c3).0.0,
             "ranger-03fa91c2-3"
         );
-        assert_eq!(store.new_id(Class::Mage, 0).0, "mage-00000000");
+        assert_eq!(store.new_id(Class::Mage, 0).0.0, "mage-00000000");
+    }
+
+    /// Two stores in one process stand in for two copies of the game: a
+    /// lock belongs to the file as it was opened, not to the process.
+    #[test]
+    fn a_character_is_held_by_one_store_at_a_time() {
+        let dir = scratch_dir("held");
+        let mut mine = Store::at(dir.clone());
+        let theirs = Store::at(dir.clone());
+        let lock = mine.hold(&id("a")).unwrap();
+        assert!(lock.is_some());
+        assert_eq!(theirs.hold(&id("a")).unwrap_err(), Held);
+        assert!(theirs.hold(&id("b")).unwrap().is_some(), "another is free");
+        // Saving does not let go of it, nor is the lock listed.
+        mine.save(&id("a"), &sample(Class::Mage)).unwrap();
+        mine.save(&id("a"), &sample(Class::Mage)).unwrap();
+        assert_eq!(theirs.hold(&id("a")).unwrap_err(), Held);
+        assert_eq!(theirs.names(), ["a.lock", "a.sav"]);
+        assert_eq!(theirs.list().len(), 1);
+        // Let go of, it leaves nothing behind and can be had again.
+        drop(lock);
+        assert_eq!(theirs.names(), ["a.sav"]);
+        assert!(theirs.hold(&id("a")).unwrap().is_some());
+        // Nor does a file left by a game that was killed hold anybody up.
+        std::fs::write(dir.join("a.lock"), "").unwrap();
+        assert!(theirs.hold(&id("a")).unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_new_characters_are_never_given_the_same_id() {
+        let dir = scratch_dir("twins");
+        let (mine, theirs) = (Store::at(dir.clone()), Store::at(dir.clone()));
+        // Neither has been saved yet.
+        let (first, lock) = mine.new_id(Class::Mage, 0);
+        let (second, _) = theirs.new_id(Class::Mage, 0);
+        assert!(lock.is_some());
+        assert_eq!(first, id("mage-00000000"));
+        assert_eq!(second, id("mage-00000000-2"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn where_nothing_can_be_locked_nobody_is_refused() {
+        assert!(Store::default().hold(&id("a")).unwrap().is_none());
+        let dir = scratch_dir("unlockable");
+        // Folders where the lock's file and the saves' folder should be.
+        std::fs::create_dir_all(dir.join("a.lock")).unwrap();
+        assert!(Store::at(dir.clone()).hold(&id("a")).unwrap().is_none());
+        std::fs::write(dir.join("file"), "in the way").unwrap();
+        let blocked = Store::at(dir.join("file"));
+        assert!(blocked.hold(&id("a")).unwrap().is_none());
+        let (new, lock) = blocked.new_id(Class::Mage, 0);
+        assert_eq!((new, lock.is_none()), (id("mage-00000000"), true));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1157,6 +1157,8 @@ mod tests {
             assert!(label.width(hints) <= f.status.w, "{w}x{h}");
             // The question fits the status bar, however long the name.
             let room = f.status.w - 24.0 * k;
+            let elsewhere = crate::menu::played_elsewhere("Fourteen chars");
+            assert!(body.width(&elsewhere) <= room, "{w}x{h}");
             let mut s = samples()[0].clone();
             assert_eq!(
                 delete_question(&s, body, room),

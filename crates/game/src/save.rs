@@ -11,7 +11,7 @@ pub mod format;
 pub mod store;
 pub mod world;
 
-pub use store::Store;
+pub use store::{Held, Lock, Store};
 
 use crate::{items::Class, run::FLOORS_PER_LAYER};
 

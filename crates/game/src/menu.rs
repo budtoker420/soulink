@@ -19,6 +19,9 @@
 //! kept when they die, and written at once as that of one who has fallen:
 //! they wake in [Town] (see [`crate::revive`]), and that cannot be taken
 //! back either.
+//!
+//! The character being played is held for as long as they are ([`Lock`]),
+//! so another copy of the game cannot carry them on and save over them.
 
 use engine::{InputState, Ui};
 
@@ -27,7 +30,7 @@ use crate::{
     items::Class,
     rng::Rng,
     run::Run,
-    save::{self, SaveId, Store, Summary},
+    save::{self, Held, Lock, SaveId, Store, Summary},
     saves_ui::{SavesChoice, SavesScreen},
     world::{Phase, World},
 };
@@ -55,7 +58,7 @@ pub enum Menu {
 /// What lasts from one run to the next while the game is open: the saves,
 /// which of them the run being played is kept in, and the screens before a
 /// run.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Session {
     /// The saved characters and the coin passed on. In memory only unless
     /// the game opens the player's own.
@@ -64,6 +67,9 @@ pub struct Session {
     /// run to keep: before one starts, after its character has died, or
     /// because nobody asked for it to be kept (tests, the headless modes).
     pub slot: Option<SaveId>,
+    /// What keeps other copies of the game off the character in the slot,
+    /// if they could be kept off.
+    lock: Option<Lock>,
     /// The screen that is up, if one is. The world behind it is scenery.
     pub menu: Option<Menu>,
     pub characters: SavesScreen,
@@ -86,6 +92,7 @@ impl Default for Session {
         Self {
             saves: Store::default(),
             slot: None,
+            lock: None,
             menu: None,
             characters: SavesScreen::new(),
             classes: ClassScreen::new(),
@@ -95,6 +102,19 @@ impl Default for Session {
             save_failed: false,
         }
     }
+}
+
+impl Session {
+    /// The run is no longer kept, and its character is let go of.
+    fn let_go(&mut self) {
+        self.slot = None;
+        self.lock = None;
+    }
+}
+
+/// What the player is told of a character another copy of the game has.
+pub(crate) fn played_elsewhere(who: &str) -> String {
+    format!("{who} is being played in another window")
 }
 
 impl World {
@@ -132,7 +152,7 @@ impl World {
     /// saved, else the class screen. Whatever world this was is scenery
     /// from here on.
     pub fn open_front(&mut self) {
-        self.session.slot = None;
+        self.session.let_go();
         self.session.listing = self.session.saves.list();
         self.session.menu = Some(if self.session.listing.is_empty() {
             Menu::Classes
@@ -146,7 +166,7 @@ impl World {
     pub fn open_characters(&mut self) {
         self.save_now();
         self.become_world(World::backdrop());
-        self.session.slot = None;
+        self.session.let_go();
         self.session.listing = self.session.saves.list();
         self.session.menu = Some(Menu::Characters);
     }
@@ -159,7 +179,7 @@ impl World {
         let fallen = &self.character;
         let (class, run_trait, specialty) = (fallen.class, fallen.run_trait, fallen.specialty);
         self.become_world(World::backdrop());
-        self.session.slot = None;
+        self.session.let_go();
         self.session.classes.select(class);
         self.session.classes.select_trait(class, run_trait);
         if let Some(weapon) = specialty {
@@ -179,13 +199,9 @@ impl World {
                 let choice = session.characters.update(&session.listing, input, dt);
                 match choice {
                     Some(SavesChoice::Continue(id)) => {
-                        if let Err(why) = self.resume(&id) {
-                            eprintln!("could not carry on with the save {}: {why}", id.0);
-                            let who = self.name_of(&id);
+                        if let Err(said) = self.resume(&id) {
                             self.session.listing = self.session.saves.list();
-                            self.session
-                                .characters
-                                .tell(format!("{who}'s save cannot be read"));
+                            self.session.characters.tell(said);
                         }
                     }
                     Some(SavesChoice::New) => self.session.menu = Some(Menu::Classes),
@@ -289,11 +305,12 @@ impl World {
     pub fn adopt(&mut self) {
         let carried = self.session.saves.take_carried();
         self.character.currency = self.character.currency.saturating_add(carried);
-        let id = self
+        let (id, lock) = self
             .session
             .saves
             .new_id(self.character.class, self.run.seed);
         self.session.slot = Some(id);
+        self.session.lock = lock;
         self.session.menu = None;
         // The click or key that chose is not the new character's to act on.
         self.pause.hide();
@@ -303,13 +320,21 @@ impl World {
         self.save_now();
     }
 
-    /// Carries on with the character saved under `id`. An error, with the
-    /// reason in plain words, if its save cannot be read; nothing changes
-    /// then.
+    /// Carries on with the character saved under `id`. An error, with what
+    /// to tell the player, if another copy of the game has them or their
+    /// save cannot be read; nothing changes then.
     pub fn resume(&mut self, id: &SaveId) -> Result<(), String> {
-        let save = self.session.saves.load(id)?;
+        let who = self.name_of(id);
+        let saves = &self.session.saves;
+        // Held before it is read: another copy may just have saved it.
+        let lock = saves.hold(id).map_err(|Held| played_elsewhere(&who))?;
+        let save = saves.load(id).map_err(|why| {
+            eprintln!("could not carry on with the save {}: {why}", id.0);
+            format!("{who}'s save cannot be read")
+        })?;
         self.become_world(World::from_save(&save));
         self.session.slot = Some(id.clone());
+        self.session.lock = lock;
         self.session.menu = None;
         self.session.since_save = 0.0;
         self.pause.hide();
@@ -331,7 +356,7 @@ impl World {
         };
         let Some(save) = self.to_save(save::now()) else {
             match self.session.saves.delete(&id) {
-                Ok(()) => self.session.slot = None,
+                Ok(()) => self.session.let_go(),
                 Err(e) => eprintln!("could not delete the save {}: {e}", id.0),
             }
             return;
@@ -710,6 +735,117 @@ mod tests {
             assert!(world.session.saves.list().is_empty(), "closing: {closing}");
             assert_eq!(world.session.saves.take_carried(), 50, "passed on once");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A fresh folder under the system's temp folder for one test.
+    fn scratch_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "dungeon-engine-menu-test-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// A game opened on the saves in `dir`.
+    fn opened_at(dir: &std::path::Path, seed: u64) -> World {
+        let mut world = opened(seed);
+        world.session.saves = Store::at(dir.to_path_buf());
+        world.open_front();
+        world
+    }
+
+    #[test]
+    fn a_character_is_let_go_of_when_they_are_no_longer_played() {
+        let dir = scratch_dir("let-go");
+        let mut world = opened_at(&dir, 8);
+        let other = Store::at(dir.clone());
+        world.begin(Class::Mage);
+        let id = world.session.slot.clone().unwrap();
+        assert_eq!(other.hold(&id).unwrap_err(), Held);
+        // Left for the menu, and carried on again by the same game.
+        world.open_characters();
+        assert!(other.hold(&id).is_ok());
+        world.resume(&id).unwrap();
+        assert_eq!(other.hold(&id).unwrap_err(), Held);
+        // Dead for good.
+        world.combat.fighter.health = 0.0;
+        world.die();
+        assert!(other.hold(&id).is_ok());
+        // Closed.
+        world.begin(Class::Ranger);
+        let id = world.session.slot.clone().unwrap();
+        assert_eq!(other.hold(&id).unwrap_err(), Held);
+        engine::Game::closing(&mut world);
+        drop(world);
+        assert!(other.hold(&id).is_ok());
+        let locks = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().path().extension() == Some("lock".as_ref()));
+        assert_eq!(locks.count(), 0, "no lock is left behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Names the folder the other copy of the game is to play in.
+    const OTHER_COPY: &str = "DUNGEON_ENGINE_TEST_OTHER_COPY";
+
+    /// Not a test of its own: the other copy of the game in
+    /// [`a_character_open_in_another_copy_is_refused_until_it_ends`], which
+    /// begins a character and plays on until it is killed.
+    #[test]
+    fn the_other_copy_of_the_game() {
+        let Some(dir) = std::env::var_os(OTHER_COPY) else {
+            return;
+        };
+        let mut world = opened_at(dir.as_ref(), 8);
+        world.begin(Class::Mage);
+        world.character.currency = 70;
+        world.save_now();
+        println!("\nplaying");
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+
+    #[test]
+    fn a_character_open_in_another_copy_is_refused_until_it_ends() {
+        use std::{
+            io::{BufRead, BufReader},
+            process::{Command, Stdio},
+        };
+        let dir = scratch_dir("other-copy");
+        let mut other = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture"])
+            .arg("menu::tests::the_other_copy_of_the_game")
+            .env(OTHER_COPY, &dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = BufReader::new(other.stdout.take().unwrap()).lines();
+        assert!(said.any(|line| line.unwrap() == "playing"));
+
+        let mut world = opened_at(&dir, 8);
+        let mage = only_save(&world);
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.session.menu, Some(Menu::Characters));
+        assert_eq!(world.session.slot, None);
+        assert_eq!(
+            world.session.characters.message(),
+            Some(played_elsewhere(&mage.name).as_str())
+        );
+        // A new one on the same seed is given a save of its own.
+        world.begin(Class::Mage);
+        assert_ne!(world.session.slot, Some(mage.id.clone()));
+        world.open_characters();
+        assert_eq!(world.session.listing.len(), 2);
+
+        // Killed, not closed: its lock's file is still there.
+        other.kill().unwrap();
+        other.wait().unwrap();
+        assert!(dir.join(format!("{}.lock", mage.id.0)).is_file());
+        world.resume(&mage.id).unwrap();
+        assert_eq!(world.character.currency, 70);
+        drop(world);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
