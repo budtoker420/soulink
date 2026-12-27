@@ -207,12 +207,15 @@ impl World {
                     Some(SavesChoice::New) => self.session.menu = Some(Menu::Classes),
                     Some(SavesChoice::Delete(id)) => {
                         let who = self.name_of(&id);
-                        let said = match self.session.saves.delete(&id) {
-                            Ok(()) => format!("{who} is gone"),
-                            Err(e) => {
-                                eprintln!("could not delete the save {}: {e}", id.0);
-                                format!("{who}'s save could not be deleted")
-                            }
+                        let said = match self.session.saves.hold(&id) {
+                            Err(Held) => played_elsewhere(&who),
+                            Ok(_lock) => match self.session.saves.delete(&id) {
+                                Ok(()) => format!("{who} is gone"),
+                                Err(e) => {
+                                    eprintln!("could not delete the save {}: {e}", id.0);
+                                    format!("{who}'s save could not be deleted")
+                                }
+                            },
                         };
                         self.session.listing = self.session.saves.list();
                         self.session.characters.tell(said);
@@ -833,6 +836,16 @@ mod tests {
             world.session.characters.message(),
             Some(played_elsewhere(&mage.name).as_str())
         );
+        // Nor can they be deleted.
+        world.session.characters.tell("");
+        ticks(&mut world, &[KeyCode::Delete], 1);
+        assert_eq!(world.session.characters.confirming(), Some(&mage.id));
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(only_save(&world), mage);
+        assert_eq!(
+            world.session.characters.message(),
+            Some(played_elsewhere(&mage.name).as_str())
+        );
         // A new one on the same seed is given a save of its own.
         world.begin(Class::Mage);
         assert_ne!(world.session.slot, Some(mage.id.clone()));
@@ -845,6 +858,12 @@ mod tests {
         assert!(dir.join(format!("{}.lock", mage.id.0)).is_file());
         world.resume(&mage.id).unwrap();
         assert_eq!(world.character.currency, 70);
+        // Let go of, they can be deleted, and leave nothing behind.
+        world.open_characters();
+        ticks(&mut world, &[KeyCode::Delete], 1);
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_ne!(only_save(&world).id, mage.id);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         drop(world);
         let _ = std::fs::remove_dir_all(&dir);
     }
