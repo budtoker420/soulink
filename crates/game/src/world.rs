@@ -1570,7 +1570,46 @@ impl World {
             self.draw_menu(ui, menu);
             return;
         }
-        let (w, h) = (ui.width() as f32, ui.height() as f32);
+        ui.at_least(hud::LEAST, |ui| self.draw_hud(ui));
+
+        if self.inventory_open {
+            self.screen.draw(ui, &self.character, self.facing_depth());
+        }
+        if self.character_open {
+            self.character_screen
+                .draw(ui, &self.character, &self.sheet());
+        }
+        if let (Some(role), Some(town)) = (self.dealing, &self.town) {
+            match role {
+                Role::Merchant => {
+                    let depth = self.facing_depth();
+                    self.shop.draw(ui, &self.character, &town.stock, depth);
+                }
+                Role::Jeweller => {
+                    let depth = self.facing_depth();
+                    self.jeweller.draw(ui, &self.character, &town.jewels, depth);
+                }
+                Role::Smuggler => {
+                    let depth = self.facing_depth();
+                    let goods = &town.contraband;
+                    self.smuggler.draw(ui, &self.character, goods, depth);
+                }
+                Role::Trainer => self.trainer.draw(ui, &self.character),
+            }
+        }
+
+        if let Phase::Dead { t } = self.phase {
+            ui.at_least(hud::LEAST, |ui| self.draw_death(ui, t));
+        }
+
+        if self.pause.open {
+            self.pause.draw(ui, &self.prefs.values);
+            crate::settings_ui::draw_seed(ui, self.run.seed);
+        }
+    }
+
+    /// What lies over the view in play: the HUD and the map.
+    fn draw_hud(&self, ui: &mut Ui) {
         hud::draw_floor_label(ui, &self.floor_label());
 
         // The full map covers where the banner goes.
@@ -1634,76 +1673,47 @@ impl World {
         if hurt > 0.0 {
             ui.fill_screen(hud::BLOOD.with_alpha(0.3 * hurt));
         }
+    }
 
-        if self.inventory_open {
-            self.screen.draw(ui, &self.character, self.facing_depth());
+    /// The death screen, `t` seconds after the death.
+    fn draw_death(&self, ui: &mut Ui, t: f32) {
+        let (w, h) = (ui.width() as f32, ui.height() as f32);
+        let dark = Color::rgb8(34, 10, 8);
+        ui.fill_screen(dark.with_alpha(0.6 * (t / DEATH_PAUSE).min(1.0)));
+        let y = (h * 0.3).round();
+        let cx = (w / 2.0).round();
+        let s = hud::scale(ui);
+        // Death is the end of them, or they have only fallen.
+        let for_good = self.character.permadeath;
+        let title = if for_good {
+            "YOU DIED"
+        } else {
+            crate::revive::FELL
+        };
+        ui.text_centered_spaced(cx, y, 5 * s, 6 * s, hud::TEXT_BLOOD, title);
+        let label = self.floor_label().to_uppercase();
+        let k = s as f32;
+        ui.text_centered_spaced(cx, y + 80.0 * k, s, 3 * s, hud::TEXT, &label);
+        let reached = self.level_label().to_uppercase();
+        ui.text_centered_spaced(cx, y + 100.0 * k, s, 3 * s, hud::TEXT_DIM, &reached);
+        let slain = format!("ENEMIES SLAIN  {}", self.kills);
+        ui.text_centered_spaced(cx, y + 120.0 * k, s, 3 * s, hud::TEXT_DIM, &slain);
+        let carried = crate::purse::carry_over(self.character.currency);
+        let coin = if for_good {
+            (carried > 0).then(|| format!("COIN PASSED ON  {carried}"))
+        } else {
+            crate::revive::loss_line(self.character.currency)
+        };
+        if let Some(coin) = coin {
+            ui.text_centered_spaced(cx, y + 140.0 * k, s, 3 * s, hud::TEXT_DIM, &coin);
         }
-        if self.character_open {
-            self.character_screen
-                .draw(ui, &self.character, &self.sheet());
-        }
-        if let (Some(role), Some(town)) = (self.dealing, &self.town) {
-            match role {
-                Role::Merchant => {
-                    let depth = self.facing_depth();
-                    self.shop.draw(ui, &self.character, &town.stock, depth);
-                }
-                Role::Jeweller => {
-                    let depth = self.facing_depth();
-                    self.jeweller.draw(ui, &self.character, &town.jewels, depth);
-                }
-                Role::Smuggler => {
-                    let depth = self.facing_depth();
-                    let goods = &town.contraband;
-                    self.smuggler.draw(ui, &self.character, goods, depth);
-                }
-                Role::Trainer => self.trainer.draw(ui, &self.character),
-            }
-        }
-
-        if let Phase::Dead { t } = self.phase {
-            let dark = Color::rgb8(34, 10, 8);
-            ui.fill_screen(dark.with_alpha(0.6 * (t / DEATH_PAUSE).min(1.0)));
-            let y = (h * 0.3).round();
-            let cx = (w / 2.0).round();
-            let s = hud::scale(ui);
-            // Death is the end of them, or they have only fallen.
-            let for_good = self.character.permadeath;
-            let title = if for_good {
-                "YOU DIED"
+        if t >= DEATH_PAUSE {
+            let again = if for_good {
+                "ENTER  BEGIN AGAIN"
             } else {
-                crate::revive::FELL
+                crate::revive::WAKE_PROMPT
             };
-            ui.text_centered_spaced(cx, y, 5 * s, 6 * s, hud::TEXT_BLOOD, title);
-            let label = self.floor_label().to_uppercase();
-            let k = s as f32;
-            ui.text_centered_spaced(cx, y + 80.0 * k, s, 3 * s, hud::TEXT, &label);
-            let reached = self.level_label().to_uppercase();
-            ui.text_centered_spaced(cx, y + 100.0 * k, s, 3 * s, hud::TEXT_DIM, &reached);
-            let slain = format!("ENEMIES SLAIN  {}", self.kills);
-            ui.text_centered_spaced(cx, y + 120.0 * k, s, 3 * s, hud::TEXT_DIM, &slain);
-            let carried = crate::purse::carry_over(self.character.currency);
-            let coin = if for_good {
-                (carried > 0).then(|| format!("COIN PASSED ON  {carried}"))
-            } else {
-                crate::revive::loss_line(self.character.currency)
-            };
-            if let Some(coin) = coin {
-                ui.text_centered_spaced(cx, y + 140.0 * k, s, 3 * s, hud::TEXT_DIM, &coin);
-            }
-            if t >= DEATH_PAUSE {
-                let again = if for_good {
-                    "ENTER  BEGIN AGAIN"
-                } else {
-                    crate::revive::WAKE_PROMPT
-                };
-                ui.text_centered_spaced(cx, y + 165.0 * k, 2 * s, 4 * s, hud::TEXT, again);
-            }
-        }
-
-        if self.pause.open {
-            self.pause.draw(ui, &self.prefs.values);
-            crate::settings_ui::draw_seed(ui, self.run.seed);
+            ui.text_centered_spaced(cx, y + 165.0 * k, 2 * s, 4 * s, hud::TEXT, again);
         }
     }
 

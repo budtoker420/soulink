@@ -11,7 +11,8 @@
 //!
 //! Everything is built from the UI layer's flat rectangles and bitmap text.
 //! The sizes are designed at 1280 x 720 and grow by a whole number on bigger
-//! screens, like the inventory screen.
+//! screens, like the inventory screen; on one under [`LEAST`] it is all
+//! shrunk to fit.
 
 use engine::{
     Color, Ui,
@@ -196,6 +197,10 @@ const BETWEEN: f32 = 3.0;
 pub(crate) const MARGIN: f32 = 16.0;
 /// Extra space between letters of small labels, at the design size.
 pub(crate) const LABEL_SPACING: u32 = 2;
+
+/// The least screen the HUD is laid out on: on a smaller one its parts would
+/// run into each other.
+pub const LEAST: (u32, u32) = (760, 520);
 
 /// The whole-number scale of the HUD for this screen: 1 at 1280 x 720,
 /// 2 from 2560 x 1440, and so on.
@@ -2314,14 +2319,15 @@ pub fn draw_enemy_bar(ui: &mut Ui, enemy: &Enemy) {
 }
 
 /// Screen sizes the HUD's layout tests check: common ones, a 1440p and a 4K
-/// screen that scale it up, and one smaller than the design.
+/// screen that scale it up, one smaller than the design and the least.
 #[cfg(test)]
-pub(crate) const HUD_SIZES: [(u32, u32); 5] = [
+pub(crate) const HUD_SIZES: [(u32, u32); 6] = [
     (1280, 720),
     (1920, 1080),
     (2560, 1440),
     (3840, 2160),
     (800, 600),
+    LEAST,
 ];
 
 /// Everything the enemy bar may draw on, for the widest one (a boss's):
