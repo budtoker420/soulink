@@ -10,6 +10,38 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 27 December 2026
 
+#### Hardening
+
+- **Saves.** A character who dies for good stays dead even if another
+  program had their save open at that moment. Saves and settings are on the
+  disk before they replace the last, so a power cut should not leave an
+  empty one. A damaged save can no longer strand a character outside the
+  dungeon, hold a two-handed weapon and an off-hand piece at once, or turn
+  attributes negative.
+- **The fight.** Enemies find their way round portals and come free of props
+  they were stuck on, and one that charges no longer ends up in the wall.
+  A big enemy can no longer shove you through the wall at the corner of a
+  room, and being pressed in behind a chest no longer traps you. Packs no
+  longer start on the spot a lever is pulled from.
+- **Between floors.** Fire and flashes of light stay on the floor they were
+  on.
+- **Levels** make an Apprentice's own weapon and a Swashbuckler's blades
+  better at once, where the fight used to wait until some gear changed.
+- **A first click only selects**, in the shops and at the trainer. It could
+  buy, sell or train whatever was already selected.
+- **Sound** comes back after the output is unplugged or switched, and starts
+  when a device appears after the game has.
+- **The graphics card.** The game opens it again if its driver crashes or is
+  updated. If it cannot go on, the run is saved first.
+- **If the game has to stop**, a message box says why.
+- **The window** opens whole on a display with scaling, and holds the cursor
+  when it is moved to another monitor. Keys held while switching to the
+  game are no longer taken as pressed.
+- **Discord** is asked again after a refusal that may pass.
+- **`--pos`** off the floor is an error.
+- **Saves** keep their format and version. A saved floor where a pack stood
+  at a lever may start afresh and say that it has shifted.
+
 #### Saves that tell you
 
 - **A save the game cannot read is listed**, last of all under "Cannot be
