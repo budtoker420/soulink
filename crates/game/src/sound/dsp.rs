@@ -428,6 +428,60 @@ impl Layers {
     }
 }
 
+/// Drives `xs` into soft saturation, peaking at 1: 1 only warms it, 4 is
+/// thick. The peaks round off and the body comes up under them, so a blow
+/// is dense instead of a thin spike: louder to the ear for the same peak.
+pub fn drive(xs: &mut [f32], amount: f32) {
+    normalize(xs, 1.0);
+    let full = amount.max(0.01).tanh();
+    for x in xs.iter_mut() {
+        *x = (*x * amount).tanh() / full;
+    }
+}
+
+/// The instant of contact: a burst of noise between `lo` and `hi` Hz that
+/// starts at full and dies with time constant `tau`. A few milliseconds of
+/// it may reach far higher than any lasting sound here should: that is what
+/// makes a blow read as sharp and near, and it is over before it is hiss.
+pub fn snap(dice: &mut Dice, tau: f32, lo: f32, hi: f32) -> Vec<f32> {
+    let mut raw = noise(dice, samples(tau * 7.0));
+    shape(&mut raw, |t| (-t / tau).exp());
+    // Room for the filters to finish.
+    raw.resize(raw.len() + samples(0.004), 0.0);
+    band4(&raw, lo, hi)
+}
+
+/// Many small things, each a tick of its own: grit underfoot, mail, rubble,
+/// splinters. Ticks come at random over `seconds`, about `rate` a second
+/// where `env(t)` is 1, each a burst dying with time constant `tau` round a
+/// pitch somewhere from `lo` to `hi` Hz.
+pub fn grains(
+    dice: &mut Dice,
+    seconds: f32,
+    rate: f32,
+    (lo, hi): (f32, f32),
+    tau: f32,
+    env: impl Fn(f32) -> f32,
+) -> Vec<f32> {
+    let len = samples(tau * 7.0).max(8);
+    let mut out = vec![0.0; samples(seconds) + len];
+    let mut t = dice.range(0.0, 1.0) / rate;
+    while t < seconds {
+        let level = env(t).max(0.0);
+        if dice.chance(level.min(1.0)) {
+            let pitch = lo * (hi / lo).powf(dice.range(0.0, 1.0));
+            let mut f = Biquad::new(Shape::BandPass, pitch, 2.5);
+            let gain = level * dice.range(0.25, 1.0);
+            let start = samples(t);
+            for (i, o) in out[start..].iter_mut().take(len).enumerate() {
+                *o += gain * f.tick(dice.white() * (-time(i) / tau).exp());
+            }
+        }
+        t += dice.range(0.3, 1.7) / rate;
+    }
+    out
+}
+
 /// Seconds of fade at the start and end of every finished sound.
 pub const FADE_IN: f32 = 0.002;
 pub const FADE_OUT: f32 = 0.005;
@@ -573,6 +627,39 @@ mod tests {
         let early = energy_at(&g[..samples(0.03)], 115.0);
         let late = energy_at(&g[samples(0.2)..], 47.0);
         assert!(early > 0.0 && late > 0.0);
+    }
+
+    #[test]
+    fn driving_a_sound_makes_it_denser_for_the_same_peak() {
+        let mut xs = glide(0.2, 200.0, 100.0, 0.1, |t| ad(t, 0.002, 0.03));
+        normalize(&mut xs, 1.0);
+        let rms = |xs: &[f32]| (xs.iter().map(|x| x * x).sum::<f32>() / xs.len() as f32).sqrt();
+        let before = rms(&xs);
+        drive(&mut xs, 3.0);
+        assert!(peak(&xs) <= 1.0 + 1e-5);
+        assert!(rms(&xs) > 1.4 * before, "{} {before}", rms(&xs));
+        let mut silence = vec![0.0; 8];
+        drive(&mut silence, 3.0);
+        assert_eq!(silence, vec![0.0; 8]);
+    }
+
+    #[test]
+    fn a_snap_is_bright_and_over_at_once_and_grains_follow_their_envelope() {
+        let s = snap(&mut Dice::new(4), 0.002, 2000.0, 12_000.0);
+        assert!(peak(&s[samples(0.012)..]) < 0.05 * peak(&s));
+        let g = grains(
+            &mut Dice::new(4),
+            0.4,
+            300.0,
+            (1000.0, 5000.0),
+            0.002,
+            |t| {
+                if t < 0.2 { 1.0 } else { 0.0 }
+            },
+        );
+        assert!(g.iter().all(|x| x.is_finite()));
+        assert!(peak(&g[..samples(0.2)]) > 0.05);
+        assert_eq!(peak(&g[samples(0.24)..]), 0.0);
     }
 
     #[test]

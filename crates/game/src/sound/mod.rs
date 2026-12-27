@@ -556,6 +556,22 @@ pub fn tier(id: SoundId) -> f32 {
         DartRelease => -3.0,
         DartImpact => -2.0,
         DartWall => -6.0,
+        BiteBlade | BiteFist | HurtGhoul | HurtBrute | HurtBloat | HurtGuardian
+        | HurtBroodmother | HurtWight | HurtGaoler => -3.0,
+        BiteAxe | BiteBlunt | HurtLord | HurtAbbot | HurtTroll | DropEpic => -2.0,
+        BiteKnife | HurtSpider | HandleBlade => -5.0,
+        KillBlow => 1.0,
+        HeavyReady | HandleCloth | HandleJewel | HandleGlass | PackOpen => -7.0,
+        HurtSkeleton | HurtImp | StepGiant | DropRare => -4.0,
+        HurtRat | HandlePlate | HandleMail | HandleLeather | HandleWood | Heartbeat => -6.0,
+        StepBone => -9.0,
+        StepClaw | UiPress => -10.0,
+        StepBoot | PackClose => -8.0,
+        StepPatter => -13.0,
+        UiMove | WornLeather => -16.0,
+        DropLegendary => 0.0,
+        StepGrit | StepCinder | StepCobble => -11.0,
+        WornPlate | WornMail => -15.0,
     }
 }
 
@@ -697,6 +713,20 @@ fn is_voice(id: SoundId) -> bool {
             | TellGaoler
             | DeathGaoler
             | IdleGaoler
+            | HurtSkeleton
+            | HurtGhoul
+            | HurtBrute
+            | HurtLord
+            | HurtBloat
+            | HurtRat
+            | HurtGuardian
+            | HurtAbbot
+            | HurtBroodmother
+            | HurtTroll
+            | HurtWight
+            | HurtSpider
+            | HurtImp
+            | HurtGaoler
     )
 }
 

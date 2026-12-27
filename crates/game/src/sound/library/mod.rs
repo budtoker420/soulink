@@ -10,11 +10,15 @@
 //! under them, the dungeon's own noise and the Town's (see [`LoopId`]).
 
 mod ambience;
+mod blows;
 mod bosses;
 mod combat;
 mod creatures;
 mod enchants;
 mod finds;
+mod ground;
+mod handling;
+mod hurts;
 mod magic;
 mod materials;
 mod props;
@@ -441,10 +445,106 @@ pub enum SoundId {
     DartImpact,
     /// A dart spent on stone: a small chip, and it tinkling down.
     DartWall,
+    /// A sword's edge going in, over the sound of what it struck.
+    BiteBlade,
+    /// An axe's head chopping home, over the sound of what it struck.
+    BiteAxe,
+    /// A mace, a hammer or a staff crushing, over the sound of what it struck.
+    BiteBlunt,
+    /// A dagger's point going in, over the sound of what it struck.
+    BiteKnife,
+    /// A bare fist landing, over the sound of what it struck.
+    BiteFist,
+    /// The blow that kills: a crack and a drop under it, the player's reward.
+    KillBlow,
+    /// A heavy swing held to its full charge: a small tight glint of steel.
+    HeavyReady,
+    /// A skeleton hurt by a blow that does not stagger it.
+    HurtSkeleton,
+    /// A ghoul hurt by a blow that does not stagger it.
+    HurtGhoul,
+    /// A brute hurt by a blow that does not stagger it.
+    HurtBrute,
+    /// A lord hurt by a blow that does not stagger it.
+    HurtLord,
+    /// A bloat hurt by a blow that does not stagger it.
+    HurtBloat,
+    /// A rat hurt by a blow that does not stagger it.
+    HurtRat,
+    /// A Tomb Guardian hurt by a blow that does not stagger it.
+    HurtGuardian,
+    /// A Bone Abbot hurt by a blow that does not stagger it.
+    HurtAbbot,
+    /// A Broodmother hurt by a blow that does not stagger it.
+    HurtBroodmother,
+    /// A Cave Troll hurt by a blow that does not stagger it.
+    HurtTroll,
+    /// A wight hurt by a blow that does not stagger it.
+    HurtWight,
+    /// A spider hurt by a blow that does not stagger it.
+    HurtSpider,
+    /// An imp hurt by a blow that does not stagger it.
+    HurtImp,
+    /// A gaoler hurt by a blow that does not stagger it.
+    HurtGaoler,
+    /// A skeleton's foot: dry bone on stone.
+    StepBone,
+    /// A ghoul's or an imp's foot: a bare sole and claws.
+    StepClaw,
+    /// An armoured foot: a boot, and iron shifting over it.
+    StepBoot,
+    /// The foot of something huge: the floor feels it.
+    StepGiant,
+    /// A rat's or a spider's feet: a quick light patter.
+    StepPatter,
+    /// Plate armour picked up, put on or put by.
+    HandlePlate,
+    /// Mail picked up, put on or put by.
+    HandleMail,
+    /// Leather picked up, put on or put by.
+    HandleLeather,
+    /// Cloth picked up, put on or put by.
+    HandleCloth,
+    /// An edged or iron weapon taken in hand or put by.
+    HandleBlade,
+    /// A bow, a staff or a wooden shield taken in hand or put by.
+    HandleWood,
+    /// A ring, an amulet or a trinket picked up, put on or put by.
+    HandleJewel,
+    /// A potion's bottle picked up or put on the belt.
+    HandleGlass,
+    /// The pack opened: a buckle and leather.
+    PackOpen,
+    /// The pack shut again.
+    PackClose,
+    /// The choice moving on a screen: hardly a tick.
+    UiMove,
+    /// Something chosen on a screen: a small solid knock.
+    UiPress,
+    /// Something rare falling to the floor.
+    DropRare,
+    /// Something epic falling to the floor.
+    DropEpic,
+    /// Something legendary falling to the floor: the best sound there is.
+    DropLegendary,
+    /// The player's foot on the caves' wet grit and rock.
+    StepGrit,
+    /// The player's foot on the burning deep's cinders.
+    StepCinder,
+    /// The player's foot on [Town]'s cobbles, in the open air.
+    StepCobble,
+    /// Plate shifting on the player as they walk.
+    WornPlate,
+    /// Mail shifting on the player as they walk.
+    WornMail,
+    /// Leather creaking on the player as they walk.
+    WornLeather,
+    /// The player's own heart, when there is little life left.
+    Heartbeat,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 192] = [
+    pub const ALL: [SoundId; 240] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -637,6 +737,54 @@ impl SoundId {
         SoundId::DartRelease,
         SoundId::DartImpact,
         SoundId::DartWall,
+        SoundId::BiteBlade,
+        SoundId::BiteAxe,
+        SoundId::BiteBlunt,
+        SoundId::BiteKnife,
+        SoundId::BiteFist,
+        SoundId::KillBlow,
+        SoundId::HeavyReady,
+        SoundId::HurtSkeleton,
+        SoundId::HurtGhoul,
+        SoundId::HurtBrute,
+        SoundId::HurtLord,
+        SoundId::HurtBloat,
+        SoundId::HurtRat,
+        SoundId::HurtGuardian,
+        SoundId::HurtAbbot,
+        SoundId::HurtBroodmother,
+        SoundId::HurtTroll,
+        SoundId::HurtWight,
+        SoundId::HurtSpider,
+        SoundId::HurtImp,
+        SoundId::HurtGaoler,
+        SoundId::StepBone,
+        SoundId::StepClaw,
+        SoundId::StepBoot,
+        SoundId::StepGiant,
+        SoundId::StepPatter,
+        SoundId::HandlePlate,
+        SoundId::HandleMail,
+        SoundId::HandleLeather,
+        SoundId::HandleCloth,
+        SoundId::HandleBlade,
+        SoundId::HandleWood,
+        SoundId::HandleJewel,
+        SoundId::HandleGlass,
+        SoundId::PackOpen,
+        SoundId::PackClose,
+        SoundId::UiMove,
+        SoundId::UiPress,
+        SoundId::DropRare,
+        SoundId::DropEpic,
+        SoundId::DropLegendary,
+        SoundId::StepGrit,
+        SoundId::StepCinder,
+        SoundId::StepCobble,
+        SoundId::WornPlate,
+        SoundId::WornMail,
+        SoundId::WornLeather,
+        SoundId::Heartbeat,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -839,6 +987,54 @@ impl SoundId {
             SoundId::DartRelease => "dart_release",
             SoundId::DartImpact => "dart_impact",
             SoundId::DartWall => "dart_wall",
+            SoundId::BiteBlade => "bite_blade",
+            SoundId::BiteAxe => "bite_axe",
+            SoundId::BiteBlunt => "bite_blunt",
+            SoundId::BiteKnife => "bite_knife",
+            SoundId::BiteFist => "bite_fist",
+            SoundId::KillBlow => "kill_blow",
+            SoundId::HeavyReady => "heavy_ready",
+            SoundId::HurtSkeleton => "hurt_skeleton",
+            SoundId::HurtGhoul => "hurt_ghoul",
+            SoundId::HurtBrute => "hurt_brute",
+            SoundId::HurtLord => "hurt_lord",
+            SoundId::HurtBloat => "hurt_bloat",
+            SoundId::HurtRat => "hurt_rat",
+            SoundId::HurtGuardian => "hurt_guardian",
+            SoundId::HurtAbbot => "hurt_abbot",
+            SoundId::HurtBroodmother => "hurt_broodmother",
+            SoundId::HurtTroll => "hurt_troll",
+            SoundId::HurtWight => "hurt_wight",
+            SoundId::HurtSpider => "hurt_spider",
+            SoundId::HurtImp => "hurt_imp",
+            SoundId::HurtGaoler => "hurt_gaoler",
+            SoundId::StepBone => "step_bone",
+            SoundId::StepClaw => "step_claw",
+            SoundId::StepBoot => "step_boot",
+            SoundId::StepGiant => "step_giant",
+            SoundId::StepPatter => "step_patter",
+            SoundId::HandlePlate => "handle_plate",
+            SoundId::HandleMail => "handle_mail",
+            SoundId::HandleLeather => "handle_leather",
+            SoundId::HandleCloth => "handle_cloth",
+            SoundId::HandleBlade => "handle_blade",
+            SoundId::HandleWood => "handle_wood",
+            SoundId::HandleJewel => "handle_jewel",
+            SoundId::HandleGlass => "handle_glass",
+            SoundId::PackOpen => "pack_open",
+            SoundId::PackClose => "pack_close",
+            SoundId::UiMove => "ui_move",
+            SoundId::UiPress => "ui_press",
+            SoundId::DropRare => "drop_rare",
+            SoundId::DropEpic => "drop_epic",
+            SoundId::DropLegendary => "drop_legendary",
+            SoundId::StepGrit => "step_grit",
+            SoundId::StepCinder => "step_cinder",
+            SoundId::StepCobble => "step_cobble",
+            SoundId::WornPlate => "worn_plate",
+            SoundId::WornMail => "worn_mail",
+            SoundId::WornLeather => "worn_leather",
+            SoundId::Heartbeat => "heartbeat",
         }
     }
 
@@ -857,6 +1053,27 @@ impl SoundId {
             | SoundId::DeathAbbot
             | SoundId::DeathBroodmother
             | SoundId::DeathTroll => 4,
+            SoundId::DropLegendary => 3,
+            SoundId::PackOpen
+            | SoundId::PackClose
+            | SoundId::DropRare
+            | SoundId::DropEpic
+            | SoundId::Heartbeat => 4,
+            SoundId::BiteBlade
+            | SoundId::BiteAxe
+            | SoundId::BiteBlunt
+            | SoundId::BiteKnife
+            | SoundId::BiteFist
+            | SoundId::KillBlow
+            | SoundId::StepBone
+            | SoundId::StepClaw
+            | SoundId::StepBoot
+            | SoundId::StepGiant
+            | SoundId::StepPatter
+            | SoundId::WornPlate
+            | SoundId::WornMail
+            | SoundId::WornLeather => 6,
+            SoundId::StepGrit | SoundId::StepCinder | SoundId::StepCobble => 8,
             _ => 5,
         }
     }
@@ -1070,6 +1287,54 @@ impl SoundId {
             SoundId::DartRelease => dart_release(d),
             SoundId::DartImpact => dart_impact(d),
             SoundId::DartWall => dart_wall(d),
+            SoundId::BiteBlade => blows::bite_blade(d),
+            SoundId::BiteAxe => blows::bite_axe(d),
+            SoundId::BiteBlunt => blows::bite_blunt(d),
+            SoundId::BiteKnife => blows::bite_knife(d),
+            SoundId::BiteFist => blows::bite_fist(d),
+            SoundId::KillBlow => blows::kill_blow(d),
+            SoundId::HeavyReady => blows::heavy_ready(d),
+            SoundId::HurtSkeleton => hurts::hurt_skeleton(d),
+            SoundId::HurtGhoul => hurts::hurt_ghoul(d),
+            SoundId::HurtBrute => hurts::hurt_brute(d),
+            SoundId::HurtLord => hurts::hurt_lord(d),
+            SoundId::HurtBloat => hurts::hurt_bloat(d),
+            SoundId::HurtRat => hurts::hurt_rat(d),
+            SoundId::HurtGuardian => hurts::hurt_guardian(d),
+            SoundId::HurtAbbot => hurts::hurt_abbot(d),
+            SoundId::HurtBroodmother => hurts::hurt_broodmother(d),
+            SoundId::HurtTroll => hurts::hurt_troll(d),
+            SoundId::HurtWight => hurts::hurt_wight(d),
+            SoundId::HurtSpider => hurts::hurt_spider(d),
+            SoundId::HurtImp => hurts::hurt_imp(d),
+            SoundId::HurtGaoler => hurts::hurt_gaoler(d),
+            SoundId::StepBone => hurts::step_bone(d),
+            SoundId::StepClaw => hurts::step_claw(d),
+            SoundId::StepBoot => hurts::step_boot(d),
+            SoundId::StepGiant => hurts::step_giant(d),
+            SoundId::StepPatter => hurts::step_patter(d),
+            SoundId::HandlePlate => handling::handle_plate(d),
+            SoundId::HandleMail => handling::handle_mail(d),
+            SoundId::HandleLeather => handling::handle_leather(d),
+            SoundId::HandleCloth => handling::handle_cloth(d),
+            SoundId::HandleBlade => handling::handle_blade(d),
+            SoundId::HandleWood => handling::handle_wood(d),
+            SoundId::HandleJewel => handling::handle_jewel(d),
+            SoundId::HandleGlass => handling::handle_glass(d),
+            SoundId::PackOpen => handling::pack_open(d),
+            SoundId::PackClose => handling::pack_close(d),
+            SoundId::UiMove => handling::ui_move(d),
+            SoundId::UiPress => handling::ui_press(d),
+            SoundId::DropRare => handling::drop_rare(d),
+            SoundId::DropEpic => handling::drop_epic(d),
+            SoundId::DropLegendary => handling::drop_legendary(d),
+            SoundId::StepGrit => ground::step_grit(d),
+            SoundId::StepCinder => ground::step_cinder(d),
+            SoundId::StepCobble => ground::step_cobble(d),
+            SoundId::WornPlate => ground::worn_plate(d),
+            SoundId::WornMail => ground::worn_mail(d),
+            SoundId::WornLeather => ground::worn_leather(d),
+            SoundId::Heartbeat => ground::heartbeat(d),
         };
         finish(raw, self.level())
     }
