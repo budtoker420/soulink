@@ -203,7 +203,7 @@ fn base_damage(character: &Character) -> (u32, u32) {
 /// damage from the middle of the item's range, until hits roll.
 pub fn base_weapon(character: &Character) -> Weapon {
     let (low, high) = base_damage(character);
-    let damage = ((low + high) as f32 / 2.0).max(1.0);
+    let damage = ((low as f32 + high as f32) / 2.0).max(1.0);
     match held(character) {
         Some(kind) => Weapon::of(kind, damage),
         None => Weapon { damage, ..FISTS },

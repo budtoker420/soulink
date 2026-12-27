@@ -3048,7 +3048,8 @@ fn damage_change(ch: &Character, tried: &Character) -> Option<(String, Color)> {
         crate::derived::damage_range(ch),
         crate::derived::damage_range(tried),
     );
-    let color = match (to.0 + to.1).cmp(&(from.0 + from.1)) {
+    let sum = |(low, high): (u32, u32)| u64::from(low) + u64::from(high);
+    let color = match sum(to).cmp(&sum(from)) {
         _ if from == to => return None,
         std::cmp::Ordering::Greater => GOOD,
         std::cmp::Ordering::Equal => DIM_TEXT,
@@ -5844,6 +5845,21 @@ mod tests {
         ch.inventory.equip(Place::Backpack(0)).expect("the sword");
         let (a, b) = crate::derived::damage_range(&ch);
         assert_eq!(said, format!("Damage {lo}-{hi} to {a}-{b}"));
+    }
+
+    #[test]
+    fn a_weapon_past_all_sense_can_be_weighed_and_worn() {
+        let mut ch = Character::new("Test", Class::Barbarian);
+        let kind = ItemKind::Weapon {
+            kind: WeaponKind::Sword,
+            min_damage: u32::MAX,
+            max_damage: u32::MAX,
+        };
+        let at = ch.inventory.add(item(1, "Sword", kind, [0; 6])).unwrap();
+        let tried = tried_on(&ch, at).expect("a sword");
+        assert_eq!(damage_change(&ch, &tried).expect("a change").1, GOOD);
+        assert_eq!(damage_change(&tried, &ch).expect("a change").1, BAD);
+        assert!(crate::derived::base_weapon(&tried).damage > 4.0e9);
     }
 
     #[test]
