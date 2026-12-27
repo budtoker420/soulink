@@ -21,7 +21,7 @@
 
 use std::cell::Cell;
 
-use engine::{Color, Ui, glam::Vec2};
+use engine::{Color, Ui, glam::Vec2, ui::fitted};
 
 use crate::{
     derived,
@@ -57,6 +57,9 @@ const COL_GAP: f32 = 16.0;
 const WELL: f32 = 2.0 * sigils::GRID + 4.0;
 /// Screen pixels to each of a sigil's own in the well, at the design size.
 const SIGIL_U: f32 = 2.0;
+/// The least the screen is laid out at: no part of a skill's row is lost
+/// for the columns beside it, and two rows show at once.
+const LEAST: (u32, u32) = (640, 348);
 
 /// Where everything on the trainer's screen goes, for one screen size.
 #[derive(Debug, Clone, PartialEq)]
@@ -489,11 +492,6 @@ impl TrainerScreen {
         self.notice.text()
     }
 
-    fn layout(&self) -> TrainerLayout {
-        let (w, h) = self.screen_size.get();
-        TrainerLayout::new(w, h)
-    }
-
     /// One tick. Trains through [`crate::training::train`], which changes
     /// `ch`'s perks and currency.
     pub fn update(&mut self, ch: &mut Character, input: &ScreenInput, dt: f32) -> TrainerOutcome {
@@ -516,7 +514,8 @@ impl TrainerScreen {
             out.close = true;
             return out;
         }
-        let layout = self.layout();
+        let ((w, h), shrunk) = fitted(self.screen_size.get(), LEAST);
+        let layout = TrainerLayout::new(w, h);
         let visible = layout.list.visible();
         self.selected = self.selected.min(len.saturating_sub(1));
         self.scroll = self.scroll.min(max_scroll(len, visible));
@@ -538,7 +537,8 @@ impl TrainerScreen {
 
         // The mouse: hovering picks the status bar's subject; a click picks,
         // a second click or a right click trains.
-        let under = input.cursor.and_then(|c| layout.hit(c, self.scroll, len));
+        let mouse = input.cursor.map(|c| c / shrunk);
+        let under = mouse.and_then(|c| layout.hit(c, self.scroll, len));
         let entry = |hit: Option<TrainerHit>| match hit {
             Some(TrainerHit::Entry(i)) => Some(i),
             _ => None,
@@ -607,6 +607,11 @@ impl TrainerScreen {
     /// [`Self::draw`] for the catalogue `defs`.
     fn draw_defs(&self, ui: &mut Ui, ch: &Character, defs: &[PerkDef]) {
         self.screen_size.set(ui.size());
+        ui.at_least(LEAST, |ui| self.draw_whole(ui, ch, defs));
+    }
+
+    /// [`Self::draw_defs`], where there is the room for it.
+    fn draw_whole(&self, ui: &mut Ui, ch: &Character, defs: &[PerkDef]) {
         let l = TrainerLayout::new(ui.width(), ui.height());
         let f = &l.frame;
         let k = f.k();
@@ -976,6 +981,38 @@ mod tests {
     }
 
     #[test]
+    fn at_its_least_size_nothing_lies_on_anything() {
+        for size in [LEAST, (640, 400), (1024, 576), (1280, 720)] {
+            assert_eq!(fitted(size, LEAST), (size, 1.0));
+        }
+        let l = TrainerLayout::new(LEAST.0, LEAST.1);
+        let f = &l.frame;
+        assert_eq!(l.list.visible(), 2);
+        assert!(f.portrait.right() < f.purse.x && f.purse.right() < f.close.x);
+        assert!(f.panel.encloses(&f.hints_rect(TRAINER_HINTS_SHORT)));
+        assert!(l.list.up.bottom() < l.list.down.y);
+        for r in &l.list.rows {
+            assert!(l.list.plate.encloses(r));
+        }
+        let p = l.row(l.list.rows[0]);
+        let (lo, hi) = derived::COOLDOWN_RANGE;
+        for def in Class::ALL.into_iter().flat_map(training::catalogue) {
+            let Some(skill) = def.skill else { continue };
+            for wait in [lo, 1.0, hi].map(|t| skill.def().cooldown * t) {
+                let parts = skill_row(&l, &p, def, skill, wait, PerkState::Trainable);
+                for (i, a) in parts.iter().enumerate() {
+                    assert!(!a.text.is_empty(), "{}: {a:?}", def.name);
+                    assert!(a.rect.x >= p.text_x, "{}: {a:?}", def.name);
+                    assert!(a.rect.right() <= p.text_right, "{}: {a:?}", def.name);
+                    for b in &parts[i + 1..] {
+                        assert!(!a.rect.overlaps(&b.rect), "{}: {a:?} {b:?}", def.name);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn text_fits_its_row() {
         for (w, h) in SIZES {
             let l = TrainerLayout::new(w, h);
@@ -1284,17 +1321,27 @@ mod tests {
 
     #[test]
     fn the_mouse_picks_then_trains() {
-        for (w, h) in [(1280, 720), (2560, 1440), (800, 600)] {
+        let small = [LEAST, (640, 200), (300, 900)];
+        let sizes = [(1280, 720), (2560, 1440), (800, 600)];
+        for (w, h) in sizes.into_iter().chain(small) {
             let class = Class::Ranger;
             let defs = training::catalogue(class);
             let mut ch = Character::new("Tester", class);
             ch.level = defs.iter().map(|d| d.level).max().unwrap();
             ch.currency = defs.iter().map(|d| d.price).sum();
             let mut s = TrainerScreen::new();
-            s.draw(&mut Ui::new(w, h), &ch);
-            let l = TrainerLayout::new(w, h);
+            // All that is drawn where there is the room for it is drawn.
+            let drawn = |(w, h)| {
+                let mut ui = Ui::new(w, h);
+                s.draw(&mut ui, &ch);
+                ui.quad_count()
+            };
+            let (laid, k) = fitted((w, h), LEAST);
+            assert_eq!(drawn(laid), drawn((w, h)), "{w}x{h}");
+            let l = TrainerLayout::new(laid.0, laid.1);
+            let on = |r: Rect| r.center() * k;
             let last = defs.len().min(l.list.visible()) - 1;
-            let row = l.list.rows[last].center();
+            let row = on(l.list.rows[last]);
             // Hovering describes, without choosing.
             s.update(&mut ch, &press(|i| i.cursor = Some(row)), 0.016);
             assert_eq!((s.status_target(), s.selected()), (last, 0));
@@ -1304,12 +1351,17 @@ mod tests {
             let out = s.update(&mut ch, &click(row, true), 0.016);
             assert!(out.trained && out.spent == defs[last].price, "{w}x{h}");
             // A right click trains at once.
-            let row = l.list.rows[0].center();
+            let row = on(l.list.rows[0]);
             let out = s.update(&mut ch, &click(row, false), 0.016);
             assert_eq!(out.spent, defs[0].price);
             assert_eq!(ch.perks[0].state, PerkState::Trained);
+            // The buttons page the list, where there is more of it.
+            s.update(&mut ch, &click(on(l.list.down), true), 0.016);
+            assert_eq!(s.scroll() > 0, l.list.visible() < defs.len(), "{w}x{h}");
+            s.update(&mut ch, &click(on(l.list.up), true), 0.016);
+            assert_eq!(s.scroll(), 0, "{w}x{h}");
             // The close button and the keys close.
-            let close = l.frame.close.center();
+            let close = on(l.frame.close);
             assert!(s.update(&mut ch, &click(close, true), 0.016).close);
             assert!(s.update(&mut ch, &press(|i| i.close = true), 0.016).close);
         }
