@@ -3021,7 +3021,9 @@ once, and leaves the character stronger for some minutes after.
   nothing newer, nothing is said.
 - The new program is put in the place of the old one, which is kept beside it
   as `Soulink.exe.old` until the next start; then the game closes and the new
-  one starts. Saves and settings are not touched. If anything fails the old
+  one starts. There is a program in place at every moment of this, but on a
+  disk without hard links (exFAT). Saves and settings are not touched. If
+  anything fails the old
   program stays, the line says what went wrong, and U tries again.
 - **Only what is signed is taken.** Each release has a signature made with a
   key kept off GitHub and out of the repository, over the program and its

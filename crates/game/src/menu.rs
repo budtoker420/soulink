@@ -226,6 +226,8 @@ impl World {
         self.player.prev_pos = self.player.pos;
         if self.session.updates.poll() {
             self.pause.quit = true;
+            // Nothing chosen just now may begin a run and take that back.
+            return;
         }
         if input.was_pressed(UPDATE_KEY) {
             self.session.updates.press();
@@ -1104,6 +1106,20 @@ mod tests {
                 .any(|(_, item)| *item == bought)
         );
         assert_eq!(world.dealing, None, "nobody's screen is up");
+    }
+
+    #[test]
+    fn an_update_in_place_closes_the_game_whatever_else_is_pressed() {
+        for menu in [Menu::Characters, Menu::Classes] {
+            let mut world = World::backdrop();
+            world.begin(Class::Mage);
+            world.open_characters();
+            world.session.menu = Some(menu);
+            world.session.updates = crate::update::Updater::landed();
+            ticks(&mut world, &[KeyCode::Enter], 1);
+            assert!(world.pause.quit);
+            assert_eq!(world.session.menu, Some(menu), "no run was begun");
+        }
     }
 
     /// The longest word there is of a newer release.

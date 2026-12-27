@@ -22,7 +22,7 @@
 use std::{
     ffi::OsString,
     fs::{self, File},
-    io::Write,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::Command,
     sync::{
@@ -42,6 +42,9 @@ const SIGNATURE: &str = "Soulink.exe.minisig";
 /// memory.
 const PROGRAM_MOST: u64 = 256 << 20;
 const SIGNATURE_MOST: u64 = 16 << 10;
+/// And longer than either will ever take, so that it cannot go on for ever.
+const PROGRAM_LONGEST: Duration = Duration::from_secs(30 * 60);
+const SIGNATURE_LONGEST: Duration = Duration::from_secs(60);
 
 /// Where releases come from, and the key they are signed with.
 #[derive(Debug, Clone, Copy)]
@@ -143,6 +146,7 @@ impl Updater {
         };
         // It may still be closing, or in use by another copy: next time then.
         let _ = fs::remove_file(beside(program, ".old"));
+        let _ = fs::remove_file(beside(program, ".new"));
         if !wanted {
             return Self::default();
         }
@@ -233,13 +237,16 @@ impl Updater {
 
 /// Starts the new program if this one has been replaced. For when the game
 /// has closed and let go of its saves.
-pub fn restart_if_updated() {
+pub fn restart_if_updated() -> Result<()> {
     if UPDATED.get().is_some()
         && let Some(program) = program()
-        && let Err(e) = Command::new(program).spawn()
     {
-        eprintln!("could not start the updated game: {e}");
+        Command::new(program).spawn().context(
+            "The update is in place but would not start. Try Soulink.exe again; the \
+             version before it is Soulink.exe.old, beside it",
+        )?;
     }
+    Ok(())
 }
 
 /// Does `work` on a thread of its own and gives where its answer will come,
@@ -264,8 +271,9 @@ fn beside(path: &Path, ending: &str) -> PathBuf {
     name.into()
 }
 
-/// Fetches the file at `url`, if it is no bigger than `most`.
-fn fetch(url: &str, most: u64) -> Result<Vec<u8>> {
+/// Fetches the file at `url`, if it is no bigger than `most` and takes no
+/// more than `longest`.
+fn fetch(url: &str, most: u64, longest: Duration) -> Result<Vec<u8>> {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
     let tls = TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
@@ -277,6 +285,7 @@ fn fetch(url: &str, most: u64) -> Result<Vec<u8>> {
             // Redirects too. (The tests have a server with no certificate.)
             .https_only(!cfg!(test))
             .user_agent("Soulink")
+            .timeout_global(Some(longest))
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_recv_response(Some(Duration::from_secs(30)))
             .timeout_per_read(Some(Duration::from_secs(30)))
@@ -289,7 +298,7 @@ fn fetch(url: &str, most: u64) -> Result<Vec<u8>> {
 /// The latest release, if it says it is newer than `running`.
 fn newer(from: Source, running: Version) -> Result<Option<Release>> {
     let url = format!("{}/latest/download/{SIGNATURE}", from.releases);
-    let text = String::from_utf8(fetch(&url, SIGNATURE_MOST)?)?;
+    let text = String::from_utf8(fetch(&url, SIGNATURE_MOST, SIGNATURE_LONGEST)?)?;
     let signature = Signature::decode(&text).context("the signature makes no sense")?;
     let version = signature
         .trusted_comment()
@@ -302,7 +311,7 @@ fn newer(from: Source, running: Version) -> Result<Option<Release>> {
 /// Puts `release` in the place of `program`: fetched whole and checked first.
 fn install(from: Source, release: &Release, program: &Path) -> Result<()> {
     let url = format!("{}/download/v{}/{PROGRAM}", from.releases, release.version);
-    let bytes = fetch(&url, PROGRAM_MOST).context("the download failed")?;
+    let bytes = fetch(&url, PROGRAM_MOST, PROGRAM_LONGEST).context("the download failed")?;
     // This covers the version the signature names as well as the program.
     PublicKey::decode(from.key)
         .and_then(|key| key.verify(&bytes, &release.signature, false))
@@ -311,28 +320,50 @@ fn install(from: Source, release: &Release, program: &Path) -> Result<()> {
 }
 
 /// Puts a program made of `bytes` in the place of `program`, which may be
-/// running: Windows lets a running program be renamed, though not written to.
-/// On any trouble `program` is as it was.
+/// running, and keeps the old one beside it. On any trouble `program` is as
+/// it was.
 fn swap(program: &Path, bytes: &[u8]) -> Result<()> {
+    const FAILED: &str = "the game's file could not be replaced";
     let (new, old) = (beside(program, ".new"), beside(program, ".old"));
     ensure!(program.is_file(), "the game's file has moved");
-    let written = File::create(&new).and_then(|mut file| {
-        file.write_all(bytes)?;
-        file.sync_all()
-    });
-    let moved = written.and_then(|()| {
-        fs::rename(program, &old)?;
-        fs::rename(&new, program).inspect_err(|_| {
-            if let Err(e) = fs::rename(&old, program) {
-                eprintln!("could not put the game back from {}: {e}", old.display());
-            }
-        })
-    });
-    moved
-        .inspect_err(|_| {
-            let _ = fs::remove_file(&new);
-        })
-        .context("the game's file could not be replaced")
+    let mut options = File::options();
+    options.write(true).create(true).truncate(true);
+    // Another copy of the game doing the same is kept out while it is written.
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
+    let mut file = options.open(&new).context(FAILED)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let moved = written.and_then(|()| move_in(&new, program, &old));
+    if moved.is_err() {
+        ensure!(program.exists(), "the game is now Soulink.exe.old");
+        let _ = fs::remove_file(&new);
+    }
+    moved.context(FAILED)
+}
+
+/// Moves `new` over `program`, which becomes `old`.
+fn move_in(new: &Path, program: &Path, old: &Path) -> io::Result<()> {
+    // Windows will not have a running program replaced, unless it goes by a
+    // second name too. Done so there is a program at every moment, even if
+    // the game is closed or the power goes half way.
+    let _ = fs::remove_file(old);
+    if fs::hard_link(program, old).is_ok() && fs::rename(new, program).is_ok() {
+        return Ok(());
+    }
+    let _ = fs::remove_file(old);
+    two_renames(new, program, old)
+}
+
+/// As [`move_in`], for a disk with no second names (exFAT, as on a USB
+/// stick). Stopped between the two, it leaves only `old` and `new`.
+fn two_renames(new: &Path, program: &Path, old: &Path) -> io::Result<()> {
+    fs::rename(program, old)?;
+    fs::rename(new, program).inspect_err(|_| {
+        if let Err(e) = fs::rename(old, program) {
+            eprintln!("could not put the game back from {}: {e}", old.display());
+        }
+    })
 }
 
 #[cfg(test)]
@@ -359,6 +390,22 @@ trusted comment: Soulink 0.0.1
 VhcCN0skPb7mvJ1J/NaRusLEAB0ryw4AqZza+YGAjr6pmWXzvkKoJrUReOMP4ewa2s7ttwSxo4sEF/MoE0MSDg==
 ";
     const NOW: Version = Version([0, 5, 0]);
+
+    impl Updater {
+        /// One whose update is in place, which nobody has been told yet.
+        pub fn landed() -> Self {
+            let (tell, answer) = channel();
+            tell.send(Ok(())).unwrap();
+            let release = Release {
+                version: Version([9, 8, 7]),
+                signature: Signature::decode(SIGNED_9_8_7).unwrap(),
+            };
+            Self {
+                state: State::Getting(release, answer),
+                ..Self::default()
+            }
+        }
+    }
 
     /// A place with `signature` for its latest release and `program` for
     /// 9.8.7's, on this machine alone.
@@ -493,13 +540,68 @@ VhcCN0skPb7mvJ1J/NaRusLEAB0ryw4AqZza+YGAjr6pmWXzvkKoJrUReOMP4ewa2s7ttwSxo4sEF/Mo
             key: KEY,
         };
         assert!(newer(nowhere, NOW).is_err());
-        assert!(fetch(&format!("{}/nothing", serve("", GAME).releases), 9).is_err());
+        let nothing = format!("{}/nothing", serve("", GAME).releases);
+        assert!(fetch(&nothing, 9, SIGNATURE_LONGEST).is_err());
+    }
+
+    #[test]
+    fn a_server_that_dawdles_is_given_up() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut stream = listener.accept().unwrap().0;
+            let _ = stream.write_all(b"HTTP/1.1 200 -\r\nContent-Length: 999\r\n\r\n");
+            while stream.write_all(b"x").is_ok() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let start = std::time::Instant::now();
+        assert!(fetch(&url, 999, Duration::from_secs(1)).is_err());
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_swap_that_fails_leaves_the_game_as_it_was() {
+        let (dir, program) = installed("stuck");
+        // Something that cannot be cleared is where the old one would go.
+        fs::create_dir_all(beside(&program, ".old").join("full")).unwrap();
+        assert!(swap(&program, GAME).is_err());
+        assert_eq!(fs::read(&program).unwrap(), b"the old game");
+        assert!(!beside(&program, ".new").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_copy_that_is_writing_its_update_is_left_to_it() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (dir, program) = installed("both");
+        let new = beside(&program, ".new");
+        let mut theirs = File::options();
+        let theirs = theirs.write(true).create(true).truncate(true).share_mode(0);
+        let mut theirs = theirs.open(&new).unwrap();
+        theirs.write_all(GAME).unwrap();
+        assert!(swap(&program, b"another").is_err());
+        drop(theirs);
+        assert_eq!(fs::read(&new).unwrap(), GAME);
+        assert_eq!(fs::read(&program).unwrap(), b"the old game");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn a_running_program_can_be_replaced() {
+        replaces_a_running_program("running", swap);
+        // And on a disk with no second names.
+        replaces_a_running_program("renames", |program, bytes| {
+            let new = beside(program, ".new");
+            fs::write(&new, bytes)?;
+            Ok(two_renames(&new, program, &beside(program, ".old"))?)
+        });
+    }
+
+    fn replaces_a_running_program(name: &str, swap: impl Fn(&Path, &[u8]) -> Result<()>) {
         // This test's own file, copied and run: it is held open as a game is.
-        let (dir, program) = installed("running");
+        let (dir, program) = installed(name);
         fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
         let mut running = Command::new(&program)
             .args(["--exact", "update::tests::sleeps_when_asked", "--ignored"])

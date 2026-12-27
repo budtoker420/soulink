@@ -679,15 +679,16 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
                 ..AppConfig::default()
             };
             or_tell(
-                || engine::run(config, world),
+                || {
+                    engine::run(config, world)?;
+                    update::restart_if_updated()
+                },
                 |why| {
                     if !terminal {
                         show_box(why);
                     }
                 },
-            )?;
-            update::restart_if_updated();
-            Ok(())
+            )
         }
     }
 }
