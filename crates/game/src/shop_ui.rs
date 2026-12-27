@@ -802,6 +802,9 @@ pub struct ShopScreen {
     notice: Notice,
     /// What is under the mouse, while the mouse is the latest thing used.
     hovered: Option<ShopFocus>,
+    /// What the last click picked, for a second one to trade. Never what the
+    /// keyboard or the screen itself chose: a first click must not spend.
+    clicked: Option<ShopFocus>,
     /// The mouse, not the keyboard, is the latest thing used. Where it
     /// happens to be when the screen opens is not a use of it, unless that
     /// is on something.
@@ -833,6 +836,7 @@ impl ShopScreen {
             scroll: 0,
             notice: Notice::default(),
             hovered: None,
+            clicked: None,
             mouse_used: false,
             cursor: None,
             screen_size: Cell::new((inv::DESIGN_W, inv::DESIGN_H)),
@@ -850,6 +854,7 @@ impl ShopScreen {
     fn keyboard_used(&mut self) {
         self.mouse_used = false;
         self.hovered = None;
+        self.clicked = None;
     }
 
     #[cfg(test)]
@@ -1019,11 +1024,14 @@ impl ShopScreen {
             }
             Some(hit) if input.left_click || input.right_click => {
                 if let Some(focus) = focus_of(Some(hit)) {
-                    let again = self.focus() == focus;
+                    let again = self.clicked == Some(focus);
                     self.select(focus);
                     self.hovered = Some(focus);
+                    self.clicked = Some(focus);
                     if input.right_click || again {
                         self.trade(ch, stock, &mut out);
+                        // The next goods may have moved up under the mouse.
+                        self.clicked = None;
                     }
                 }
             }
@@ -1957,6 +1965,9 @@ mod tests {
             let out = s.update(&mut ch, &mut stock, &click(row2, true), 0.016);
             assert_eq!(out.spent, price, "{w}x{h}");
             assert_eq!(stock.items.len(), 11);
+            // What moved up under the mouse takes two clicks of its own.
+            let out = s.update(&mut ch, &mut stock, &click(row2, true), 0.016);
+            assert_eq!(out.spent, 0, "{w}x{h}");
             // A right click buys at once.
             let row0 = l.list.rows[0].center();
             let price = shop::buy_price(&stock.items[0]);
@@ -2167,6 +2178,28 @@ mod tests {
             assert_eq!(shown.is_some(), l.worn.is_some(), "{w}x{h}");
             assert_eq!(l.worn.is_some(), w >= 1280, "{w}x{h}");
         }
+    }
+
+    #[test]
+    fn a_first_click_only_selects_whatever_was_selected_before() {
+        let l = ShopLayout::new(1280, 720);
+        let mut ch = shopper(10_000);
+        let mut stock = stock_of(6, Class::Ranger);
+        let mut s = ShopScreen::new();
+        let row0 = l.list.rows[0].center();
+        // The first of the goods is selected as the screen opens.
+        let mut spent = |s: &mut ShopScreen, input: ScreenInput| {
+            s.update(&mut ch, &mut stock, &input, 0.016).spent
+        };
+        assert_eq!(spent(&mut s, click(row0, true)), 0);
+        // Nor does a click from the visit before count.
+        s.opened();
+        assert_eq!(spent(&mut s, click(row0, true)), 0);
+        // Nor one before the keys were used.
+        spent(&mut s, press(|i| i.down = true));
+        spent(&mut s, press(|i| i.up = true));
+        assert_eq!(spent(&mut s, click(row0, true)), 0);
+        assert!(spent(&mut s, click(row0, true)) > 0);
     }
 
     #[test]
