@@ -456,7 +456,7 @@ impl CharacterScreen {
                 inventory: input.inventory && !input.close,
             };
         }
-        let (w, h) = self.screen_size.get();
+        let ((w, h), at) = inventory_ui::laid_out(self.screen_size.get(), input.cursor);
         let l = SheetLayout::new(w, h);
         let (len, visible) = (sheet.bonuses.len(), l.visible());
         self.pick = settled(self.pick, sheet);
@@ -487,7 +487,7 @@ impl CharacterScreen {
 
         // The mouse: moving it onto a row chooses that row. At rest it
         // leaves the choice to the arrows.
-        let under = input.cursor.and_then(|c| l.hit(sheet, self.scroll, c));
+        let under = at.and_then(|c| l.hit(sheet, self.scroll, c));
         // (Coming from nowhere, as when the screen opens, is not moving.)
         let moved = input.cursor != self.cursor && self.cursor.is_some();
         let slid = self.mouse_used && under != self.hovered;
@@ -499,7 +499,7 @@ impl CharacterScreen {
             }
         }
         self.cursor = input.cursor;
-        let on_close = input.cursor.is_some_and(|c| l.kit.close.contains(c));
+        let on_close = at.is_some_and(|c| l.kit.close.contains(c));
         SheetOutcome {
             close: input.left_click && on_close,
             inventory: false,
@@ -549,6 +549,11 @@ impl CharacterScreen {
     /// Draws the whole screen over whatever is already in `ui`.
     pub fn draw(&self, ui: &mut Ui, ch: &Character, sheet: &Sheet) {
         self.screen_size.set(ui.size());
+        ui.at_least((DESIGN_W, DESIGN_H), |ui| self.draw_whole(ui, ch, sheet));
+    }
+
+    /// [`CharacterScreen::draw`], where there is the room for it.
+    fn draw_whole(&self, ui: &mut Ui, ch: &Character, sheet: &Sheet) {
         let l = SheetLayout::new(ui.width(), ui.height());
         // The sheet may not be the one of the last tick.
         let pick = settled(self.pick, sheet);
@@ -2038,6 +2043,21 @@ mod tests {
             let shown = d.texts.iter().filter(|t| t.color == BONE).count();
             assert!(says(&d, "Works on") && shown > 1, "{w}x{h}");
         }
+    }
+
+    #[test]
+    fn in_a_small_window_the_mouse_is_on_what_is_drawn_under_it() {
+        let sheet = plain(20);
+        let mut s = open(&sheet);
+        // 0.625 of the size it is laid out at, which is 1280 x 960.
+        s.screen_size.set((800, 600));
+        let l = SheetLayout::new(1280, 960);
+        let row = l.bonus_row(5, 0, sheet.bonuses.len()).unwrap();
+        s.update(&sheet, &at(row.center() * 0.625), 0.016);
+        assert_eq!(s.pick, Some(Pick::Bonus(5)));
+        let mut click = at(l.kit.close.center() * 0.625);
+        click.left_click = true;
+        assert!(s.update(&sheet, &click, 0.016).close);
     }
 
     #[test]

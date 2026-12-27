@@ -16,7 +16,8 @@
 //!
 //! It is made of the painted pieces [`crate::trim`] lays. The
 //! layout is designed at 1280 x 720 ([`DESIGN_W`] x [`DESIGN_H`]) and scaled
-//! by a whole number on bigger screens so it stays crisp ([`Layout`]).
+//! by a whole number on bigger screens so it stays crisp ([`Layout`]); on a
+//! smaller one it is all shrunk to fit ([`laid_out`]).
 //!
 //! Input handling is pure ([`InventoryScreen::update`] over a
 //! [`ScreenInput`]) so it is tested without a window.
@@ -53,6 +54,13 @@ pub const MESSAGE_TIME: f32 = 2.0;
 /// The size the layout is designed at, in pixels.
 pub const DESIGN_W: u32 = 1280;
 pub const DESIGN_H: u32 = 720;
+
+/// The size this screen and the character screen are laid out at in a window
+/// of `size`, never under the design's, and where `cursor` is on it.
+pub(crate) fn laid_out(size: (u32, u32), cursor: Option<Vec2>) -> ((u32, u32), Option<Vec2>) {
+    let (size, k) = engine::ui::fitted(size, (DESIGN_W, DESIGN_H));
+    (size, cursor.map(|c| c / k))
+}
 
 /// How much the 3D scene behind the screen is darkened (0 to 1).
 pub(crate) const DIM: f32 = 0.62;
@@ -826,16 +834,16 @@ impl InventoryScreen {
         // there would spend a point for good. At rest it leaves the
         // selection to the arrows. Clicks act on the cell under the cursor,
         // or on a tile's "+" button.
-        let (w, h) = self.screen_size.get();
+        let ((w, h), at) = laid_out(self.screen_size.get(), input.cursor);
         let layout = Layout::new(w, h);
-        let under = input.cursor.and_then(|c| hit_focus(&layout, c));
+        let under = at.and_then(|c| hit_focus(&layout, c));
         let clicked = input.left_click || input.right_click;
         // (With the mouse in use, something else can only be under it at rest
         // if the screen changed size.)
         let resized = self.mouse_used && under != self.hovered;
         if clicked || resized || input.cursor != self.cursor {
             self.hovered = under;
-            self.hovered_perk = input.cursor.and_then(|c| perk_at(&layout, ch, c));
+            self.hovered_perk = at.and_then(|c| perk_at(&layout, ch, c));
             let on_cell = matches!(under, Some(Focus::Cell(_)));
             if on_cell && let Some(cell) = under {
                 self.set_focus(cell);
@@ -1066,6 +1074,11 @@ impl InventoryScreen {
     /// is measured against the blows struck there.
     pub fn draw(&self, ui: &mut Ui, ch: &Character, depth: u32) {
         self.screen_size.set(ui.size());
+        ui.at_least((DESIGN_W, DESIGN_H), |ui| self.draw_whole(ui, ch, depth));
+    }
+
+    /// [`InventoryScreen::draw`], where there is the room for it.
+    fn draw_whole(&self, ui: &mut Ui, ch: &Character, depth: u32) {
         let l = Layout::new(ui.width(), ui.height());
         ui.fade_to_black(DIM);
         draw_panel(ui, &l);
@@ -4577,6 +4590,21 @@ mod tests {
         let under = hit_test(&Layout::new(2560, 1440), rest.cursor.unwrap());
         assert_ne!(under, Some(Place::Backpack(2)));
         assert_eq!(s.tooltip_place(), under);
+    }
+
+    #[test]
+    fn in_a_small_window_the_mouse_is_on_what_is_drawn_under_it() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        // 0.625 of the size it is laid out at, which is 1280 x 960.
+        s.draw(&mut Ui::new(800, 600), &ch, 1);
+        let l = Layout::new(1280, 960);
+        for place in [Place::Backpack(9), Place::Belt(0), Place::Backpack(2)] {
+            let mut over = over(place);
+            over.cursor = Some(l.cell(place).unwrap().center() * 0.625);
+            s.update(&mut ch, &over, 0.016);
+            assert_eq!(s.tooltip_place(), Some(place));
+        }
     }
 
     #[test]
