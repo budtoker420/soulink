@@ -45,7 +45,7 @@
 
 use std::{cell::Cell, ops::Range};
 
-use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
+use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2, ui::fitted};
 
 use crate::{
     hud::{self, Lettering},
@@ -243,6 +243,9 @@ const CLASSES: usize = Class::ALL.len();
 /// shrunk to fit a smaller window, as the town's screens are.
 const DESIGN_W: f32 = inv::DESIGN_W as f32;
 const DESIGN_H: f32 = inv::DESIGN_H as f32;
+/// The least the screen is laid out at: with less, words are cut and parts
+/// run into each other, so in a smaller window it is all shrunk to fit.
+const LEAST: (u32, u32) = (800, 600);
 /// The panel's margin from the design's edges, and the content's.
 const MARGIN_X: f32 = 16.0;
 const MARGIN_Y: f32 = 12.0;
@@ -1375,7 +1378,7 @@ impl ClassScreen {
         if input.back && info.can_go_back {
             return Some(ClassChoice::Back);
         }
-        let (w, h) = self.screen_size.get();
+        let ((w, h), shrunk) = fitted(self.screen_size.get(), LEAST);
         let layout = self.layout(w, h);
         // What was picked before the mouse moved this tick: a Begin plate
         // only starts when it was already on show.
@@ -1385,7 +1388,7 @@ impl ClassScreen {
         // keyboard's choice alone.
         let under = input
             .cursor
-            .and_then(|c| layout.hit(c, info.can_go_back, |class| self.run_trait(class)));
+            .and_then(|c| layout.hit(c / shrunk, info.can_go_back, |class| self.run_trait(class)));
         if input.cursor != self.cursor
             && let Some(
                 ClassHit::Card(i)
@@ -1475,6 +1478,11 @@ impl ClassScreen {
     /// Draws the whole screen over whatever is already in `ui`.
     pub fn draw(&self, ui: &mut Ui, info: &ClassInfo) {
         self.screen_size.set(ui.size());
+        ui.at_least(LEAST, |ui| self.draw_whole(ui, info));
+    }
+
+    /// [`ClassScreen::draw`], where there is the room for it.
+    fn draw_whole(&self, ui: &mut Ui, info: &ClassInfo) {
         let l = self.layout(ui.width(), ui.height());
         let k = l.k();
         ui.fade_to_black(inv::DIM);
@@ -1495,9 +1503,10 @@ impl ClassScreen {
             draw_card(ui, &l, i, self);
         }
         // What the mouse would pick, where nothing else shows it.
+        let (_, shrunk) = fitted(self.screen_size.get(), LEAST);
         let under = self
             .cursor
-            .and_then(|c| l.hit(c, info.can_go_back, |class| self.run_trait(class)));
+            .and_then(|c| l.hit(c / shrunk, info.can_go_back, |class| self.run_trait(class)));
         match under {
             Some(ClassHit::Chip(i)) if Class::ALL[i] != self.selected => {
                 draw_hover(ui, l.chips[i], k);
@@ -1944,6 +1953,24 @@ mod tests {
         (1007, 720),
     ];
 
+    /// Windows too small for the screen, which is shrunk to fit them.
+    const SMALL: [(u32, u32); 7] = [
+        (1024, 576),
+        (800, 500),
+        (800, 480),
+        (640, 480),
+        (640, 400),
+        (300, 900),
+        (900, 300),
+    ];
+
+    /// Every size the layout is held to: those tested, and what it is laid
+    /// out at for the small windows.
+    fn laid_out() -> impl Iterator<Item = (u32, u32)> {
+        let small = SMALL.map(|size| fitted(size, LEAST).0);
+        SIZES.into_iter().chain(small)
+    }
+
     /// The screen at `w` x `h` slid to every place it can be, so that every
     /// class's card is in view in one or another.
     fn slides(w: u32, h: u32) -> Vec<ClassLayout> {
@@ -2012,9 +2039,8 @@ mod tests {
 
     #[test]
     fn the_layout_fits_every_screen() {
-        for (l, (w, h)) in SIZES
-            .into_iter()
-            .flat_map(|(w, h)| slides(w, h).into_iter().map(move |l| (l, (w, h))))
+        for (l, (w, h)) in
+            laid_out().flat_map(|(w, h)| slides(w, h).into_iter().map(move |l| (l, (w, h))))
         {
             let k = l.k();
             let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
@@ -2203,9 +2229,8 @@ mod tests {
 
     #[test]
     fn the_lettering_fits() {
-        for (l, (w, h)) in SIZES
-            .into_iter()
-            .flat_map(|(w, h)| slides(w, h).into_iter().map(move |l| (l, (w, h))))
+        for (l, (w, h)) in
+            laid_out().flat_map(|(w, h)| slides(w, h).into_iter().map(move |l| (l, (w, h))))
         {
             let k = l.k();
             let (label, body, small) = (l.label(), l.body(), l.small());
@@ -2333,9 +2358,8 @@ mod tests {
 
     #[test]
     fn the_permadeath_switch_and_its_words_keep_clear_of_everything_else() {
-        for (l, (w, h)) in SIZES
-            .into_iter()
-            .flat_map(|(w, h)| slides(w, h).into_iter().map(move |l| (l, (w, h))))
+        for (l, (w, h)) in
+            laid_out().flat_map(|(w, h)| slides(w, h).into_iter().map(move |l| (l, (w, h))))
         {
             let k = l.k();
             let r = l.permadeath;
@@ -2372,8 +2396,8 @@ mod tests {
                 if l.size.x >= DESIGN_W {
                     assert_eq!(said, ways[0], "in full at {w}x{h}");
                 }
-                // Only the smallest window has the fewest.
-                assert_eq!(said == ways[2], (w, h) == (800, 600), "{w}x{h}");
+                // Only the narrowest window has the fewest.
+                assert_eq!(said == ways[2], w == LEAST.0, "{w}x{h}");
                 for (n, p) in pieces.iter().enumerate() {
                     let c = covers(p);
                     assert!(l.panel.encloses(&c) && !c.overlaps(&framed), "{w}x{h}");
@@ -2896,6 +2920,58 @@ mod tests {
         }
     }
 
+    #[test]
+    fn in_a_small_window_it_is_shrunk_to_fit_and_the_mouse_still_finds_it() {
+        // Left as it is wherever there is the room.
+        for size in SIZES {
+            assert_eq!(fitted(size, LEAST), (size, 1.0));
+        }
+        for size in SMALL {
+            let ((w, h), k) = fitted(size, LEAST);
+            let quads = |s: &ClassScreen, (w, h): (u32, u32)| {
+                let mut ui = Ui::new(w, h);
+                s.draw(&mut ui, &BACK_OK);
+                ui.quad_count()
+            };
+            for (i, &class) in Class::ALL.iter().enumerate() {
+                let mut s = ClassScreen::new();
+                // As much is drawn as where there is the room.
+                let whole = quads(&s, (w, h));
+                assert_eq!(quads(&s, size), whole, "{size:?}");
+                let l = s.layout(w, h);
+                assert_eq!(s.handle(&click(l.chips[i].center() * k), &BACK_OK), None);
+                assert_eq!(s.selected(), class, "{size:?}");
+                let l = s.layout(w, h);
+                for (n, pick) in trait_choices(class).into_iter().enumerate() {
+                    assert_eq!(s.handle(&click(row(&l, i, n) * k), &BACK_OK), None);
+                    assert_eq!(s.run_trait(class), pick, "{size:?}");
+                    for (n, &kind) in traits::specialties(class, pick).iter().enumerate() {
+                        let cell = l.weapon_cell(&l.card(i), n).center() * k;
+                        s.handle(&at(Vec2::ZERO), &BACK_OK);
+                        let unlit = quads(&s, size);
+                        s.handle(&at(cell), &BACK_OK);
+                        assert!(quads(&s, size) > unlit, "{kind:?} lit at {size:?}");
+                        assert_eq!(s.handle(&click(cell), &BACK_OK), None);
+                        assert_eq!(s.specialty(class), Some(kind), "{size:?}");
+                    }
+                }
+                s.handle(&click(l.permadeath.center() * k), &BACK_OK);
+                assert!(!s.permadeath(), "{size:?}");
+                let back = s.handle(&click(l.back.center() * k), &BACK_OK);
+                assert_eq!(back, Some(ClassChoice::Back), "{size:?}");
+                // Over another card, to pick it, and back to begin.
+                for j in l.in_view() {
+                    s.handle(&at(face(&l, j) * k), &BACK_OK);
+                    assert_eq!(s.selected(), Class::ALL[j], "{size:?}");
+                }
+                s.handle(&at(face(&l, i) * k), &BACK_OK);
+                let begin = click(l.card(i).begin.center() * k);
+                let out = s.handle(&begin, &BACK_OK);
+                assert_eq!(out, Some(ClassChoice::Picked(class)), "{size:?}");
+            }
+        }
+    }
+
     /// The rectangle a piece of text covers.
     fn covers(p: &Piece) -> Rect {
         Rect::new(p.x, p.y, p.lt.width(&p.text), p.lt.height())
@@ -2933,7 +3009,7 @@ mod tests {
 
     #[test]
     fn the_words_on_a_trait_are_whole_and_keep_to_their_room() {
-        for (w, h) in SIZES {
+        for (w, h) in laid_out() {
             for (i, &class) in Class::ALL.iter().enumerate() {
                 let l = showing(w, h, i);
                 let c = l.card(i);
