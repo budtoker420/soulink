@@ -5816,8 +5816,7 @@ impl Combat {
                         // It pulls up against them, not inside them.
                         let short = (touching * touching - aside * aside).max(0.0).sqrt();
                         let stop = (ahead - short).clamp(0.0, advanced);
-                        let met = from + dir * stop;
-                        e.pos = met;
+                        e.pos = collision::move_circle(&pen, from, dir * stop, e.stats.radius);
                         events.push(Event::EnemyBlow {
                             kind: e.kind,
                             pos: e.pos,
@@ -12238,6 +12237,19 @@ mod tests {
     }
 
     #[test]
+    fn a_charge_that_meets_the_player_along_a_wall_ends_clear_of_it() {
+        let g = open_room();
+        let mut c = with_enemy(EnemyKind::Ghoul, Vec2::new(3.5, 1.27));
+        c.enemies[0].face(Vec2::new(1.0, -1.0));
+        c.enemies[0].mind = Mind::Charging { gone: 0.0 };
+        let mut player = Vec2::new(4.1, 1.29);
+        // (That nothing is in a wall is seen to at every tick.)
+        let events = run(&mut c, &g, &mut player, Vec2::NEG_X, false, 0.2);
+        let struck = |e: &Event| matches!(e, Event::EnemyBlow { reached: true, .. });
+        assert_eq!(count(&events, struck), 1);
+    }
+
+    #[test]
     fn a_charge_can_be_dodged_through_parried_or_taken_on_the_guard() {
         let g = gallery();
         let charge = EnemyKind::Ghoul.charge().unwrap();
@@ -14320,12 +14332,6 @@ mod lair_on_real_floors {
         out: u32,
         /// Ticks since the player was in the room or the boss was struck.
         quiet: u32,
-        /// The boss has a shoulder in a wall since its charge met the
-        /// player beside it.
-        sunk: bool,
-        /// The boss has a shoulder in a doorway of its room since its
-        /// charge met the player standing in it.
-        pressed: bool,
         /// The ticks the boss let go in, and those it was whole again in.
         withdrew: Vec<u32>,
         restored: Vec<u32>,
@@ -14431,8 +14437,6 @@ mod lair_on_real_floors {
                 ticks: 0,
                 out: 0,
                 quiet: 0,
-                sunk: false,
-                pressed: false,
                 withdrew: Vec::new(),
                 restored: Vec::new(),
             }
@@ -14487,14 +14491,8 @@ mod lair_on_real_floors {
             let (boss, lair) = (self.boss().clone(), self.lair);
             let radius = boss.stats.radius;
             assert!(lair.holds(boss.pos), "{what}: out at {}", boss.pos);
-            // A charge that meets the player beside a wall sets it down
-            // against them, which can put a shoulder in the wall until it
-            // next takes a step: that is old, and not the lair's doing.
-            let met = matches!(before.mind, Mind::Charging { .. });
-            let in_wall = collision::overlaps_wall(&self.floor, boss.pos, radius);
-            let sunk = in_wall && (self.sunk || met);
             assert!(
-                !in_wall || sunk && !collision::overlaps_wall(&self.floor, boss.pos, radius - 0.15),
+                !collision::overlaps_wall(&self.floor, boss.pos, radius),
                 "{what}: in a wall at {}, {:?}",
                 boss.pos,
                 boss.mind
@@ -14503,13 +14501,9 @@ mod lair_on_real_floors {
                 grid: &self.floor,
                 lair: Some(lair),
             };
-            // The same charge met by a player standing in a doorway sets it
-            // down with a shoulder in the mouth of it, its middle in the
-            // room still, until it next takes a step.
             let in_mouth = collision::overlaps_wall(&pen, boss.pos, radius);
-            let pressed = in_mouth && (self.pressed || met);
             assert!(
-                sunk || pressed || boss.is_returning() || !in_mouth,
+                boss.is_returning() || !in_mouth,
                 "{what}: a shoulder in the doorway at {}",
                 boss.pos
             );
@@ -14547,8 +14541,6 @@ mod lair_on_real_floors {
                     boss.stats.max_health
                 );
             }
-            self.sunk = sunk;
-            self.pressed = pressed;
             // It lets go once for every time it is whole again, in turn.
             let (w, r) = (self.withdrew.len(), self.restored.len());
             assert_eq!(w, r + usize::from(boss.is_returning()), "{what}");
