@@ -33,6 +33,11 @@ pub const FLURRY_MAX: u8 = 5;
 pub const FLURRY_WINDOW: f32 = 2.5;
 /// Seconds after a parry in which Riposte's next blow must land.
 pub const RIPOSTE_WINDOW: f32 = 2.0;
+/// Seconds after a block that Resolve counted before it counts another.
+pub const RESOLVE_EVERY: f32 = 1.0;
+/// How far off the next to catch a Contagion may stand, in tiles (to its
+/// edge).
+pub const CONTAGION_RADIUS: f32 = 3.0;
 /// Seconds of standing still before Steady is at its full share.
 pub const STEADY_TIME: f32 = 1.5;
 /// The share of health at which Berserk is at its full share; it rises
@@ -77,6 +82,9 @@ pub enum Enchant {
     Plunder,
     /// A kill gives back mana.
     Siphoning,
+    /// One that dies poisoned or under a Death Mark hands a share of it on
+    /// to the nearest enemy.
+    Contagion,
     // What answers a blow: armour.
     /// An attacker whose blow lands or is blocked takes a share of it.
     Thorns,
@@ -84,6 +92,11 @@ pub enum Enchant {
     Riposte,
     /// A blow dodged through gives back stamina.
     Slipstream,
+    /// A blow dodged through costs whoever dealt it a share of the footing
+    /// a parry would.
+    Feint,
+    /// A blow blocked shortens the waits of the skills.
+    Resolve,
     /// A kill gives back stamina.
     Reaver,
     /// Bare hands hit harder and guard better.
@@ -147,7 +160,7 @@ pub struct EnchantDef {
 }
 
 impl Enchant {
-    pub const ALL: [Enchant; 21] = [
+    pub const ALL: [Enchant; 24] = [
         Enchant::Leeching,
         Enchant::Runed,
         Enchant::Sundering,
@@ -159,9 +172,12 @@ impl Enchant {
         Enchant::Berserk,
         Enchant::Plunder,
         Enchant::Siphoning,
+        Enchant::Contagion,
         Enchant::Thorns,
         Enchant::Riposte,
         Enchant::Slipstream,
+        Enchant::Feint,
+        Enchant::Resolve,
         Enchant::Reaver,
         Enchant::Ironhand,
         Enchant::Muffled,
@@ -190,9 +206,12 @@ impl Enchant {
             Self::Berserk => 0xd8402a,
             Self::Plunder => 0xe0b040,
             Self::Siphoning => 0x58b8d8,
+            Self::Contagion => 0x58a83c,
             Self::Thorns => 0x8aa838,
             Self::Riposte => 0xa8c0d8,
             Self::Slipstream => 0x90c8d8,
+            Self::Feint => 0xc89ad8,
+            Self::Resolve => 0x5a78c8,
             Self::Reaver => 0xd06030,
             Self::Ironhand => 0xb0a890,
             Self::Muffled => 0x8a84a8,
@@ -339,6 +358,20 @@ impl Enchant {
                 unsuited: &[],
                 describe: |p| format!("A kill gives back {p} mana"),
             },
+            Self::Contagion => &EnchantDef {
+                name: "Contagion",
+                key: "contagion",
+                prefix: "Contagious",
+                suffix: "of Contagion",
+                unit: Unit::Percent,
+                range: (40, 70),
+                // Never all of it, so that what is handed on dies away.
+                cap: 80,
+                grows_with_depth: false,
+                // Whoever leaves neither: see [`Enchant::works_for`].
+                unsuited: &[],
+                describe: |p| format!("Kills spread {p}% of poison or Death Mark"),
+            },
             Self::Thorns => &EnchantDef {
                 name: "Thorns",
                 key: "thorns",
@@ -375,6 +408,31 @@ impl Enchant {
                 grows_with_depth: false,
                 unsuited: &[],
                 describe: |p| format!("A blow dodged gives back {p} stamina"),
+            },
+            Self::Feint => &EnchantDef {
+                name: "Feint",
+                key: "feint",
+                prefix: "Feinting",
+                suffix: "of the Feint",
+                unit: Unit::Percent,
+                range: (30, 50),
+                // Never as good as the parry it borrows from.
+                cap: 75,
+                grows_with_depth: false,
+                unsuited: &[],
+                describe: |p| format!("A dodge breaks footing: {p}% of a parry's"),
+            },
+            Self::Resolve => &EnchantDef {
+                name: "Resolve",
+                key: "resolve",
+                prefix: "Resolute",
+                suffix: "of Resolve",
+                unit: Unit::Percent,
+                range: (3, 6),
+                cap: 10,
+                grows_with_depth: false,
+                unsuited: &[Class::Ranger, Class::Mage, Class::Necromancer],
+                describe: |p| format!("A block takes {p}% off skill waits"),
             },
             Self::Reaver => &EnchantDef {
                 name: "Reaver",
@@ -548,6 +606,7 @@ impl Enchant {
                     GiantSlayer,
                     Berserk,
                     Plunder,
+                    Contagion,
                 ]),
                 AttackKind::Ranged => among(&[
                     Leeching,
@@ -568,26 +627,27 @@ impl Enchant {
                     GiantSlayer,
                     Steady,
                     Siphoning,
+                    Contagion,
                 ]),
             },
             ItemKind::OffHand { kind, .. } => match kind {
-                OffHandKind::Shield => among(&[Thorns, Riposte, Reaver]),
-                OffHandKind::Focus => among(&[Siphoning, Vigil, Mending, Scholar]),
+                OffHandKind::Shield => among(&[Thorns, Riposte, Resolve, Reaver]),
+                OffHandKind::Focus => among(&[Siphoning, Contagion, Vigil, Mending, Scholar]),
                 // A plain tool.
                 OffHandKind::Torch => false,
             },
             ItemKind::Back { kind, .. } => match kind {
-                BackKind::Cloak => among(&[Slipstream, Muffled, Vigil]),
+                BackKind::Cloak => among(&[Slipstream, Feint, Muffled, Vigil]),
                 BackKind::Quiver => among(&[Steady, Ambush, GiantSlayer, Slipstream]),
             },
             ItemKind::Armour { slot, .. } => match slot {
                 Slot::Head => among(&[Scholar, Vigil, Reaver]),
-                Slot::Shoulders => among(&[Thorns, Riposte, Reaver]),
-                Slot::Chest => among(&[Thorns, Riposte, Reaver, Vigil]),
+                Slot::Shoulders => among(&[Thorns, Riposte, Resolve, Reaver]),
+                Slot::Chest => among(&[Thorns, Riposte, Resolve, Reaver, Vigil]),
                 Slot::Hands => among(&[Ironhand, Riposte, Thorns, Reaver]),
                 Slot::Waist => among(&[Mending, Reaver, Slipstream]),
-                Slot::Legs => among(&[Slipstream, Muffled, Reaver]),
-                Slot::Feet => among(&[Slipstream, Muffled, Reaver]),
+                Slot::Legs => among(&[Slipstream, Feint, Muffled, Reaver]),
+                Slot::Feet => among(&[Slipstream, Feint, Muffled, Reaver]),
                 _ => false,
             },
             ItemKind::Amulet | ItemKind::Ring | ItemKind::Trinket => {
@@ -603,12 +663,18 @@ impl Enchant {
         }
     }
 
+    /// Whether anyone of `class` could ever use it. One nobody could is
+    /// never rolled: only a Rogue poisons and only a Necromancer marks.
+    pub fn works_for(self, class: Class) -> bool {
+        self != Self::Contagion || matches!(class, Class::Rogue | Class::Necromancer)
+    }
+
     /// Whether `class` gets anything from it as the class is played: a bow
     /// cannot parry, and mana is no use to one who spends none. The loot
     /// roll leans on this; nothing forbids wearing the rest.
     pub fn suits(self, class: Class) -> bool {
         let of_use = self != Self::Siphoning || class.def().spends_mana;
-        of_use && !self.def().unsuited.contains(&class)
+        of_use && self.works_for(class) && !self.def().unsuited.contains(&class)
     }
 
     /// One line on what `power` of it does, ASCII, for a tooltip or the
@@ -717,12 +783,21 @@ pub struct Gear {
     pub plunder: f32,
     /// Siphoning: mana a kill gives back.
     pub siphon: f32,
+    /// Contagion: the share of its poison or its Death Mark that one who
+    /// dies hands on.
+    pub contagion: f32,
     /// Thorns: the share of its blow an attacker takes.
     pub thorns: f32,
     /// Riposte: the share of damage added to the blow after a parry.
     pub riposte: f32,
     /// Slipstream: stamina a blow dodged through gives back.
     pub slipstream: f32,
+    /// Feint: the share of a parry's work on an enemy's footing that
+    /// dodging through its blow does.
+    pub feint: f32,
+    /// Resolve: the share of each skill's whole wait that a block takes off
+    /// what is left of it.
+    pub resolve: f32,
     /// Reaver: stamina a kill gives back.
     pub reaver: f32,
     /// Muffled: the share taken off how far enemies notice the player from.
@@ -744,9 +819,12 @@ impl Gear {
         berserk: 0.0,
         plunder: 0.0,
         siphon: 0.0,
+        contagion: 0.0,
         thorns: 0.0,
         riposte: 0.0,
         slipstream: 0.0,
+        feint: 0.0,
+        resolve: 0.0,
         reaver: 0.0,
         muffle: 0.0,
         vigil: 0.0,
@@ -773,9 +851,12 @@ impl Gear {
             berserk: worn.share(Enchant::Berserk),
             plunder: worn.share(Enchant::Plunder),
             siphon: worn.power(Enchant::Siphoning) as f32,
+            contagion: worn.share(Enchant::Contagion),
             thorns: worn.share(Enchant::Thorns),
             riposte: worn.share(Enchant::Riposte),
             slipstream: worn.power(Enchant::Slipstream) as f32,
+            feint: worn.share(Enchant::Feint),
+            resolve: worn.share(Enchant::Resolve),
             reaver: worn.power(Enchant::Reaver) as f32,
             muffle: worn.share(Enchant::Muffled),
             vigil: worn.share(Enchant::Vigil),
@@ -884,10 +965,13 @@ mod tests {
                 Steady => Some(Berserk),
                 Berserk => Some(Plunder),
                 Plunder => Some(Siphoning),
-                Siphoning => Some(Thorns),
+                Siphoning => Some(Contagion),
+                Contagion => Some(Thorns),
                 Thorns => Some(Riposte),
                 Riposte => Some(Slipstream),
-                Slipstream => Some(Reaver),
+                Slipstream => Some(Feint),
+                Feint => Some(Resolve),
+                Resolve => Some(Reaver),
                 Reaver => Some(Ironhand),
                 Ironhand => Some(Muffled),
                 Muffled => Some(Mending),

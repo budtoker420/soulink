@@ -583,6 +583,75 @@ fn enchants_are_listed_at_their_total_with_what_carries_them() {
 }
 
 #[test]
+fn an_enchant_with_nothing_to_work_on_says_why() {
+    let ring = [(Enchant::Contagion, 50), (Enchant::Resolve, 5)];
+    let worn_by = |class, trained: bool, kind: Option<WeaponKind>| {
+        let ch = Character::new("Test", class);
+        let ch = if trained { learned(ch) } else { ch };
+        let ch = match kind {
+            Some(kind) => holding(ch, kind),
+            None => bare(ch),
+        };
+        let ring = charm(1, "Ring", ItemKind::Ring, &ring);
+        Sheet::of(&wearing(ch, Slot::RingLeft, ring), 1)
+    };
+    let idle = |sheet: &Sheet, kind: Enchant| {
+        let mut all = sheet.bonuses.iter();
+        let found = all.find(|b| b.name == kind.name()).expect("it is worn");
+        assert!(found.gives.iter().all(|g| g.live == found.idle.is_none()));
+        found.idle.clone()
+    };
+    // Contagion hands on what its bearer leaves on an enemy.
+    for (class, trained, kind, why) in [
+        (Class::Rogue, false, Some(WeaponKind::Dagger), None),
+        (Class::Rogue, false, Some(WeaponKind::Bow), Some("a dagger")),
+        (Class::Rogue, false, None, Some("a dagger")),
+        (Class::Necromancer, true, Some(WeaponKind::Wand), None),
+        (
+            Class::Necromancer,
+            false,
+            Some(WeaponKind::Wand),
+            Some("Death Mark trained"),
+        ),
+        (
+            Class::Necromancer,
+            true,
+            Some(WeaponKind::Mace),
+            Some("a staff or a wand"),
+        ),
+        (
+            Class::Barbarian,
+            true,
+            Some(WeaponKind::Axe),
+            Some("a Rogue's poison"),
+        ),
+    ] {
+        let said = idle(&worn_by(class, trained, kind), Enchant::Contagion);
+        let what = format!("{class:?} {trained} {kind:?}: {said:?}");
+        match why {
+            Some(why) => assert!(said.is_some_and(|s| s.contains(why)), "{what}"),
+            None => assert_eq!(said, None, "{what}"),
+        }
+    }
+    // Resolve wants something to block with, and is then told of among the
+    // parts of the skills' wait.
+    for (kind, blocks) in [
+        (Some(WeaponKind::Sword), true),
+        (None, true),
+        (Some(WeaponKind::Bow), false),
+        (Some(WeaponKind::Staff), false),
+    ] {
+        let sheet = worn_by(Class::Barbarian, false, kind);
+        let said = idle(&sheet, Enchant::Resolve);
+        assert_eq!(said.is_none(), blocks, "{kind:?}: {said:?}");
+        let wait = sheet.line(Stat::Cooldown).unwrap();
+        let part = wait.parts.iter().find(|p| p.name == "Resolve");
+        let amount = part.map(|p| p.amount.as_str());
+        assert_eq!(amount, blocks.then_some("-5% at a block"), "{kind:?}");
+    }
+}
+
+#[test]
 fn modifiers_are_listed_at_their_total_and_name_the_numbers_they_move() {
     let find = |sheet: &Sheet, kind: Modifier| -> Bonus {
         let mut all = sheet.bonuses.iter();

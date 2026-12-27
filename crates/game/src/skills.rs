@@ -825,24 +825,83 @@ mod in_the_world {
         assert!((sooner - want).abs() < 0.05, "{sooner} for {want}");
     }
 
-    #[test]
-    fn no_skill_strengthens_the_player_for_longer_than_its_shortest_wait() {
-        use crate::modifiers::{Modifier, test_support};
-        // As wise as can be, with all the cooldown gear can give. A Death
-        // Mark is on an enemy, and Wisdom alone could always keep one up.
-        let wisest = derived::COOLDOWN_RANGE.0;
-        let shortest = wisest * (1.0 - test_support::most(Modifier::Cooldown));
-        let over: Vec<String> = [
+    /// Every skill that strengthens the player for a while, and for how
+    /// long. A Death Mark is on an enemy, and Wisdom alone could always keep
+    /// one up.
+    fn strengthening() -> [(Skill, f32); 5] {
+        let on_guard = Skill::EnGarde.def().windup.seconds(0.0);
+        [
             (Skill::SecondNature, combat::SECOND_NATURE_TIME),
             (Skill::IronBody, combat::IRON_TIME),
             (Skill::Shadowstep, combat::UNSEEN_TIME),
+            (Skill::WarCry, combat::WAR_CRY_STAGGER),
+            (Skill::EnGarde, on_guard),
         ]
-        .into_iter()
-        .filter_map(|(skill, lasts)| {
-            let wait = skill.def().cooldown * shortest;
-            (lasts > wait).then(|| format!("{skill:?} lasts {lasts} s of {wait:.2}"))
-        })
-        .collect();
+    }
+
+    /// The least a wait can be scaled to: as wise as can be, with all the
+    /// cooldown gear can give.
+    fn shortest() -> f32 {
+        use crate::modifiers::{Modifier, test_support};
+        derived::COOLDOWN_RANGE.0 * (1.0 - test_support::most(Modifier::Cooldown))
+    }
+
+    #[test]
+    fn no_skill_strengthens_the_player_for_longer_than_its_shortest_wait() {
+        let over: Vec<String> = strengthening()
+            .into_iter()
+            .filter_map(|(skill, lasts)| {
+                let wait = skill.def().cooldown * shortest();
+                (lasts > wait).then(|| format!("{skill:?} lasts {lasts} s of {wait:.2}"))
+            })
+            .collect();
+        assert!(over.is_empty(), "{over:?}");
+    }
+
+    #[test]
+    fn nor_for_longer_than_a_wait_that_resolve_cuts_with_every_block_it_counts() {
+        use crate::{combat::Outcome, enchants::Enchant};
+        let north = engine::glam::Vec2::NEG_Y;
+        let grid = crate::grid::AsciiGrid::new(&["###", "#.#", "###"]);
+        let mut pos = engine::glam::Vec2::new(1.5, 1.5);
+        let guard = combat::Controls {
+            guard: true,
+            ..Default::default()
+        };
+        let mut over = Vec::new();
+        for (skill, lasts) in strengthening() {
+            // The skill has just taken hold. The guard is up from the first,
+            // a blow comes whenever Resolve would count one, and there is
+            // health and stamina for every one of them: more than anyone
+            // could do.
+            let slot = skill.def().slot;
+            let wait = skill.def().cooldown * shortest();
+            let mut c = combat::Combat::new();
+            let f = &mut c.fighter;
+            f.gear.resolve = Enchant::Resolve.def().cap as f32 / 100.0;
+            (f.cooldowns[slot], f.cooldown_lengths[slot]) = (wait, wait);
+            match skill {
+                Skill::SecondNature => f.nature = lasts,
+                Skill::IronBody => f.iron = lasts,
+                _ => {}
+            }
+            f.stance = combat::Stance::Guarding { t: 1.0 };
+            let mut waited = 0.0;
+            while c.fighter.cooldowns[slot] > 0.0 {
+                c.tick(&grid, &mut pos, north, guard, DT, &mut Vec::new());
+                waited += DT;
+                assert!(waited < 60.0, "{skill:?} never came back");
+                let f = &mut c.fighter;
+                (f.health, f.stamina) = (f.max_health, f.max_stamina);
+                if f.resolved <= 0.0 {
+                    let outcome = f.receive(1.0, north, north, &mut Vec::new());
+                    assert_eq!(outcome, Outcome::Blocked);
+                }
+            }
+            if lasts > waited {
+                over.push(format!("{skill:?} lasts {lasts} s of {waited:.2}"));
+            }
+        }
         assert!(over.is_empty(), "{over:?}");
     }
 

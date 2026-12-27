@@ -13,10 +13,14 @@
 //! ([`crate::traits::POISONED_WEAPON`]): [`venom`] says how strong a dose
 //! their weapon gives, and each hit with it gives one.
 
+use engine::glam::Vec2;
+
 use crate::{
     classes::Class,
-    combat::{Enemy, Event, Fighter},
+    combat::{Enemy, Event, Fighter, line_of_sight},
     derived,
+    enchants::{CONTAGION_RADIUS, Enchant},
+    grid::TileGrid,
     items::Character,
     traits,
     weapons::WeaponKind,
@@ -126,6 +130,26 @@ impl Ails {
         });
     }
 
+    /// Catches `share` of the strength of `from`, off one who died of it or
+    /// under it (Contagion), for as long as it had left and never for less
+    /// than a first dose lasts. The stronger and the longer of that and what
+    /// is there already stays: the two are not added, so a whole room dying
+    /// poisoned leaves no more on the last of it than the worst of them had.
+    pub fn catch(&mut self, what: Lasting, from: Ail, share: f32) {
+        if share <= 0.0 {
+            return;
+        }
+        let def = what.def();
+        let on = self.0[what as usize];
+        let held = |of: fn(&Ail) -> f32| on.as_ref().map_or(0.0, of);
+        self.0[what as usize] = Some(Ail {
+            strength: held(|a| a.strength).max(from.strength * share),
+            share: held(|a| a.share).max(from.share * share),
+            left: held(|a| a.left).max(from.left).max(def.first),
+            next: on.map_or(def.every, |a| a.next),
+        });
+    }
+
     /// Runs what is on it `dt` seconds on. For each toll taken, `took` is
     /// told what it was and how much health it costs.
     fn run(&mut self, dt: f32, mut took: impl FnMut(Lasting, f32)) {
@@ -146,6 +170,59 @@ impl Ails {
             *slot = (on.left > 0.5 * dt).then_some(on);
         }
     }
+}
+
+/// Contagion: every enemy that has died with poison on it hands a share of
+/// it ([`crate::enchants::Gear::contagion`]) to whoever is nearest (see
+/// [`next_to_catch`]). Run before [`tick`], which leaves nothing on the
+/// dead.
+pub fn pass_on(
+    enemies: &mut [Enemy],
+    fighter: &Fighter,
+    grid: &impl TileGrid,
+    events: &mut Vec<Event>,
+) {
+    let share = fighter.gear.contagion;
+    if share <= 0.0 {
+        return;
+    }
+    for i in 0..enemies.len() {
+        if enemies[i].is_alive() {
+            continue;
+        }
+        let Some(on) = enemies[i].ails.take(Lasting::Poison) else {
+            continue;
+        };
+        let Some(next) = next_to_catch(enemies, grid, enemies[i].pos) else {
+            continue;
+        };
+        let e = &mut enemies[next];
+        e.ails.catch(Lasting::Poison, on, share);
+        events.push(Event::Proc {
+            enchant: Enchant::Contagion,
+        });
+        events.push(Event::Poisoned {
+            kind: e.kind,
+            pos: e.pos,
+            share: e.ails.get(Lasting::Poison).map_or(0.0, |on| on.share),
+        });
+    }
+}
+
+/// Who catches what one dying at `from` had on it: the nearest enemy still
+/// up within [`CONTAGION_RADIUS`] and in its plain sight, if there is one
+/// that anything can harm.
+pub fn next_to_catch(enemies: &[Enemy], grid: &impl TileGrid, from: Vec2) -> Option<usize> {
+    let far = |e: &Enemy| e.pos.distance(from) - e.stats.radius;
+    (0..enemies.len())
+        .filter(|&i| {
+            let e = &enemies[i];
+            e.is_alive()
+                && !e.is_beyond_harm()
+                && far(e) <= CONTAGION_RADIUS
+                && line_of_sight(grid, from, e.pos)
+        })
+        .min_by(|&a, &b| far(&enemies[a]).total_cmp(&far(&enemies[b])))
 }
 
 /// Runs every enemy's [`Ails`] `dt` seconds on. Each toll is an
@@ -237,8 +314,6 @@ pub fn venom(ch: &Character) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use engine::glam::Vec2;
-
     use super::*;
     use crate::{
         combat::{Combat, Controls, EnemyKind, Mind},
@@ -342,6 +417,133 @@ mod tests {
             );
         }
         assert!(matches!(e.mind, Mind::Swelling { .. }));
+    }
+
+    /// A hall with a wall across it at the sixth row.
+    fn walled() -> AsciiGrid {
+        let mut rows = vec!["############"];
+        rows.extend(["#..........#"; 5]);
+        rows.push("############");
+        rows.extend(["#..........#"; 5]);
+        rows.push("############");
+        AsciiGrid::new(&rows)
+    }
+
+    /// A fight with Contagion worn at `share`, against ghouls standing at
+    /// each of `at`, the first of them dead with poison of 10 on it.
+    fn catching(share: f32, at: &[Vec2]) -> (Vec<Enemy>, Fighter) {
+        let mut fighter = Fighter::default();
+        fighter.gear.contagion = share;
+        let mut foes: Vec<Enemy> = at
+            .iter()
+            .map(|&pos| Enemy::new(EnemyKind::Ghoul, false, 1, pos))
+            .collect();
+        for _ in 0..5 {
+            foes[0].ails.dose(Lasting::Poison, 2.0);
+        }
+        foes[0].mind = Mind::Dying { t: 0.0 };
+        (foes, fighter)
+    }
+
+    fn strength(e: &Enemy) -> f32 {
+        e.ails.get(Lasting::Poison).map_or(0.0, |on| on.strength)
+    }
+
+    #[test]
+    fn contagion_hands_a_share_of_the_poison_to_the_nearest() {
+        let (dead, near, far) = (
+            Vec2::new(2.5, 3.5),
+            Vec2::new(4.5, 3.5),
+            Vec2::new(5.0, 3.5),
+        );
+        let (mut foes, fighter) = catching(0.6, &[dead, far, near]);
+        let mut events = Vec::new();
+        pass_on(&mut foes, &fighter, &walled(), &mut events);
+        let caught = foes[2].ails.get(Lasting::Poison).expect("the nearest");
+        assert!((caught.strength - 6.0).abs() < 1e-4, "{caught:?}");
+        assert_eq!(caught.left, Lasting::Poison.def().longest);
+        assert_eq!((strength(&foes[0]), strength(&foes[1])), (0.0, 0.0));
+        let told = Event::Proc {
+            enchant: Enchant::Contagion,
+        };
+        assert_eq!(events[0], told);
+        assert!(matches!(events[1], Event::Poisoned { pos, .. } if pos == near));
+        // Once: there is nothing left on the body to hand on.
+        pass_on(&mut foes, &fighter, &walled(), &mut events);
+        assert_eq!(events.len(), 2);
+    }
+
+    #[test]
+    fn contagion_reaches_no_one_far_off_or_behind_a_wall_or_past_harm() {
+        let dead = Vec2::new(2.5, 5.5);
+        let none = |share: f32, other: Enemy| {
+            let (mut foes, fighter) = catching(share, &[dead]);
+            foes.push(other);
+            let mut events = Vec::new();
+            pass_on(&mut foes, &fighter, &walled(), &mut events);
+            assert!(events.is_empty());
+            assert_eq!(strength(&foes[1]), 0.0);
+        };
+        let ghoul = |pos| Enemy::new(EnemyKind::Ghoul, false, 1, pos);
+        let beside = Vec2::new(4.0, 5.5);
+        none(0.0, ghoul(beside));
+        none(0.6, ghoul(Vec2::new(8.5, 5.5)));
+        none(0.6, ghoul(Vec2::new(2.5, 7.5)));
+        let mut home = Enemy::new(EnemyKind::Lord, false, 1, beside);
+        home.mind = Mind::Returning { t: 0.0 };
+        none(0.6, home);
+    }
+
+    #[test]
+    fn contagion_dies_away_as_it_spreads_and_never_piles_up() {
+        // Handed on and on, each has less of it to take than the last, and
+        // all of them between them a sum with an end.
+        let share = Enchant::Contagion.cap() as f32 / 100.0;
+        let mut e = brute();
+        for _ in 0..5 {
+            e.ails.dose(Lasting::Poison, 2.0);
+        }
+        let mut on = e.ails.get(Lasting::Poison).unwrap();
+        let first = on.owed();
+        let mut rest = 0.0;
+        for _ in 0..50 {
+            let mut next = Ails::default();
+            next.catch(Lasting::Poison, on, share);
+            let caught = next.get(Lasting::Poison).unwrap();
+            assert!(caught.owed() < on.owed());
+            rest += caught.owed();
+            on = caught;
+        }
+        assert!(rest < 5.0 * first, "{rest} from {first}");
+        // Two dying at once leave what the worse of them had, and a weak
+        // catch takes nothing off a strong poison.
+        let mut both = e.ails;
+        let whole = both.get(Lasting::Poison).unwrap();
+        both.catch(Lasting::Poison, whole, share);
+        both.catch(Lasting::Poison, whole, share);
+        assert_eq!(both.get(Lasting::Poison), Some(whole));
+    }
+
+    #[test]
+    fn one_who_dies_of_the_poison_hands_it_on_in_the_fight() {
+        let mut combat = Combat::new();
+        combat.fighter.gear.contagion = 0.5;
+        let (one, other) = (Vec2::new(3.5, 1.5), Vec2::new(5.0, 1.5));
+        combat.enemies = [one, other]
+            .map(|at| Enemy::new(EnemyKind::Ghoul, false, 1, at))
+            .to_vec();
+        combat.enemies[0].health = 0.5;
+        combat.enemies[0].ails.dose(Lasting::Poison, 4.0);
+        let mut events = Vec::new();
+        for _ in 0..40 {
+            let mut pos = Vec2::new(8.5, 10.5);
+            let still = Controls::default();
+            combat.tick(&walled(), &mut pos, Vec2::NEG_Y, still, DT, &mut events);
+        }
+        assert!(!combat.enemies[0].is_alive());
+        assert_eq!(strength(&combat.enemies[1]), 2.0);
+        let told = |e: &&Event| matches!(e, Event::Proc { .. });
+        assert_eq!(events.iter().filter(told).count(), 1);
     }
 
     #[test]

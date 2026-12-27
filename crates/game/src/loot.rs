@@ -1185,12 +1185,14 @@ impl<'a> Smith<'a> {
     }
 
     /// As many enchants as `rarity` carries, each of a different kind that
-    /// `kind` may carry. Each is one that suits the class [`CLASS_LEAN`] of
-    /// the time when any is left that does, otherwise any that is left, so
-    /// a kind the class gets nothing from turns up seldom but does turn up.
-    /// Its power is rolled for the rarity and the depth.
+    /// `kind` may carry and whoever it is for could use
+    /// ([`Enchant::works_for`]). Each is one that suits the class
+    /// [`CLASS_LEAN`] of the time when any is left that does, otherwise any
+    /// that is left, so a kind the class gets nothing from turns up seldom
+    /// but does turn up. Its power is rolled for the rarity and the depth.
     fn enchants(&mut self, kind: &ItemKind, rarity: Rarity) -> Vec<Enchantment> {
         let mut left = enchants::pool(kind);
+        left.retain(|e| e.works_for(self.class));
         let mut out = Vec::new();
         for _ in 0..enchants::count(rarity) {
             if left.is_empty() {
@@ -2672,6 +2674,25 @@ mod tests {
                 // which goes into the bonuses.
                 let theirs = usize::from(commanding) + usize::from(poisons);
                 assert_eq!(seen.len(), Modifier::ALL.len() - 3 + theirs, "{who:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn contagion_is_only_made_for_a_rogue_or_a_necromancer() {
+        // Shops and the black market have their goods of the same smith.
+        for class in Class::ALL {
+            for rarity in [Rarity::Rare, Rarity::Epic, Rarity::Legendary] {
+                let gear = pieces(class, rarity, 5, 5000, 63);
+                let seen: HashSet<Enchant> = gear
+                    .iter()
+                    .flat_map(|it| it.enchants.iter().map(|e| e.kind))
+                    .collect();
+                let theirs = matches!(class, Class::Rogue | Class::Necromancer);
+                assert_eq!(seen.contains(&Enchant::Contagion), theirs, "{class:?}");
+                // Everything else turns up for anyone, suited or not.
+                let all = Enchant::ALL.len() - usize::from(!theirs);
+                assert_eq!(seen.len(), all, "{class:?} {rarity:?}");
             }
         }
     }

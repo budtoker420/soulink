@@ -347,7 +347,7 @@ impl Combat {
     ) {
         let forward = player_forward.try_normalize().unwrap_or(Vec2::NEG_Y);
         let mut crew = std::mem::take(&mut self.crew);
-        self.claim_the_marked();
+        self.claim_the_marked(grid, events);
         self.call_the_slain(&mut crew, events);
         self.send_up_the_due(&mut crew, dt, events);
         self.keep_the_deckhand(grid, &mut crew, player_pos, dt, events);

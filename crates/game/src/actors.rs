@@ -59,17 +59,14 @@ const NOVA_RING_LOW: f32 = 0.04;
 /// Seconds the light lingers at either end of a Blink.
 const BLINK_FLASH_TIME: f32 = 0.18;
 /// Seconds the fire at a flintlock's muzzle lights the room, its colour and
-/// how far it reaches: a whole room, and hotter than any other flash. Most
-/// of it is gone in a blink; [`MUZZLE_TAIL`] of it fades evenly.
-const MUZZLE_FLASH_TIME: f32 = 0.28;
-const MUZZLE_LIGHT: Vec3 = Vec3::new(18.0, 12.0, 5.5);
-const MUZZLE_LIGHT_RADIUS: f32 = 12.0;
-const MUZZLE_TAIL: f32 = 0.12;
-/// A bullet's glow in flight: hot lead, a short streak of orange, once it
-/// is laid on a bolt's blue. What it is against a bolt, whose shape it
-/// takes: far thinner.
-const BULLET_GLOW: Vec3 = Vec3::new(8.0, 2.0, 0.25);
-const BULLET_SIZE: Vec3 = Vec3::new(0.09, 0.09, 0.5);
+/// how far it reaches: as bright as a Nova's, warm, and gone in a blink.
+const MUZZLE_FLASH_TIME: f32 = 0.12;
+const MUZZLE_LIGHT: Vec3 = Vec3::new(4.2, 2.7, 1.1);
+const MUZZLE_LIGHT_RADIUS: f32 = 6.0;
+/// A bullet's glow in flight: hot lead, a streak of dull orange. What it is
+/// against a bolt, whose shape it takes: far thinner.
+const BULLET_GLOW: Vec3 = Vec3::new(2.2, 1.3, 0.5);
+const BULLET_SIZE: Vec3 = Vec3::new(0.16, 0.16, 0.75);
 /// Seconds the light of an enemy's burst lingers, its colour, and its
 /// motes' own, far brighter than anything lit.
 const BURST_FLASH_TIME: f32 = 0.4;
@@ -136,8 +133,8 @@ pub enum FlashKind {
     Nova,
     /// Either end of a Blink: small and quick.
     Blink,
-    /// The fire at the muzzle of the Swashbuckler's flintlock: it lights
-    /// the room, and is all but gone at once.
+    /// The fire at the muzzle of the Swashbuckler's flintlock: warm, and
+    /// gone at once.
     Muzzle,
     /// A slain enemy of this kind bursting (see [`crate::bestiary::Burst`]):
     /// a sickly yellow-green, thrown out as a nova is, to the edge of what
@@ -262,14 +259,7 @@ fn draw_flash(scene: &mut Scene, models: &ModelSet, flash: &Flash) {
     }
     let (color, radius) = flash.kind.light();
     let at = Vec3::new(flash.pos.x, SHOT_HEIGHT, flash.pos.y);
-    let left = if flash.kind == FlashKind::Muzzle {
-        // Down at once and then slowly, reddening.
-        let left = MUZZLE_TAIL * fade + (1.0 - MUZZLE_TAIL) * fade.powi(6);
-        Vec3::new(left, left.powf(1.2), left.powf(1.5))
-    } else {
-        Vec3::splat(fade)
-    };
-    scene.light(at, color * left, radius);
+    scene.light(at, color * fade, radius);
     let Some(edge) = flash.kind.blast() else {
         return;
     };
@@ -667,13 +657,7 @@ pub fn draw(
                     BOLT_LIGHT_RADIUS,
                 );
             }
-            ShotKind::Bullet => {
-                let weapon = held.map(|(form, _)| form.kind());
-                let flown = crate::flintlock::RANGE - shot.left;
-                let off = crate::flintlock::from_the_hand(weapon, flown, shot.dir);
-                let seen = Mat4::from_translation(off) * transform;
-                scene.draw_glow(models.id(Model::Bolt), seen, BULLET_GLOW);
-            }
+            ShotKind::Bullet => scene.draw_glow(models.id(Model::Bolt), transform, BULLET_GLOW),
             ShotKind::Dart => scene.draw(models.id(Model::Dart), transform, Vec3::ONE),
         }
     }
@@ -1354,24 +1338,6 @@ mod tests {
             let gone = drawn(kind, kind.life());
             assert_eq!((gone.light_count(), gone.len()), (0, 0), "{kind:?}");
         }
-    }
-
-    #[test]
-    fn a_muzzle_lights_the_room_and_falls_at_once_to_embers() {
-        let light = |age| {
-            let mut scene = Scene::new();
-            let mut flash = Flash::new(FlashKind::Muzzle, Vec2::new(4.5, 6.5));
-            flash.age = age;
-            draw_flash(&mut scene, &no_models(), &flash);
-            scene.lights().first().map(|l| l.color)
-        };
-        let first = light(0.0).unwrap();
-        assert_eq!(first, MUZZLE_LIGHT);
-        // Not a quarter of it by a tenth of a second, dim and redder after.
-        let (soon, late) = (light(0.1).unwrap(), light(0.2).unwrap());
-        assert!(soon.x < 0.25 * first.x && late.x < soon.x && late.x > 0.0);
-        assert!(late.z / late.x < 0.6 * first.z / first.x, "{late}");
-        assert_eq!(light(MUZZLE_FLASH_TIME), None);
     }
 
     #[test]

@@ -30,7 +30,7 @@ use crate::{
     enchants::{self, Enchant, Unit},
     item_facts,
     items::{
-        Attribute, Character, Item, ItemKind, OffHandKind, PerkState, Place, Rarity, Slot,
+        Attribute, Character, Class, Item, ItemKind, OffHandKind, PerkState, Place, Rarity, Slot,
         WeaponKind,
     },
     mastery,
@@ -1060,6 +1060,26 @@ fn enchant_kit(
                     tone: Tone::Good,
                 });
             }
+        }
+        Enchant::Contagion => {
+            let mark = Skill::DeathMark;
+            let needs = mark.def().needs;
+            idle = match ch.class {
+                Class::Rogue if poison::venom(ch) <= 0.0 => {
+                    Some("Needs a dagger or a sword in hand".to_string())
+                }
+                Class::Necromancer if !training::skills(ch).contains(&Some(mark)) => {
+                    Some(format!("Needs {} trained", mark.def().name))
+                }
+                Class::Necromancer if !needs.met_by(&hand(ch)) => {
+                    Some(format!("Needs {} in hand", needs.words()))
+                }
+                Class::Rogue | Class::Necromancer => None,
+                _ => Some("Needs a Rogue's poison or a Death Mark".to_string()),
+            };
+        }
+        Enchant::Resolve if derived::base_weapon(ch).attack != Attack::Melee => {
+            idle = Some("Needs a melee weapon or bare hands to block with".to_string());
         }
         _ => {}
     }
@@ -2102,6 +2122,16 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             Effect::Cooldown(s) => Some(-s),
             _ => None,
         });
+        // Only what can guard blocks.
+        if gear.resolve > 0.0 && attack == Attack::Melee {
+            let (origin, name, key) = enchant(Enchant::Resolve);
+            t.sometimes(
+                origin,
+                name,
+                format!("{} at a block", share(1.0 - gear.resolve)),
+                key,
+            );
+        }
         let reaches = skills(ch)
             .into_iter()
             .map(|(skill, key)| Reach {

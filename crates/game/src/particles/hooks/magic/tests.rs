@@ -24,7 +24,6 @@ fn me() -> Me {
         steel: Some(0.9),
         rings: true,
         iron: false,
-        bow: false,
     }
 }
 
@@ -62,16 +61,54 @@ fn died(pos: Vec2) -> Event {
     }
 }
 
-/// A tick in which `enchant` did its work, as the fight tells it.
+/// The blow the enemy a tile ahead of [`me`] has landed.
+fn dealt() -> Event {
+    Event::EnemyBlow {
+        kind: EnemyKind::Ghoul,
+        pos: FOE,
+        reached: true,
+    }
+}
+
+/// A tick in which `enchant` did its work on the enemy a tile ahead of
+/// [`me`], as the fight tells it.
 fn at_work(enchant: Enchant) -> Vec<Event> {
+    // Someone else, whom it has nothing to do with.
+    let other = Vec2::new(5.5, 4.5);
     match enchant {
         Enchant::Thorns => vec![proc(enchant), struck(FOE)],
         Enchant::Slipstream => vec![Event::Evaded, proc(enchant)],
+        Enchant::Contagion => {
+            let (kind, share) = (EnemyKind::Ghoul, 0.4);
+            let pos = FOE;
+            vec![
+                died(other),
+                proc(enchant),
+                Event::Poisoned { kind, pos, share },
+            ]
+        }
+        Enchant::Feint => vec![died(other), dealt(), Event::Evaded, proc(enchant)],
+        Enchant::Resolve => {
+            let blocked = Event::Blocked { damage: 1.0 };
+            vec![died(other), dealt(), blocked, proc(enchant)]
+        }
         Enchant::Reaver | Enchant::Siphoning | Enchant::Plunder => {
             vec![struck(FOE), died(FOE), proc(enchant)]
         }
         _ => vec![struck(FOE), proc(enchant)],
     }
+}
+
+/// What is asked for the enchants alone, with `combat` as the fight, of a
+/// tick in which `enchant` did its work.
+fn shown_by(enchant: Enchant, combat: &Combat) -> Particles {
+    let mut p = Particles::default();
+    p.see_enchants(&at_work(enchant), &room(), combat, &me());
+    p
+}
+
+fn shown(enchant: Enchant) -> Particles {
+    shown_by(enchant, &Combat::new())
 }
 
 /// How many flecks everything `p` has been asked for comes to.
@@ -83,7 +120,7 @@ fn flecks(p: &Particles) -> f32 {
 #[test]
 fn every_enchant_at_its_work_shows_a_few_motes_of_its_own_light_under_the_eye() {
     for enchant in Enchant::ALL {
-        let p = seen(&at_work(enchant));
+        let p = shown(enchant);
         if tell(enchant).is_none() {
             assert!(p.asked.is_empty(), "{enchant:?}");
             continue;
@@ -110,7 +147,7 @@ fn every_enchant_at_its_work_shows_a_few_motes_of_its_own_light_under_the_eye() 
 
 #[test]
 fn what_works_at_every_blow_shows_less_than_what_works_now_and_then() {
-    let shows = |enchant| flecks(&seen(&at_work(enchant)));
+    let shows = |enchant| flecks(&shown(enchant));
     let often = [
         Enchant::Leeching,
         Enchant::Runed,
@@ -126,6 +163,9 @@ fn what_works_at_every_blow_shows_less_than_what_works_now_and_then() {
         Enchant::Flurry,
         Enchant::Thorns,
         Enchant::Slipstream,
+        Enchant::Contagion,
+        Enchant::Feint,
+        Enchant::Resolve,
         Enchant::Reaver,
         Enchant::Siphoning,
         Enchant::Plunder,
@@ -138,18 +178,37 @@ fn what_works_at_every_blow_shows_less_than_what_works_now_and_then() {
 #[test]
 fn a_blow_s_magic_comes_off_the_enemy_and_a_kill_s_comes_in_to_the_player() {
     // Off the near side of the one struck, and away with the blow.
-    for enchant in [Enchant::Riposte, Enchant::Thorns, Enchant::Runed] {
-        let ask = seen(&at_work(enchant)).asked[0];
+    for enchant in [
+        Enchant::Riposte,
+        Enchant::Thorns,
+        Enchant::Runed,
+        Enchant::Contagion,
+        Enchant::Feint,
+    ] {
+        let ask = shown(enchant).asked[0];
         assert_eq!(ask.effect, Effect::Charm);
         assert!(ask.pos.z > FOE.y && ask.pos.z < FOE.y + 0.4, "{enchant:?}");
+        assert_eq!(ask.pos.x, FOE.x, "{enchant:?}");
         assert!(ask.dir.z < -0.5 && ask.dir.y > 0.0, "{enchant:?}");
     }
     // From the one struck or slain, low and towards the player.
-    for enchant in [Enchant::Leeching, Enchant::Reaver, Enchant::Plunder] {
-        let ask = seen(&at_work(enchant)).asked[0];
+    for enchant in [
+        Enchant::Leeching,
+        Enchant::Reaver,
+        Enchant::Plunder,
+        Enchant::Resolve,
+    ] {
+        let ask = shown(enchant).asked[0];
         assert_eq!(ask.effect, Effect::Drawn);
         assert!(ask.dir.z > 0.9 && ask.dir.y.abs() < 0.3, "{enchant:?}");
     }
+    // A mark handed on shows on whoever bears it now, as poison does.
+    let (kind, pos) = (EnemyKind::Ghoul, FOE);
+    let mark = [proc(Enchant::Contagion), Event::Marked { kind, pos }];
+    let tint = colour(Enchant::Contagion.light());
+    let asked = seen(&mark).asked;
+    let ask = asked.iter().find(|a| a.tint == tint).expect("it shows");
+    assert!(ask.pos.x == FOE.x && ask.pos.z < FOE.y + 0.4);
     // One slain far off is still seen to pay: from as far as can be told.
     let far = Vec2::new(3.5, -6.5);
     let events = [died(far), proc(Enchant::Siphoning)];
@@ -161,13 +220,26 @@ fn a_blow_s_magic_comes_off_the_enemy_and_a_kill_s_comes_in_to_the_player() {
     // Slipping a blow streams by against the dash.
     let mut combat = Combat::new();
     combat.fighter.dashed = Vec2::X * 0.1;
-    let p = seen_by(&me(), &at_work(Enchant::Slipstream), &combat);
+    let p = shown_by(Enchant::Slipstream, &combat);
     assert!(p.asked[0].dir.x < -0.9);
     // A shot at Steady's full share: off the bow, along the shot.
     let kind = crate::combat::ShotKind::Arrow;
     let loosed = [Event::ShotFired { kind }, proc(Enchant::Steady)];
     let ask = seen(&loosed).asked[0];
     assert!(ask.pos.y <= LOW && ask.dir.z < -0.9);
+}
+
+#[test]
+fn a_slam_dodged_shows_a_feint_on_whoever_slammed() {
+    let slam = Event::EnemyFeatDone {
+        feat: Feat::Slam,
+        kind: EnemyKind::Ghoul,
+        pos: FOE,
+    };
+    let events = [slam, Event::Evaded, proc(Enchant::Feint)];
+    let mut p = Particles::default();
+    p.see_enchants(&events, &room(), &Combat::new(), &me());
+    assert_eq!(p.asked[0].pos, shown(Enchant::Feint).asked[0].pos);
 }
 
 #[test]
@@ -220,11 +292,18 @@ fn bare_hands_of_iron_show_on_an_enemy_and_not_on_a_barrel() {
 }
 
 /// Everything at once: a whirl through five, killing them all, with every
-/// enchant there is at work, a blow slipped and a blow answered.
+/// enchant at work that could be, what they had on them caught by a sixth,
+/// and a blow taken and answered. A blow is neither dodged nor blocked in the
+/// tick a swing lands (no dodge starts and no guard goes up through a
+/// windup), so what answers those is not among them.
 #[test]
 fn the_worst_tick_there_could_be_is_well_within_the_pool() {
     let mut combat = Combat::new();
     let mut events = Vec::new();
+    let at_once: Vec<Enchant> = Enchant::ALL
+        .into_iter()
+        .filter(|e| !matches!(e, Enchant::Slipstream | Enchant::Feint | Enchant::Resolve))
+        .collect();
     for i in 0..5 {
         let pos = me().pos + Vec2::from_angle(i as f32 * 1.2) * 0.9;
         let mut enemy = Enemy::new(EnemyKind::Ghoul, true, 1, pos);
@@ -235,8 +314,11 @@ fn the_worst_tick_there_could_be_is_well_within_the_pool() {
         enemy.mind = Mind::Dying { t: 0.0 };
         combat.enemies.push(enemy);
         events.extend([struck(pos), died(pos)]);
-        events.extend(Enchant::ALL.map(proc));
+        events.extend(at_once.iter().copied().map(proc));
     }
+    let (kind, share) = (EnemyKind::Ghoul, 1.0);
+    let pos = FOE;
+    events.push(Event::Poisoned { kind, pos, share });
     let hit = Event::SwingHit {
         damage: 5.0,
         stroke: Stroke::Finisher,

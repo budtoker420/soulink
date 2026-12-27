@@ -394,8 +394,7 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// Nova's gathering with a cast. A Blink's clap sits with the tells. The
 /// War Cry is bellowed to stagger, and stands with the braces over the
 /// middle; a Nova's burst is a bolt's made bigger, and stands a step over
-/// it. Over that, and over everything else there is, is the flintlock: it
-/// is powder going off indoors, and there is one shot of it at a time.
+/// it, the loudest thing the player does.
 ///
 /// Resting is the player's own and quiet: settling down and getting up sit
 /// with the handling of things, well under the level-up's bell. What a rest
@@ -501,9 +500,9 @@ pub fn tier(id: SoundId) -> f32 {
         Blink => -3.0,
         WarCry => 2.0,
         NovaBurst => 4.7,
-        // The loudest thing there is. Its reload clicks home with the small
-        // sounds of the hands.
-        Gunshot => 6.0,
+        // A step under a Nova: near as loud, and heard far oftener. Its
+        // reload clicks home with the small sounds of the hands.
+        Gunshot => 4.0,
         FlintlockReady => -7.0,
         IdleWight => -6.0 + ambience::LEVEL,
         TellWight => -3.0,
@@ -1933,13 +1932,17 @@ pub const ENCHANT_AFTER_KILL: f32 = SURGE_DELAY;
 /// [`Event::Proc`]), if it says anything. Riposte rings over the blow after
 /// a parry and Ambush knocks deep under a blow on the unaware; Thorns
 /// rasps over a blow taken or blocked, as it bites back at whoever dealt
-/// it; Flurry's ratchet tightens on
-/// the hit that fills its count. Stamina given back is a breath drawn in,
+/// it; Flurry's ratchet tightens on the hit that fills its count. Feint
+/// borrows Riposte's ring, a little lower, for a dodge that does some of a
+/// parry's work, and Resolve borrows the ratchet, a little lower, for a
+/// block that winds the skills on. Stamina given back is a breath drawn in,
 /// whether a dodge (Slipstream, a little quicker, as the dash is still
 /// going) or a kill (Reaver) gave it. After a kill, mana drawn in
 /// (Siphoning) and then a coin flicked (Plunder) follow one another, so a
 /// kill that does all three is three small sounds, not one smear. The
-/// steady enchants (Leeching, Cruel and the like) say nothing.
+/// steady enchants (Leeching, Cruel and the like) say nothing, and nor does
+/// Contagion, whose poison or mark is heard taking hold. Two that share a
+/// sound are heard as one in a tick, as the first of them.
 ///
 /// Every enchant is named here, so a new one must say whether it makes a
 /// sound before the game builds.
@@ -1951,10 +1954,13 @@ pub fn enchant_cue(enchant: Enchant) -> Option<Cue> {
         Enchant::Thorns => Cue::new(S::Thorns).delay(ENCHANT_AFTER_BLOW),
         Enchant::Flurry => Cue::new(S::Flurry).delay(ENCHANT_AFTER_BLOW),
         Enchant::Slipstream => Cue::new(S::Breath).rate(1.08).delay(0.06),
+        Enchant::Feint => Cue::new(S::Riposte).rate(0.9).delay(ENCHANT_AFTER_BLOW),
+        Enchant::Resolve => Cue::new(S::Flurry).rate(0.9).delay(ENCHANT_AFTER_BLOW),
         Enchant::Reaver => Cue::new(S::Breath).delay(ENCHANT_AFTER_KILL),
         Enchant::Siphoning => Cue::new(S::Siphon).delay(ENCHANT_AFTER_KILL + 0.05),
         Enchant::Plunder => Cue::new(S::Plunder).delay(ENCHANT_AFTER_KILL + 0.12),
-        Enchant::Leeching
+        Enchant::Contagion
+        | Enchant::Leeching
         | Enchant::Runed
         | Enchant::Sundering
         | Enchant::Cruel
@@ -2097,8 +2103,6 @@ const FAR: f32 = 24.0;
 /// Reverb send of the player's own sounds: a hint of the room, some 20 dB
 /// under the dry sound.
 const OWN_REVERB: f32 = 0.15;
-/// The least of a gunshot that goes to the room.
-const SHOT_REVERB: f32 = 0.35;
 /// How much more of a sound goes to the room as it fades with distance.
 const FAR_REVERB: f32 = 0.4;
 
@@ -2338,11 +2342,7 @@ impl Sfx {
     /// Plays `cue` as heard by `listener`; `occluded` says whether a wall
     /// stands between them.
     pub fn play(&mut self, cue: Cue, listener: Listener, occluded: bool) {
-        let mut heard = place(listener, cue.at, occluded);
-        // Nothing else fills the halls as powder does.
-        if cue.id == SoundId::Gunshot {
-            heard.reverb = heard.reverb.max(SHOT_REVERB);
-        }
+        let heard = place(listener, cue.at, occluded);
         self.play_heard(cue, heard);
     }
 
@@ -6666,7 +6666,9 @@ mod tests {
     }
 
     /// The enchants that announce themselves, and the sound each makes.
-    const ANNOUNCED: [(Enchant, SoundId); 8] = [
+    const ANNOUNCED: [(Enchant, SoundId); 10] = [
+        (Enchant::Feint, SoundId::Riposte),
+        (Enchant::Resolve, SoundId::Flurry),
         (Enchant::Riposte, SoundId::Riposte),
         (Enchant::Thorns, SoundId::Thorns),
         (Enchant::Slipstream, SoundId::Breath),
@@ -6730,6 +6732,26 @@ mod tests {
         let count = |id| heard.iter().filter(|&&h| h == id).count();
         assert_eq!((count(SoundId::Plunder), count(SoundId::Breath)), (1, 1));
         assert_eq!(count(SoundId::DeathSkeleton), 3);
+        // Two that borrow one sound are one sound, as the first has it.
+        for pair in [
+            [Enchant::Feint, Enchant::Riposte],
+            [Enchant::Resolve, Enchant::Flurry],
+        ] {
+            for [first, second] in [pair, [pair[1], pair[0]]] {
+                let heard = cues_for(&[proc(first), proc(second)], Hand::Light);
+                assert_eq!(heard, [enchant_cue(first).unwrap()], "{first:?}");
+            }
+        }
+        // A Contagion is heard only as what it hands on taking hold.
+        let (kind, pos) = (EnemyKind::Ghoul, Vec2::ZERO);
+        let share = 0.4;
+        for (caught, id) in [
+            (Event::Poisoned { kind, pos, share }, SoundId::Drip),
+            (Event::Marked { kind, pos }, SoundId::MarkSettles),
+        ] {
+            let events = [proc(Enchant::Contagion), caught];
+            assert_eq!(ids(&cues_for(&events, Hand::Light)), [id]);
+        }
     }
 
     /// The peak `cue` plays at at the master from close by, in dB: the

@@ -104,12 +104,32 @@ impl Combat {
     /// certain ([`Slain::certain`]), if it is one that can get up at all and
     /// the player is one who raises. A blow of the player's own has already
     /// put it among the slain, and it is not put there twice.
-    pub(crate) fn claim_the_marked(&mut self) {
-        for e in &mut self.enemies {
+    ///
+    /// With Contagion worn, that share of the time the mark had left goes on
+    /// to whoever is nearest ([`crate::poison::next_to_catch`]): the sooner
+    /// one falls the longer the next bears it, and less each time.
+    pub(crate) fn claim_the_marked(&mut self, grid: &impl TileGrid, events: &mut Vec<Event>) {
+        for i in 0..self.enemies.len() {
+            let e = &mut self.enemies[i];
             if e.is_alive() || !e.is_marked() {
                 continue;
             }
-            e.marked = 0.0;
+            let (pos, left) = (e.pos, std::mem::take(&mut e.marked));
+            let share = self.fighter.gear.contagion;
+            if share > 0.0
+                && let Some(next) = crate::poison::next_to_catch(&self.enemies, grid, pos)
+            {
+                let next = &mut self.enemies[next];
+                next.marked = left * share;
+                events.push(Event::Proc {
+                    enchant: Enchant::Contagion,
+                });
+                events.push(Event::Marked {
+                    kind: next.kind,
+                    pos: next.pos,
+                });
+            }
+            let e = &self.enemies[i];
             if self.fighter.raises.is_none() {
                 continue;
             }
@@ -423,6 +443,37 @@ mod tests {
         land(&mut c, &g, Skill::DeathMark);
         strike(&g, &mut c.enemies[0], blow, &mut vec![]);
         assert_eq!(rose(&wait(&mut c, &g, 2.0)), 0);
+    }
+
+    #[test]
+    fn contagion_hands_the_mark_on_and_the_next_rises_too() {
+        let g = hall();
+        let (first, second) = (HERE + NORTH * 3.0, HERE + NORTH * 3.0 + Vec2::X * 1.5);
+        let foes = [(EnemyKind::Skeleton, first), (EnemyKind::Skeleton, second)];
+        let mut c = fight(BARREN, &foes);
+        c.fighter.gear.contagion = 0.5;
+        land(&mut c, &g, Skill::DeathMark);
+        assert!(c.enemies[0].is_marked() && !c.enemies[1].is_marked());
+        hit(&mut c, &g, 0, 1e6);
+        let events = wait(&mut c, &g, DT);
+        let left = c.enemies[1].marked;
+        assert!((left - 0.5 * DEATH_MARK_TIME).abs() < 0.05, "{left}");
+        // Told once, just before the mark it left is.
+        let at = events.iter().position(|e| {
+            *e == Event::Proc {
+                enchant: Enchant::Contagion,
+            }
+        });
+        let marked = &events[at.expect("told of") + 1];
+        assert!(matches!(marked, Event::Marked { pos, .. } if pos.distance(second) < 0.1));
+        hit(&mut c, &g, 1, 1e6);
+        assert_eq!(rose(&wait(&mut c, &g, 2.0)), 2);
+        // Without it, the mark dies with whoever bore it.
+        let mut c = fight(BARREN, &foes);
+        land(&mut c, &g, Skill::DeathMark);
+        hit(&mut c, &g, 0, 1e6);
+        wait(&mut c, &g, DT);
+        assert!(!c.enemies[1].is_marked());
     }
 
     #[test]

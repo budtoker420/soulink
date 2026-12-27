@@ -12,8 +12,8 @@ use crate::{
     bestiary, collision,
     decor::{Prop, PropKind},
     enchants::{
-        BERSERK_FLOOR, Enchant, FLURRY_MAX, FLURRY_WINDOW, Gear, LEECH_SHOT_SHARE, RIPOSTE_WINDOW,
-        STEADY_TIME,
+        BERSERK_FLOOR, Enchant, FLURRY_MAX, FLURRY_WINDOW, Gear, LEECH_SHOT_SHARE, RESOLVE_EVERY,
+        RIPOSTE_WINDOW, STEADY_TIME,
     },
     grid::TileGrid,
     interact,
@@ -1347,6 +1347,31 @@ impl Enemy {
         }
     }
 
+    /// Its blow passed through the player's dodge, and Feint makes `share`
+    /// of a parry's work of that: it comes off the footing of an ordinary
+    /// enemy or an elite as that share of all it has, for a parry takes it
+    /// all, and off a sub-boss's or a boss's as that share of
+    /// [`PARRY_POISE`]. If that breaks it, it reels as from any blow. One
+    /// already reeling, or beyond harm, is left as it is.
+    fn feinted(&mut self, share: f32, events: &mut Vec<Event>) {
+        if !self.is_alive() || self.is_staggered() || self.is_beyond_harm() {
+            return;
+        }
+        self.since_hit = 0.0;
+        self.poise -= share
+            * if self.kind.is_boss_tier() {
+                PARRY_POISE
+            } else {
+                self.stats.poise
+            };
+        if self.poise <= 0.0 {
+            self.stagger(self.stagger_time(), events);
+        }
+        events.push(Event::Proc {
+            enchant: Enchant::Feint,
+        });
+    }
+
     /// A War Cry reached it. An ordinary enemy or an elite reels for
     /// [`WAR_CRY_STAGGER`], whatever it was doing; a sub-boss or boss loses
     /// [`WAR_CRY_POISE`] and staggers only if that breaks it. One already
@@ -1927,6 +1952,9 @@ pub struct Fighter {
     /// Slipstream: the dodge in progress has already given its stamina
     /// back.
     pub slipped: bool,
+    /// Resolve: seconds before another block takes anything off the skills'
+    /// waits.
+    pub resolved: f32,
     /// The active skills the character has trained, one to a slot (a key
     /// each, see [`Controls::skill`]). Set with [`Fighter::learn`].
     pub skills: [Option<Skill>; SLOTS],
@@ -2040,6 +2068,7 @@ impl Default for Fighter {
             riposte: 0.0,
             still: 0.0,
             slipped: false,
+            resolved: 0.0,
             skills: [None; SLOTS],
             cooldowns: [0.0; SLOTS],
             cooldown_lengths: [0.0; SLOTS],
@@ -2106,6 +2135,7 @@ impl Fighter {
         self.riposte = 0.0;
         self.still = 0.0;
         self.slipped = false;
+        self.resolved = 0.0;
         self.slain.clear();
         self.iron = 0.0;
         self.pent = 0.0;
@@ -2236,10 +2266,38 @@ impl Fighter {
         self.flurry_left = 0.0;
     }
 
+    /// Resolve: a blow was taken on the guard, and every skill still waited
+    /// for is ready sooner by a share of its whole wait. One block in
+    /// [`RESOLVE_EVERY`] seconds counts, or a pack at the shield would have
+    /// everything ready at once; and none while Iron Body is up, when blocks
+    /// are free and would bring it straight back, nor while Second Nature
+    /// is, which lasts so long that it would be ready again before it ran
+    /// out.
+    fn hold_firm(&mut self, events: &mut Vec<Event>) {
+        let waiting = self.cooldowns.iter().any(|&left| left > 0.0);
+        let strengthened = self.iron > 0.0 || self.nature > 0.0;
+        if self.gear.resolve <= 0.0 || self.resolved > 0.0 || strengthened || !waiting {
+            return;
+        }
+        self.resolved = RESOLVE_EVERY;
+        for slot in 0..SLOTS {
+            let less = self.gear.resolve * self.cooldown_lengths[slot];
+            self.cooldowns[slot] = (self.cooldowns[slot] - less).max(0.0);
+            if self.cooldowns[slot] <= 0.0 {
+                self.cooldown_lengths[slot] = 0.0;
+            }
+        }
+        events.push(Event::Proc {
+            enchant: Enchant::Resolve,
+        });
+    }
+
     /// The clocks the worn enchants run on: Riposte's window closing,
-    /// Flurry's count lapsing, and how long the player has stood still.
+    /// Resolve's second passing, Flurry's count lapsing, and how long the
+    /// player has stood still.
     fn tick_gear(&mut self, moving: bool, dt: f32) {
         self.riposte = (self.riposte - dt).max(0.0);
+        self.resolved = (self.resolved - dt).max(0.0);
         if self.flurry > 0 {
             self.flurry_left -= dt;
             if self.flurry_left <= 0.0 {
@@ -2388,6 +2446,7 @@ impl Fighter {
                     }
                     self.recoil = Some((Outcome::Blocked, 0.0));
                     events.push(Event::Blocked { damage: taken });
+                    self.hold_firm(events);
                     return Outcome::Blocked;
                 }
                 self.break_guard();
@@ -3205,14 +3264,15 @@ pub enum Event {
         loot_seed: u64,
     },
     /// A worn enchant did its work on something that just happened: Riposte
-    /// on the blow after a parry, Thorns on an attacker, Slipstream on a
-    /// blow dodged, Ambush on the unaware, Flurry on reaching its full
-    /// count, and Reaver, Siphoning and Plunder on a kill, straight after
-    /// its [`Event::EnemyDied`]. The steady ones that had a hand in a blow
-    /// (Leeching, Cruel and the like: see [`strike_as`]) are told after its
-    /// [`Event::Struck`] too, for the eye alone: they make no sound. Steady
-    /// is also told as a shot takes its full share, after its
-    /// [`Event::ShotFired`].
+    /// on the blow after a parry, Thorns on an attacker, Slipstream and
+    /// Feint on a blow dodged (Feint after the [`Event::EnemyStaggered`], if
+    /// it broke the attacker's footing), Resolve on a block, Ambush on the
+    /// unaware, Flurry on reaching its full count, and Reaver, Siphoning and
+    /// Plunder on a kill, straight after its [`Event::EnemyDied`]. The steady
+    /// ones that had a hand in a blow (Leeching, Cruel and the like: see
+    /// [`strike_as`]) are told after its [`Event::Struck`] too, for the eye
+    /// alone: they make no sound. Steady is also told as a shot takes its
+    /// full share, after its [`Event::ShotFired`].
     Proc {
         enchant: Enchant,
     },
@@ -3834,9 +3894,10 @@ fn strike_as(
 /// `enemy`'s blow or charge of `damage` has reached the player, who stands
 /// `offset` from it and looks along `player_forward`: the player takes it
 /// as [`Fighter::receive`] decides, a parry throws the enemy off (see
-/// [`Enemy::parried`]) and may be answered (see [`Fighter::answer`]), and
-/// Thorns costs it a share of a blow that landed or was taken on the guard.
-/// That does not shove or unsteady it, and can be the death of it.
+/// [`Enemy::parried`]) and may be answered (see [`Fighter::answer`]), Feint
+/// unsteadies it for a blow dodged (see [`Enemy::feinted`]), and Thorns
+/// costs it a share of a blow that landed or was taken on the guard. That
+/// does not shove or unsteady it, and can be the death of it.
 fn land_on_player(
     grid: &impl TileGrid,
     enemy: &mut Enemy,
@@ -3851,6 +3912,9 @@ fn land_on_player(
     if outcome == Outcome::Parried {
         enemy.parried(events);
         fighter.answer(grid, enemy, offset, events);
+    }
+    if outcome == Outcome::Dodged && fighter.gear.feint > 0.0 {
+        enemy.feinted(fighter.gear.feint, events);
     }
     let thorns = fighter.gear.thorns;
     if thorns > 0.0 && matches!(outcome, Outcome::Hit | Outcome::Blocked) {
@@ -4266,6 +4330,7 @@ impl Combat {
         }
         self.tick_shots(grid, *player_pos, player_forward, dt, events);
         self.fighter.tick_unseen(dt, events);
+        crate::poison::pass_on(&mut self.enemies, &self.fighter, grid, events);
         crate::poison::tick(&mut self.enemies, &mut self.fighter, dt, events);
         self.tick_marks(dt);
 
@@ -5881,7 +5946,9 @@ impl Combat {
                             player_forward,
                             events,
                         );
-                        if outcome != Outcome::Dodged {
+                        // Dodged, it is stopped only by a Feint that broke
+                        // its footing.
+                        if outcome != Outcome::Dodged || e.is_staggered() {
                             e.end_charge(charge);
                             continue;
                         }
@@ -6161,8 +6228,8 @@ impl Combat {
                                 Outcome::Blocked | Outcome::Parried => fell = Some(chain.tip),
                             }
                             // The blow may have been its own undoing (a
-                            // parry, or Thorns): the chain is let go at the
-                            // top of the next tick.
+                            // parry, Feint or Thorns): the chain is let go
+                            // at the top of the next tick.
                             if !e.is_alive() || e.is_staggered() {
                                 e.chain = Some(chain);
                                 continue;
@@ -11739,6 +11806,253 @@ mod tests {
         c.fighter.receive(10.0, NORTH, NORTH, &mut events);
         assert_eq!(events, [Event::Evaded]);
         assert_eq!(c.fighter.stamina, MAX_STAMINA - DODGE_COST);
+    }
+
+    /// `kind` goes for a player who stands `far` east of it, wearing `gear`,
+    /// and dodges at it once `arrives` says its blow is all but on them.
+    /// Its footing is then what `left` makes of its full poise. Returns the
+    /// fight a moment after the blow, and what happened from the dodge on.
+    fn dodged(
+        kind: EnemyKind,
+        far: f32,
+        gear: Gear,
+        left: f32,
+        arrives: impl Fn(&Enemy, Vec2) -> bool,
+    ) -> (Combat, Vec<Event>) {
+        let g = arena();
+        let mut c = hardy(kind, Vec2::new(4.5, 6.0));
+        c.fighter.gear = gear;
+        let mut player = Vec2::new(4.5 + far, 6.0);
+        let mut ticks = 0;
+        while !arrives(&c.enemies[0], player) {
+            run(&mut c, &g, &mut player, Vec2::NEG_X, false, DT);
+            ticks += 1;
+            assert!(ticks < 600, "{kind:?} never struck");
+        }
+        c.enemies[0].poise = left * c.enemies[0].stats.poise;
+        c.enemies[0].since_hit = 0.0;
+        let west = Vec2::NEG_X;
+        let mut events = drive(&mut c, &g, &mut player, west, dodge(west), DT);
+        events.extend(run(&mut c, &g, &mut player, west, false, 0.15));
+        assert_eq!(count(&events, |e| *e == Event::Evaded), 1, "{kind:?}");
+        assert_eq!(harms(&events), 0, "{kind:?}");
+        (c, events)
+    }
+
+    /// [`dodged`] for each kind of blow an enemy lands in person: a swing,
+    /// one that springs back after it, a charge, a slam and a hook.
+    fn each_blow_dodged(gear: Gear, left: f32, check: impl Fn(EnemyKind, Combat, Vec<Event>)) {
+        let swing = |e: &Enemy, _: Vec2| e.windup_progress().is_some_and(|p| p > 0.93);
+        for (kind, far) in [(EnemyKind::Skeleton, 0.9), (EnemyKind::Spider, 0.8)] {
+            let (c, events) = dodged(kind, far, gear, left, swing);
+            check(kind, c, events);
+        }
+        let kind = EnemyKind::Ghoul;
+        let (c, events) = dodged(kind, 3.0, gear, left, |e, player| {
+            matches!(e.mind, Mind::Charging { .. })
+                && e.pos.distance(player) < e.stats.radius + player::RADIUS + CHARGE_REACH + 0.5
+        });
+        check(kind, c, events);
+        let kind = EnemyKind::TombGuardian;
+        let (c, events) = dodged(kind, 1.2, gear, left, |e, _| {
+            e.feat_progress()
+                .is_some_and(|(feat, p)| feat == Feat::Slam && p > 0.95)
+        });
+        check(kind, c, events);
+        let kind = EnemyKind::Gaoler;
+        let (c, events) = dodged(kind, 5.0, gear, left, |e, player| {
+            e.chain
+                .is_some_and(|c| c.tip.distance(player) < player::RADIUS + 0.6)
+        });
+        check(kind, c, events);
+    }
+
+    #[test]
+    fn feint_wears_at_the_footing_of_whoever_struck_and_says_so() {
+        let feint = Gear {
+            feint: 0.5,
+            ..Gear::NONE
+        };
+        each_blow_dodged(feint, 1.0, |kind, c, events| {
+            let e = &c.enemies[0];
+            let parry = if kind.is_boss_tier() {
+                PARRY_POISE
+            } else {
+                e.stats.poise
+            };
+            nearly(e.poise, e.stats.poise - 0.5 * parry);
+            assert!(!e.is_staggered(), "{kind:?}");
+            assert!(e.since_hit < 0.2, "{kind:?}");
+            let at = events.iter().position(|e| *e == Event::Evaded).unwrap();
+            assert_eq!(events[at + 1], proc(Enchant::Feint), "{kind:?}");
+            assert_eq!(count(&events, |e| *e == proc(Enchant::Feint)), 1);
+        });
+        // Nothing without it, however unsteady they are.
+        each_blow_dodged(Gear::NONE, 0.01, |kind, c, events| {
+            let e = &c.enemies[0];
+            nearly(e.poise, 0.01 * e.stats.poise);
+            assert!(!e.is_staggered(), "{kind:?}");
+            assert!(!events.iter().any(|e| matches!(e, Event::Proc { .. })));
+        });
+        // Nor for what does not come from an enemy in person.
+        let mut c = Combat::new();
+        c.fighter.gear = feint;
+        let mut player = Vec2::new(5.5, 3.5);
+        drive(&mut c, &open_room(), &mut player, NORTH, dodge(Vec2::X), DT);
+        let mut events = Vec::new();
+        c.fighter.receive(10.0, NORTH, NORTH, &mut events);
+        assert_eq!(events, [Event::Evaded]);
+    }
+
+    #[test]
+    fn a_footing_broken_by_feint_stops_whatever_kind_of_blow_it_was() {
+        let feint = Gear {
+            feint: 0.5,
+            ..Gear::NONE
+        };
+        each_blow_dodged(feint, 0.25, |kind, mut c, events| {
+            let at = events.iter().position(|e| *e == Event::Evaded).unwrap();
+            // Told of after the stagger; and before it all, but for a hook
+            // in the air, the blow itself.
+            assert!(
+                matches!(events[at + 1], Event::EnemyStaggered { kind: k, .. } if k == kind),
+                "{events:?}"
+            );
+            assert_eq!(events[at + 2], proc(Enchant::Feint), "{kind:?}");
+            let blow = |e: &Event| {
+                matches!(
+                    e,
+                    Event::EnemyBlow { reached: true, .. } | Event::EnemyFeatDone { .. }
+                )
+            };
+            assert!(
+                kind == EnemyKind::Gaoler || blow(&events[at - 1]),
+                "{events:?}"
+            );
+            // It reels for as long as a blow would have it, where it was
+            // stopped: no spring back, no flying on, no chain in hand.
+            let e = &c.enemies[0];
+            assert!(
+                matches!(e.mind, Mind::Staggered { length, .. } if length == e.stagger_time()),
+                "{kind:?}: {:?}",
+                e.mind
+            );
+            assert_eq!(sidesteps(&events), 0, "{kind:?}");
+            assert!(!e.spent && e.chain.is_none() && e.knock == Vec2::ZERO);
+            let stopped = e.pos;
+            let mut player = Vec2::new(14.5, 6.0);
+            run(&mut c, &arena(), &mut player, Vec2::NEG_X, false, 0.1);
+            assert!(c.enemies[0].is_staggered(), "{kind:?}");
+            assert_eq!(c.enemies[0].pos, stopped, "{kind:?}");
+        });
+    }
+
+    #[test]
+    fn feint_leaves_alone_the_reeling_the_dead_and_those_beyond_harm() {
+        let fresh = || dummy(Vec2::new(5.5, 3.5));
+        let reeling = Mind::Staggered {
+            t: 0.2,
+            length: 0.5,
+        };
+        let mut told = Vec::new();
+        for prepare in [
+            &(|e: &mut Enemy| e.mind = reeling) as &dyn Fn(&mut Enemy),
+            &|e| e.mind = Mind::Dying { t: 0.0 },
+            &|e| e.warded = true,
+        ] {
+            let mut e = fresh();
+            prepare(&mut e);
+            let before = e.clone();
+            e.feinted(1.0, &mut told);
+            assert_eq!(e, before);
+        }
+        assert!(told.is_empty(), "{told:?}");
+    }
+
+    /// A guard up long enough not to parry, worn with Resolve at `share`,
+    /// with both skills waited for.
+    fn resolute(share: f32) -> Fighter {
+        Fighter {
+            gear: Gear {
+                resolve: share,
+                ..Gear::NONE
+            },
+            cooldowns: [6.0, 1.0],
+            cooldown_lengths: [8.0, 20.0],
+            ..guarding(1.0)
+        }
+    }
+
+    #[test]
+    fn resolve_takes_a_share_of_each_whole_wait_off_what_is_left_and_says_so() {
+        let mut f = resolute(0.1);
+        let mut events = Vec::new();
+        f.receive(10.0, NORTH, NORTH, &mut events);
+        assert!(matches!(events[0], Event::Blocked { .. }));
+        assert_eq!(events[1..], [proc(Enchant::Resolve)]);
+        // Never below nothing, and one that is over is over.
+        nearly(f.cooldowns[0], 5.2);
+        assert_eq!((f.cooldowns[1], f.cooldown_lengths), (0.0, [8.0, 0.0]));
+
+        // Nothing without it, nor for a blow parried, too heavy for the
+        // guard, or that comes from behind it.
+        let tired = Fighter {
+            stamina: 1.0,
+            ..resolute(0.1)
+        };
+        let parrying = Fighter {
+            stance: Stance::Guarding { t: 0.0 },
+            ..resolute(0.1)
+        };
+        for (mut f, from, outcome) in [
+            (resolute(0.0), NORTH, Outcome::Blocked),
+            (parrying, NORTH, Outcome::Parried),
+            (tired, NORTH, Outcome::Hit),
+            (resolute(0.1), -NORTH, Outcome::Hit),
+        ] {
+            let mut events = Vec::new();
+            assert_eq!(f.receive(10.0, from, NORTH, &mut events), outcome);
+            assert!(!events.contains(&proc(Enchant::Resolve)), "{outcome:?}");
+            assert_eq!(f.cooldowns, [6.0, 1.0], "{outcome:?}");
+        }
+    }
+
+    #[test]
+    fn resolve_counts_one_block_a_second_and_only_one_with_a_skill_to_hurry() {
+        let blocked = |f: &mut Fighter| {
+            let mut events = Vec::new();
+            assert_eq!(f.receive(1.0, NORTH, NORTH, &mut events), Outcome::Blocked);
+            events.contains(&proc(Enchant::Resolve))
+        };
+        let mut f = resolute(0.1);
+        assert!(blocked(&mut f));
+        assert!(!blocked(&mut f));
+        nearly(f.cooldowns[0], 5.2);
+        f.tick_gear(false, RESOLVE_EVERY - DT);
+        assert!(!blocked(&mut f));
+        f.tick_gear(false, 2.0 * DT);
+        assert!(blocked(&mut f));
+        nearly(f.cooldowns[0], 4.4);
+
+        // With no skill waited for it is silent, and the second is not
+        // spent.
+        let mut f = Fighter {
+            cooldowns: [0.0; SLOTS],
+            cooldown_lengths: [0.0; SLOTS],
+            ..resolute(0.1)
+        };
+        assert!(!blocked(&mut f));
+        assert_eq!(f.resolved, 0.0);
+
+        // Nor does it work while Iron Body is up.
+        let mut f = Fighter {
+            iron: 1.0,
+            ..resolute(0.1)
+        };
+        assert!(!blocked(&mut f));
+        assert_eq!((f.cooldowns, f.resolved), ([6.0, 1.0], 0.0));
+        f.iron = 0.0;
+        assert!(blocked(&mut f));
     }
 
     #[test]

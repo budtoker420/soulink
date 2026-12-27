@@ -23,7 +23,7 @@ use crate::{
 
 /// The strength of what shows at every blow: a mote or two.
 const TOUCH: f32 = 0.4;
-/// And of each of the things a kill gives back: three.
+/// And of each of the things a kill or a block gives back: three.
 const GIFT: f32 = 0.75;
 /// Seconds between what one kill gives back and the next, and how far aside
 /// of one another they come in: three small things, not one big one.
@@ -89,9 +89,10 @@ pub(super) enum Tell {
 
 /// How `enchant` shows, if an [`Event::Proc`] of it is to be seen. Riposte
 /// and Ambush come off the enemy as the one great blow they are, Flurry's
-/// full count and Thorns' bite as less; what a kill gives back comes in to
-/// the player as it is heard, stamina, then mana, then coin; and what works
-/// at every blow is a mote or two.
+/// full count, Thorns' bite, a Contagion caught and a Feint as less; what a
+/// kill gives back comes in to the player as it is heard, stamina, then
+/// mana, then coin, and what a block does at once; and what works at every
+/// blow is a mote or two.
 ///
 /// Every enchant is named here, so a new one must say how it shows before
 /// the game builds.
@@ -99,7 +100,7 @@ pub(super) const fn tell(enchant: Enchant) -> Option<Tell> {
     Some(match enchant {
         Enchant::Riposte | Enchant::Ambush => Tell::Off(1.25),
         Enchant::Flurry => Tell::Off(1.0),
-        Enchant::Thorns => Tell::Off(0.75),
+        Enchant::Thorns | Enchant::Contagion | Enchant::Feint => Tell::Off(0.75),
         Enchant::Runed
         | Enchant::Sundering
         | Enchant::Cruel
@@ -128,6 +129,11 @@ pub(super) const fn tell(enchant: Enchant) -> Option<Tell> {
             aside: -GIFT_ASIDE,
         },
         Enchant::Slipstream => Tell::Past(1.0),
+        Enchant::Resolve => Tell::Drawn {
+            strength: GIFT,
+            wait: 0.0,
+            aside: 0.0,
+        },
         // Seen by other ways: with a potion drunk ([`World::drunk`]), and
         // while it mends ([`World::stir_magic`]).
         Enchant::Mending | Enchant::Vigil => return None,
@@ -138,21 +144,41 @@ pub(super) const fn tell(enchant: Enchant) -> Option<Tell> {
 }
 
 /// Whom the enchant told of at `events[i]` did its work on: the last struck
-/// or slain before it, or for Thorns, told of before they bite, the next.
-/// None for a shot only now loosed.
+/// or slain before it; for Thorns, told of before they bite, the next; for
+/// Contagion, told of before it is caught, whoever catches it; and for what
+/// answers a blow dodged or blocked, whoever dealt it. None for a shot only
+/// now loosed, a blocked one, or a hook, which nothing in its tick tells of.
 fn done_to(events: &[Event], i: usize) -> Option<(EnemyKind, Vec2)> {
     let struck = |e: &Event| match *e {
         Event::Struck { kind, pos } | Event::EnemyDied { kind, pos, .. } => Some(Some((kind, pos))),
         Event::ShotFired { .. } => Some(None),
         _ => None,
     };
-    let thorns = Event::Proc {
-        enchant: Enchant::Thorns,
+    let (before, after) = events.split_at(i);
+    let enchant = match events[i] {
+        Event::Proc { enchant } => Some(enchant),
+        _ => None,
     };
-    if events[i] == thorns {
-        events[i..].iter().find_map(struck).flatten()
-    } else {
-        events[..i].iter().rev().find_map(struck).flatten()
+    match enchant {
+        Some(Enchant::Thorns) => after.iter().find_map(struck).flatten(),
+        Some(Enchant::Contagion) => after.iter().find_map(|e| match *e {
+            Event::Poisoned { kind, pos, .. } | Event::Marked { kind, pos } => Some((kind, pos)),
+            _ => None,
+        }),
+        Some(Enchant::Feint | Enchant::Resolve) => before.iter().rev().find_map(|e| match *e {
+            Event::EnemyBlow {
+                kind,
+                pos,
+                reached: true,
+            }
+            | Event::EnemyFeatDone {
+                feat: Feat::Slam,
+                kind,
+                pos,
+            } => Some((kind, pos)),
+            _ => None,
+        }),
+        _ => before.iter().rev().find_map(struck).flatten(),
     }
 }
 

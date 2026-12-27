@@ -169,7 +169,8 @@ pub enum SoundId {
     RageShort,
     /// A Powersurge taking a kill by magic: a brief bright shimmer.
     Surge,
-    /// Riposte's blow after a parry landing: a thin steel ring, rising.
+    /// Riposte's blow after a parry landing, or a Feint: a thin steel ring,
+    /// rising.
     Riposte,
     /// Thorns biting an attacker: a dry, splintering rasp.
     Thorns,
@@ -179,7 +180,7 @@ pub enum SoundId {
     Siphon,
     /// Ambush's blow on the unaware: a deep hollow knock under the hit.
     Ambush,
-    /// Flurry at its full count: a ratchet wound tight.
+    /// Flurry at its full count, or Resolve: a ratchet wound tight.
     Flurry,
     /// Plunder's kill paying more: a coin flicked and caught.
     Plunder,
@@ -274,8 +275,8 @@ pub enum SoundId {
     HeaveTroll,
     /// A Cave Troll brought down: a groan, and a hill falling.
     DeathTroll,
-    /// The Swashbuckler's flintlock fired: the pan, the crack of the charge,
-    /// and a boom that rolls on and runs off down the halls.
+    /// The Swashbuckler's flintlock fired: a crack and a deep bang, and its
+    /// echo running off down the halls.
     Gunshot,
     /// The flintlock loaded again: its cock drawn back, two small clicks.
     FlintlockReady,
