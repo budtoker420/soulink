@@ -45,6 +45,7 @@ use crate::{
     sound::{Cue, Handling, SoundId, handle_cue, refused_cue},
     textures::panels,
     trainer_ui::{KEY_GAP, SKILL_TAG, boxed_rect, draw_boxed, key_tag, skill_facts, skill_wait},
+    training,
     traits::{self, Trait},
     trim,
 };
@@ -1736,16 +1737,10 @@ pub(crate) fn perk_mark_rect(x: f32, ty: f32, k: f32) -> Rect {
 /// passive do, and the enchants worn.
 fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
     let k = l.k();
-    let gifts = gifts_layout_with(l, &gifts(ch), &enchants::worn(&ch.inventory));
+    let gifts = gifts_over(l, ch);
     let head = l.p(32.0, 398.0);
     l.title().draw(ui, head.x, head.y, GOLD, "Perks");
-    let trainable = ch
-        .perks
-        .iter()
-        .filter(|p| p.state == PerkState::Trainable)
-        .count();
-    if trainable > 0 {
-        let note = format!("{trainable} ready to train in town");
+    if let Some(note) = perks_note(ch) {
         let right = l.p(616.0, 0.0).x;
         l.label()
             .draw_right(ui, right, head.y + 5.0 * k, DIM_TEXT, &note);
@@ -1763,11 +1758,11 @@ fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
         l.body().draw_centered(ui, c.x, y, FAINT, "No perks yet");
         return;
     }
-    let list = perk_list_in(l, area, ch.perks.len());
+    let list = perk_list_in(l, area, &perks_on_show(ch));
     let label = l.label();
     for row in &list.rows {
         let perk = &ch.perks[row.index];
-        let def = crate::training::def_of(ch, row.index);
+        let def = training::def_of(ch, row.index);
         // The perk's sigil, as the trainer shows it: a dim silhouette
         // while it is locked; a skill's in a frame, as a key's slot.
         let m = row.mark;
@@ -1796,6 +1791,45 @@ fn draw_perks(ui: &mut Ui, l: &Layout, ch: &Character) {
     }
 }
 
+/// Which of `ch`'s perks the list shows, by index: those everyone of the
+/// class learns, the one learned of each pick ([`training::rival`]), and the
+/// two of the first pick open to them. What is closed or out of reach is not
+/// there.
+fn perks_on_show(ch: &Character) -> Vec<usize> {
+    let n = ch.perks.len();
+    let stands = |i: usize, state: PerkState| ch.perks[i].state == state;
+    let open =
+        (0..n).find(|&i| stands(i, PerkState::Trainable) && training::rival(ch.class, i).is_some());
+    (0..n)
+        .filter(|&i| {
+            let rival = training::rival(ch.class, i);
+            stands(i, PerkState::Trained)
+                || rival.is_none()
+                || open.is_some_and(|o| i == o || rival == Some(o))
+        })
+        .collect()
+}
+
+/// What the perks' heading says at its right: how many can be learned, a
+/// pick counted once; or, with all the others learned, when the next pick
+/// comes.
+fn perks_note(ch: &Character) -> Option<String> {
+    let at = |i: usize| ch.perks[i].state;
+    let ready = (0..ch.perks.len())
+        .filter(|&i| at(i) == PerkState::Trainable)
+        .filter(|&i| training::rival(ch.class, i).is_none_or(|r| r > i))
+        .count();
+    if ready > 0 {
+        return Some(format!("{ready} ready to train in town"));
+    }
+    let next = (0..ch.perks.len()).find(|&i| matches!(at(i), PerkState::Locked(_)))?;
+    training::rival(ch.class, next)?;
+    match at(next) {
+        PerkState::Locked(level) => Some(format!("Next pick at level {level}")),
+        _ => None,
+    }
+}
+
 /// The frame round a skill's sigil on the sheet, in each state: as the
 /// trainer frames its wells.
 fn skill_frame(state: PerkState) -> Color {
@@ -1819,7 +1853,7 @@ pub(crate) struct PerkForm {
 }
 
 /// From the roomiest to the tightest: the list takes the first that shows
-/// all of a class's perks, two columns of them, under what the trait, the
+/// all there are to show, two columns of them, under what the trait, the
 /// passive and the enchants worn need.
 const PERK_FORMS: [PerkForm; 3] = [
     PerkForm {
@@ -1895,15 +1929,23 @@ pub(crate) struct PerkList {
 /// `ch`'s perks list as the sheet lays it out, under the trait, the
 /// passive and the enchants worn.
 pub(crate) fn perk_list(l: &Layout, ch: &Character) -> PerkList {
-    let gifts = gifts_layout_with(l, &gifts(ch), &enchants::worn(&ch.inventory));
-    perk_list_in(l, gifts.perks, ch.perks.len())
+    perk_list_in(l, gifts_over(l, ch).perks, &perks_on_show(ch))
 }
 
-/// A list of `n` perks laid out in `area`, the top of the perks plate:
+/// The trait, the passive and the enchants worn of `ch`, laid out so that
+/// the perks on show keep the rows they need, if there is any way to.
+fn gifts_over(l: &Layout, ch: &Character) -> GiftsLayout {
+    let rows = perks_on_show(ch).len().div_ceil(2).max(PERK_ROWS_KEPT);
+    gifts_layout_with(l, &gifts(ch), &enchants::worn(&ch.inventory), rows)
+}
+
+/// The perks `on`, by index, laid out in `area`, the top of the perks plate:
 /// two columns, the left filled first, in the roomiest form that shows them
-/// all; if none does, as many as the roomiest shows and "+N more".
-fn perk_list_in(l: &Layout, area: Rect, n: usize) -> PerkList {
+/// all; if none does, as many as the tightest shows, the first of them left
+/// out, and "+N more".
+fn perk_list_in(l: &Layout, area: Rect, on: &[usize]) -> PerkList {
     let k = l.k();
+    let n = on.len();
     let r = l.perks;
     let need = n.div_ceil(2).max(1);
     let top = 6.0 * k;
@@ -1911,8 +1953,9 @@ fn perk_list_in(l: &Layout, area: Rect, n: usize) -> PerkList {
     let (form, rows) = match PERK_FORMS.iter().find(|f| fits(f)) {
         Some(f) => (*f, need),
         None => {
-            let rows = ((area.h - 8.0 * k) / (PERK_ROW * k)).floor().max(1.0) as usize;
-            (PERK_FORMS[0], rows)
+            let f = PERK_FORMS[PERK_FORMS.len() - 1];
+            let rows = ((area.h - top - f.depth(l)) / (f.pitch * k)).floor() + 1.0;
+            (f, rows.max(1.0) as usize)
         }
     };
     let pitch = form.pitch * k;
@@ -1934,7 +1977,7 @@ fn perk_list_in(l: &Layout, area: Rect, n: usize) -> PerkList {
             let rule = (row + 1 < per_col && i + 1 < shown)
                 .then(|| Rect::new(x, y + pitch - k, right - x, k));
             PerkRow {
-                index: i,
+                index: on[n - shown + i],
                 rect: Rect::new(left + 4.0 * k, y + reach_top, col_w - 8.0 * k, reach),
                 mark: Rect::new(x - 6.0 * k, y + form.mark * k, side, side),
                 text_x: x + 16.0 * k,
@@ -2039,7 +2082,7 @@ pub(crate) fn perk_status(ch: &Character, i: usize) -> StatusText {
         PerkState::Closed => (FAINT, ("You chose the other".to_string(), FAINT)),
     };
     let mut tags = Vec::new();
-    let detail = match crate::training::def_of(ch, i) {
+    let detail = match training::def_of(ch, i) {
         Some(def) => match def.skill {
             Some(skill) => {
                 tags.push((key_tag(skill), GOLD));
@@ -2258,10 +2301,10 @@ const ENCHANT_MAX_LINES: usize = 3;
 /// Air between one enchant and the next on a line of the sheet, at the
 /// design size: two spaces' worth, so a name and its total read as one.
 const ENCHANT_CHIP_GAP: f32 = 14.0;
-/// What the perks must keep of the plate, at the design size: three of the
-/// tightest rows and the air over them (two of the roomiest), so a class's
-/// six perks and skills still show.
-const PERKS_KEEP: f32 = 6.0 + 3.0 * PERK_ROW_TIGHT;
+/// The tightest rows the perks must keep of the plate, with the air over
+/// them (two of the roomiest), so the six perks and skills everyone of a
+/// class learns still show.
+const PERK_ROWS_KEPT: usize = 3;
 
 /// An enchant's total as the sheet shows it, in its own unit: "15%", "+3".
 pub(crate) fn worn_value(e: &Enchantment) -> String {
@@ -2284,13 +2327,18 @@ pub(crate) fn strongest_first(worn: &Worn) -> Vec<Enchantment> {
 /// Lays `gifts` out along the bottom of the perks plate, one under the
 /// other across its width, and leaves the rest of the plate to the perks.
 pub(crate) fn gifts_layout(l: &Layout, gifts: &[Gift]) -> GiftsLayout {
-    gifts_layout_with(l, gifts, &Worn::NONE)
+    gifts_layout_with(l, gifts, &Worn::NONE, PERK_ROWS_KEPT)
 }
 
 /// [`gifts_layout`] with the enchants in `worn` under the trait and the
-/// passive, on as many lines as the perks can spare (at least one, at most
-/// [`ENCHANT_MAX_LINES`]).
-pub(crate) fn gifts_layout_with(l: &Layout, gifts: &[Gift], worn: &Worn) -> GiftsLayout {
+/// passive, on as many lines as the perks can spare of `rows` of theirs (at
+/// least one, at most [`ENCHANT_MAX_LINES`]).
+pub(crate) fn gifts_layout_with(
+    l: &Layout,
+    gifts: &[Gift],
+    worn: &Worn,
+    rows: usize,
+) -> GiftsLayout {
     let r = l.perks;
     if gifts.is_empty() && worn.is_empty() {
         return GiftsLayout {
@@ -2371,7 +2419,8 @@ pub(crate) fn gifts_layout_with(l: &Layout, gifts: &[Gift], worn: &Worn) -> Gift
         if !placed.is_empty() {
             y += GIFT_GAP * k;
         }
-        let spare = r.h - GIFT_PAD * k - (GIFT_RULE_GAP + 1.0) * k - PERKS_KEEP * k - y;
+        let keep = 6.0 + rows as f32 * PERK_ROW_TIGHT;
+        let spare = r.h - GIFT_PAD * k - (GIFT_RULE_GAP + 1.0) * k - keep * k - y;
         let lines =
             (((spare + GIFT_LEADING * k) / step).floor().max(1.0) as usize).min(ENCHANT_MAX_LINES);
         let block = enchants_block(l, worn, x, right, y, lines);
@@ -3290,21 +3339,45 @@ pub(crate) fn status_lines(
     match message {
         Some(m) => body.draw(ui, x, line2, BLOOD_BRIGHT, &body.fit(m, right - x)),
         None => {
-            let mut detail_max = right - x;
-            if let Some((note, color)) = note {
+            let words = note.as_ref().map(|(words, _)| words.as_str());
+            let (words, lt, lines) = status_detail(l, right - x, &detail, words);
+            if let Some((_, color)) = note {
                 let label = l.label();
-                let note = label.fit(&note, (right - x) * 0.4);
-                label.draw_right(ui, right, line2 + 5.0 * k, color, &note);
-                detail_max -= label.width(&note) + gap * 2.0;
+                label.draw_right(ui, right, line2 + 5.0 * k, color, &words);
             }
-            // Long summaries drop to the small lettering rather than lose
-            // their end.
-            let lt = status_detail_lettering(l, &detail, detail_max);
-            let y = if lt == body { line2 } else { line2 + 5.0 * k };
-            lt.draw(ui, x, y, DIM_TEXT, &lt.fit(&detail, detail_max));
+            let y = match lines.len() {
+                _ if lt == body => line2,
+                0 | 1 => line2 + 5.0 * k,
+                _ => line2 - 3.0 * k,
+            };
+            for (i, line) in lines.iter().enumerate() {
+                lt.draw(ui, x, y + i as f32 * 11.0 * k, DIM_TEXT, line);
+            }
         }
     }
 }
+
+/// A status bar's `detail` as it is written in `room` pixels beside `note`,
+/// and that note as it fits. A long one drops to the small lettering, and to
+/// two lines of it, rather than lose its end.
+pub(crate) fn status_detail(
+    l: &Layout,
+    room: f32,
+    detail: &str,
+    note: Option<&str>,
+) -> (String, Lettering, Vec<String>) {
+    let note = note.map_or(String::new(), |note| l.label().fit(note, room * 0.4));
+    let left = match note.as_str() {
+        "" => room,
+        note => room - l.label().width(note) - 20.0 * l.k(),
+    };
+    let lt = status_detail_lettering(l, detail, left);
+    let lines = wrap_text(lt, detail, left, DETAIL_LINES);
+    (note, lt, lines)
+}
+
+/// Lines of the small lettering a status bar has room for under its title.
+pub(crate) const DETAIL_LINES: usize = 2;
 
 /// The lettering and gap for the status bar's comparison `tag` in a bar
 /// `room` pixels wide: full size, or small if it would take more than
@@ -6419,7 +6492,7 @@ mod tests {
         );
 
         let l = Layout::new(DESIGN_W, DESIGN_H);
-        let g = gifts_layout_with(&l, &gifts(&ch), &worn);
+        let g = gifts_layout_with(&l, &gifts(&ch), &worn, PERK_ROWS_KEPT);
         let block = g.enchants.expect("the enchants worn");
         assert_eq!((block.shown, block.worn), (4, 4));
         let words: Vec<(&str, Color)> = block
@@ -6446,7 +6519,7 @@ mod tests {
         let rule = g.rule.expect("a rule");
         assert!(block.bounds.y > rule.bottom());
         // Nothing worn, nothing said, and the perks keep the plate.
-        let bare = gifts_layout_with(&l, &[], &Worn::NONE);
+        let bare = gifts_layout_with(&l, &[], &Worn::NONE, PERK_ROWS_KEPT);
         assert!(bare.enchants.is_none() && bare.rule.is_none());
         assert_eq!(bare.perks, l.perks);
     }
@@ -6454,7 +6527,7 @@ mod tests {
     /// `ch` with their class's whole list of perks and skills, standing as
     /// `state` has each (by its index) stand.
     fn with_perks(mut ch: Character, state: impl Fn(usize) -> PerkState) -> Character {
-        ch.perks = crate::training::catalogue(ch.class)
+        ch.perks = training::catalogue(ch.class)
             .iter()
             .enumerate()
             .map(|(i, d)| crate::items::Perk {
@@ -6467,11 +6540,14 @@ mod tests {
 
     #[test]
     fn every_class_s_perks_and_skills_show_under_all_the_sheet_holds() {
+        // The six everyone learns, and the picks after them out of reach.
+        const PICK: PerkState = PerkState::Locked(training::PICK_LEVELS[0]);
         let mixes: [fn(usize) -> PerkState; 4] = [
-            |_| PerkState::Trained,
-            |_| PerkState::Trainable,
+            |i| if i < 6 { PerkState::Trained } else { PICK },
+            |i| if i < 6 { PerkState::Trainable } else { PICK },
             |i| PerkState::Locked(10 + i as u32),
             |i| match i % 3 {
+                _ if i >= 6 => PICK,
                 0 => PerkState::Trained,
                 1 => PerkState::Trainable,
                 _ => PerkState::Locked(9),
@@ -6487,17 +6563,17 @@ mod tests {
                     for mix in mixes {
                         let ch = with_perks(ch.clone(), mix);
                         let what = format!("{w}x{h} {:?} {:?}", ch.class, ch.run_trait);
-                        let g = gifts_layout_with(&l, &gifts(&ch), &enchants::worn(&ch.inventory));
+                        let g = gifts_over(&l, &ch);
                         let list = perk_list(&l, &ch);
                         forms.insert(PERK_FORMS.iter().position(|f| *f == list.form));
                         // All of them, none left over.
-                        assert_eq!(list.rows.len(), ch.perks.len(), "{what}");
+                        assert_eq!(list.rows.len(), 6, "{what}");
                         assert!(list.more.is_none(), "{what}");
                         let floor = g.rule.map_or(inside.bottom(), |r| r.y);
                         let label = l.label();
                         for (n, row) in list.rows.iter().enumerate() {
                             let perk = &ch.perks[row.index];
-                            let def = crate::training::def_of(&ch, row.index).expect("known");
+                            let def = training::def_of(&ch, row.index).expect("known");
                             let t = perk_texts(&l, list.form, row, perk, def.skill);
                             let mut pieces = vec![(row.mark.inset(-k), "sigil")];
                             pieces.push((t.name, "name"));
@@ -6551,6 +6627,69 @@ mod tests {
     }
 
     #[test]
+    fn the_picks_show_once_they_are_made_or_open() {
+        let of = |level: u32, side: usize| {
+            let mut ch = Character::new("Test", Class::Monk);
+            ch.level = level;
+            training::learn_all(&mut ch, side);
+            ch
+        };
+        let names = |ch: &Character| -> Vec<String> {
+            let on = perks_on_show(ch);
+            on.iter().map(|&i| ch.perks[i].name.clone()).collect()
+        };
+        // Out of reach they are a word in the heading, and no row.
+        let ch = of(9, 0);
+        assert_eq!(perks_on_show(&ch), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(perks_note(&ch).as_deref(), Some("Next pick at level 11"));
+        // Open, both do, and count once; and only the first that is.
+        let mut ch = of(9, 0);
+        ch.level = 14;
+        training::refresh(&mut ch);
+        assert_eq!(names(&ch)[6..], ["Returning Tide", "Rooted"]);
+        assert_eq!(perks_note(&ch).as_deref(), Some("2 ready to train in town"));
+        // Made, the one learned stands alone, and is itself for the mouse.
+        for side in 0..2 {
+            let ch = of(20, side);
+            let on = perks_on_show(&ch);
+            assert_eq!(on.len(), 10);
+            assert!(on.iter().all(|&i| ch.perks[i].state == PerkState::Trained));
+            assert_eq!(perks_note(&ch), None);
+            for (w, h) in SIZES {
+                let l = Layout::new(w, h);
+                let mut s = InventoryScreen::new();
+                s.draw(&mut Ui::new(w, h), &ch, 1);
+                let list = perk_list(&l, &ch);
+                assert!(list.more.is_none(), "{w}x{h}");
+                for row in &list.rows {
+                    let mut ch = ch.clone();
+                    let at = Some(row.rect.center());
+                    s.update(&mut ch, &press(|p| p.cursor = at), 0.016);
+                    assert_eq!(s.hovered_perk(), Some(row.index), "{w}x{h}");
+                }
+            }
+        }
+        // Crowded out by all the sheet can hold, it is the first learned
+        // that are left out, and counted.
+        for (w, h) in SIZES {
+            let l = Layout::new(w, h);
+            for base in every_gift_case() {
+                let mut ch = wearing(base, amulet_of_everything(90));
+                ch.level = 20;
+                training::learn_all(&mut ch, 1);
+                let list = perk_list(&l, &ch);
+                let floor = gifts_over(&l, &ch).perks.bottom();
+                assert!(list.rows.iter().all(|r| r.rect.bottom() <= floor));
+                let last = list.rows.last().map(|r| r.index);
+                assert_eq!(last, perks_on_show(&ch).last().copied());
+                let more = list.more.map_or(0, |(n, _)| n);
+                assert_eq!(list.rows.len() + more, 10);
+                assert!(list.rows.len() >= 5, "{w}x{h} {:?}", ch.class);
+            }
+        }
+    }
+
+    #[test]
     fn hovering_a_perk_describes_it() {
         for (w, h) in [(1280, 720), (2560, 1440)] {
             let base = crate::items::sample_character(Class::Ranger, 1);
@@ -6561,7 +6700,7 @@ mod tests {
                     PerkState::Locked(9)
                 }
             });
-            let defs = crate::training::catalogue(ch.class);
+            let defs = training::catalogue(ch.class);
             let skill = defs
                 .iter()
                 .position(|d| d.skill.is_some())
@@ -6572,7 +6711,7 @@ mod tests {
             let l = Layout::new(w, h);
             let list = perk_list(&l, &ch);
             let at = |i: usize| list.rows.iter().find(|r| r.index == i).expect("shown").rect;
-            for i in 0..ch.perks.len() {
+            for i in 0..list.rows.len() {
                 s.update(&mut ch, &press(|p| p.cursor = Some(at(i).center())), 0.016);
                 assert_eq!(s.hovered_perk(), Some(i), "{w}x{h}");
                 let mut ui = Ui::new(w, h);
@@ -6619,7 +6758,7 @@ mod tests {
                 let ch = wearing(ch, amulet_of_everything(90));
                 let worn = enchants::worn(&ch.inventory);
                 assert_eq!(worn.iter().count(), Enchant::ALL.len());
-                let g = gifts_layout_with(&l, &gifts(&ch), &worn);
+                let g = gifts_layout_with(&l, &gifts(&ch), &worn, PERK_ROWS_KEPT);
                 let what = format!("{w}x{h} {:?} {:?}", ch.class, ch.run_trait);
                 let block = g.enchants.as_ref().expect("the enchants worn");
                 let b = block.bounds;
