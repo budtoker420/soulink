@@ -223,10 +223,10 @@ mod tests {
         };
         let steady = Mind::Recovering { t: 0.0 };
         for (kind, mind, health, dies) in [
-            (EnemyKind::Skeleton, reeling, 199.0, true),
-            (EnemyKind::Skeleton, reeling, 201.0, false),
-            (EnemyKind::Skeleton, steady, 199.0, false),
-            (EnemyKind::TombGuardian, reeling, 199.0, false),
+            (EnemyKind::Skeleton, reeling, 333.0, true),
+            (EnemyKind::Skeleton, reeling, 334.0, false),
+            (EnemyKind::Skeleton, steady, 333.0, false),
+            (EnemyKind::TombGuardian, reeling, 333.0, false),
         ] {
             let mut c = among(&["executioner"], &[]);
             let mut e = foe(kind, before(1.0));

@@ -34,7 +34,7 @@ pub const WARD_TIME: f32 = 6.0;
 pub const CHILL: f32 = 0.3;
 pub const CHILL_BOSS: f32 = 0.1;
 /// A dose of Bleeding, a second, as a share of the weapon's damage a second.
-pub const BLEED_DOSE: f32 = 0.05;
+pub const BLEED_DOSE: f32 = 0.03;
 /// Seconds after the last hit before a row of hits is over.
 pub const STREAK_WINDOW: f32 = 4.0;
 /// Seconds in which the next blow finds its mark as if unaware
@@ -185,7 +185,8 @@ pub enum Does {
     Chill(f32),
     Mark(f32),
     Stagger,
-    /// Driven back as by a Palm Strike, and slammed by what it meets.
+    /// Driven back as by a Palm Strike, if not so far, and slammed by what
+    /// it meets as hard as a finisher strikes.
     Hurl,
     // Round where it happened.
     /// A blast this wide, of this many seconds of the weapon's attacking.
@@ -721,9 +722,9 @@ impl Fighter {
                     return false;
                 }
                 let dir = e.knock.normalize_or_zero();
-                e.knock = dir * monk::PALM_DRIVE;
+                e.knock = dir * monk::HURL_DRIVE;
                 e.knock_left = KNOCK_TIME;
-                e.hurled = self.weapon.damage;
+                e.hurled = self.weapon.damage * Stroke::Finisher.damage() * monk::SLAM_DAMAGE;
                 true
             }),
         }

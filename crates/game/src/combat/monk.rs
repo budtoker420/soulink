@@ -26,6 +26,9 @@ pub const PALM_IMPACT: f32 = 65.0;
 /// Palm Strike: how far it drives its mark, in tiles, if nothing stops it.
 /// A sub-boss or boss is never moved.
 pub const PALM_DRIVE: f32 = 2.0;
+/// Open Palm: how far the third blow of a chain drives its mark: not so far
+/// that the next chain has to go after it.
+pub const HURL_DRIVE: f32 = 1.0;
 /// Palm Strike: one stopped short is dealt this many times the strike's
 /// own damage again (and it is reeling, which makes that more).
 pub const SLAM_DAMAGE: f32 = 1.0;
@@ -62,9 +65,9 @@ pub(super) const ROOTED_COST: f32 = 0.5;
 /// Falling Stones: how wide the ground bursts round a slam, in tiles, and
 /// how many seconds of the weapon's attacking it deals.
 const STONES_RADIUS: f32 = 2.0;
-const STONES_CASTING: f32 = 0.75;
+const STONES_CASTING: f32 = 0.5;
 /// Empty Vessel: the share of what Iron Body holds that heals as it ends.
-const VESSEL_SHARE: f32 = 0.25;
+const VESSEL_SHARE: f32 = 0.5;
 
 /// What stopped an enemy a Palm Strike was driving back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -970,7 +973,7 @@ mod passives {
             (c.enemies[0].pos.distance(HERE) - 1.0, events)
         };
         let (driven, events) = far(&["open-palm"], Stroke::Finisher, EnemyKind::Skeleton);
-        assert!((driven - PALM_DRIVE).abs() < 0.01, "{driven}");
+        assert!((driven - HURL_DRIVE).abs() < 0.01, "{driven}");
         assert_eq!(told(&events, "open-palm"), 1);
         for (keys, stroke, kind) in [
             (&["open-palm"][..], LIGHT, EnemyKind::Skeleton),
@@ -981,16 +984,16 @@ mod passives {
             assert!(driven < 0.5, "{kind:?} {stroke:?}: {driven}");
             assert_eq!(told(&events, "open-palm"), 0);
         }
-        // Into another, and it takes the weapon's own blow again and the
-        // other half of it.
-        let mut c = among(&["open-palm"], &[before(0.9), before(2.6)]);
+        // Into another, and it takes the blow again and the other half of
+        // it.
+        let mut c = among(&["open-palm"], &[before(0.9), before(2.1)]);
         swing(&mut c, Stroke::Finisher);
         let blow = lost(&c.enemies[0]);
         let events = go(&mut c, Controls::default(), 2.0 * KNOCK_TIME);
         let slam = |e: &&Event| matches!(e, Event::Slammed { .. });
         assert_eq!(events.iter().filter(slam).count(), 1);
-        nearly(lost(&c.enemies[0]) - blow, 10.0 * SLAM_DAMAGE);
-        nearly(lost(&c.enemies[1]), 10.0 * SLAM_SHARE);
+        nearly(lost(&c.enemies[0]) - blow, blow * SLAM_DAMAGE);
+        nearly(lost(&c.enemies[1]), blow * SLAM_SHARE);
     }
 
     #[test]
@@ -1009,9 +1012,9 @@ mod passives {
             assert_eq!(f.receive(5.0, NORTH, NORTH, &mut events), Outcome::Dodged);
         }
         nearly(c.fighter.quickness(), 0.2);
-        // Once a dodge, and for two seconds.
+        // Once a dodge, and for three seconds.
         assert_eq!(told(&events, "light-step"), 1);
-        go(&mut c, Controls::default(), 2.0 + DT);
+        go(&mut c, Controls::default(), 3.0 + DT);
         assert_eq!(c.fighter.quickness(), 0.0);
     }
 
@@ -1148,7 +1151,7 @@ mod passives {
     #[test]
     fn empty_vessel_mends_by_what_is_held_as_iron_body_ends() {
         for (keys, pent, mended) in [
-            (&["empty-vessel"][..], 20.0, 5.0),
+            (&["empty-vessel"][..], 20.0, 10.0),
             (&["empty-vessel"], 0.0, 0.0),
             (&[], 20.0, 0.0),
         ] {

@@ -239,9 +239,9 @@ const BARBARIAN: &[PerkDef] = &[
     PerkDef {
         key: "executioner",
         name: "Executioner",
-        description: "Staggered enemies below a fifth of their health die to any blow, but for bosses.",
+        description: "Staggered enemies below a third of their health die to any blow, but for bosses.",
         sigil: Sigil::Executioner,
-        rules: &[Rule::Slay(By::Any, [If::Staggered, If::Weak(0.2)])],
+        rules: &[Rule::Slay(By::Any, [If::Staggered, If::Weak(1.0 / 3.0)])],
         ..pick(2)
     },
     PerkDef {
@@ -555,12 +555,12 @@ const MONK: &[PerkDef] = &[
     PerkDef {
         key: "light-step",
         name: "Light Step",
-        description: "Walks and runs 6% faster. A blow dodged quickens you by 20% for 2 seconds.",
+        description: "Walks and runs 6% faster. A blow dodged quickens you by 20% for 3 seconds.",
         sigil: Sigil::LightStep,
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::Movement(0.06)],
-        rules: &[Rule::On(on(When::Slipped, Does::Quicken(0.2, 2.0)))],
+        rules: &[Rule::On(on(When::Slipped, Does::Quicken(0.2, 3.0)))],
         skill: None,
     },
     teaches(
@@ -628,7 +628,7 @@ const MONK: &[PerkDef] = &[
     PerkDef {
         key: "empty-vessel",
         name: "Empty Vessel",
-        description: "As Iron Body ends, a quarter of what it holds heals you.",
+        description: "As Iron Body ends, half of what it holds heals you.",
         sigil: Sigil::EmptyVessel,
         rules: &[Rule::Twist(Twist::EmptyVessel)],
         ..pick(2)
@@ -1070,7 +1070,7 @@ const SWASHBUCKLER: &[PerkDef] = &[
         description: "Every hit on a bleeding enemy opens the wound further.",
         sigil: Sigil::ThousandCuts,
         rules: &[Rule::On(
-            on(When::Landed, Does::Bleed(1))
+            on(When::Landed, Does::Bleed(2))
                 .by(By::Swing)
                 .given(If::Bleeding),
         )],
