@@ -27,7 +27,8 @@ You need:
   - Windows 10 or 11, 64-bit
   - A graphics card that supports Direct3D 12
 
-If nothing opens, start it from a terminal (PowerShell or Command Prompt)
+If the game has to stop, a message box says why. If nothing opens and
+there is no box, start it from a terminal (PowerShell or Command Prompt)
 in this folder: it says there what went wrong.
 
 
@@ -55,11 +56,17 @@ CONTROLS
   F11 or Alt+Enter    Fullscreen, and back to a window (also a setting on
                       the pause screen; the game remembers it)
 
+The game pauses by itself when you switch to another window.
+
 In the inventory:
 
   Left click          Pick up or put down
   Right click         Equip or use
   Shift + right click Drop
+
+In the shops and at the trainer:
+
+  Left click          Choose; click again to buy, sell or train
 
 On the character screen:
 
@@ -79,11 +86,31 @@ rest, every minute, and when you close it. Each character has its own save.
 Death deletes it, unless the character was made with permadeath off: then
 you wake in town with everything you carried, but your coin is gone.
 
-Characters from 0.2.0 carry over with their gear and coin. One saved part
-way through a floor begins that floor again, once, at its entrance.
+A character is played in one copy of the game at a time. A second copy says
+who is being played, and will not carry them on or delete them. 0.3.0 does
+not check, so do not have the same character open in both versions.
 
-A character made with permadeath off should not be opened in 0.2.0: the
-older version does not know of the switch, and death there is the end.
+Characters from 0.3.0 carry over with their gear and coin, on the floor
+they were on as they left it. Once in a great while that floor has shifted:
+you begin it again at its entrance, and the game says so. What lay on it is
+gone, the slain stand again and the chests are shut. A floor saved part way
+through in 0.2.0 always begins again so, once.
+
+A character played in 0.4.0 can still be opened in 0.3.0. One made with
+permadeath off should not be opened in 0.2.0: that version does not know of
+the switch, and death there is the end.
+
+A save the game cannot read is listed last, in grey, with the reason. It is
+left alone unless you delete it there.
+
+
+DISCORD
+-------
+
+If Discord is running on this PC, your profile there shows that you are
+playing, with your class and level, where you are and for how long. This is
+on to begin with: "Discord" on the pause screen turns it off. The game
+itself contacts no server.
 
 
 WHAT IS IN THIS VERSION
