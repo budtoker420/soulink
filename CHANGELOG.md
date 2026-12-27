@@ -6,6 +6,35 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
+## Unreleased
+
+### 27 December 2026
+
+#### The whole game sounds heavier
+
+- **Every weapon bites in its own way.** A sword, an axe, a mace, a dagger and
+  a fist each have a sound of their own over the flesh, bone or armour they
+  strike. A chain climbs in pitch with each blow, and its finisher and a heavy
+  land lower and fuller.
+- **A killing blow is heard**, bigger for an elite and biggest for a boss, and
+  a heavy creaks as it is drawn back.
+- **Creatures cry out in pain**, each kind in its own voice, and their feet
+  are heard: bones, claws, boots and a giant's tread, so what is behind you
+  can be heard coming. A body falls when it dies.
+- **Your own footsteps follow the ground**: stone, boards, cave grit, burnt
+  rock and [Town]'s cobbles. Plate, mail and leather shift as you walk, and
+  more in a dodge.
+- **Your heart is heard below 30% health**, faster the nearer you are to
+  death.
+- **Rare, epic and legendary finds land with a sound of their own**, each
+  longer and deeper than the last. You will know a legendary.
+- **Things sound like what they are made of** when picked up, put on, dropped
+  or traded, and the pack and the menus answer the hand.
+- **Arrows, blocks, parries, spells, doors, gates, levers, smashed barrels and
+  urns, potions, chests and a new level** are all reworked: a sharper crack,
+  more body and more weight.
+- The dungeon's own noise dips for a moment under a loud blow.
+
 ## 0.5.1, pre-alpha (27 December 2026)
 
 The sixth release, and still a pre-alpha. It makes word of a newer version

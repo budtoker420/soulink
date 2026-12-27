@@ -2420,6 +2420,37 @@ once, and leaves the character stronger for some minutes after.
   as one find, as big as all of it together. `--sounds` writes each and
   `coins.wav`, every size in turn and then coin as play pays it. These
   sounds have been measured and tested but not yet listened to by anyone.
+- **(proposed)** **A blow is heard as what struck and what was struck.**
+  Over the sound of flesh, bone or armour lies the weapon's own bite: an
+  edge, an axe's head, a weight, a point or a fist. Each step of a chain is
+  4.5% higher than the last, and a finisher or a heavy lower and louder. A
+  heavy held back creaks as it is drawn. The blow that kills has a sound
+  over it, lower and louder for an elite and more so for a boss, smaller for
+  what comes in packs, once a tick however many fall, and never for poison.
+  Under a loud sound the beds dip to 40% at the least and are back within
+  half a second.
+- **(proposed)** **Creatures are heard in pain and on their feet.** Each kind
+  has its own cry when struck, no more than one in 0.65 s from the same
+  creature (1.2 s from a boss), and none where its death or its stagger
+  speaks for it. The feet of those walking nearest are heard, as bone,
+  claws, boots, a patter or a giant's tread, and louder than the player's
+  own close by.
+- **(proposed)** **The player's body is heard.** Footsteps are of what the
+  floor is laid with: stone, boards, grit in the caves and in ruined rooms,
+  cinder in the burning deep, cobbles in [Town]; a sprint's are louder and a
+  little higher. Plate and mail on the chest shift at every step and leather
+  at every other, all louder in a dodge. Below 30% health the heart beats,
+  every 1.15 s falling to 0.65 s near death, until health is back.
+- **(proposed)** **Things handled, and finds.** A thing taken, put on, let
+  fall or traded is heard as what it is made of: plate, mail, leather,
+  cloth, a blade, wood, a jewel or glass. The pack opens and shuts with a
+  sound, and on every screen the choice moving and something chosen are
+  heard, short and dark. A rare, epic or legendary thing laid on the floor
+  lands with a sound 0.35 s after the deed, each longer and deeper than the
+  one before; it is heard from the way it lies, and nearer than it is. A
+  legendary lands like a great bell and opens into a chord with a shimmer
+  over it. `--sounds` writes each. Everything in these four has been
+  measured and tested but not yet listened to by anyone.
 - **Enemies show and sound what they are about to do.** Before a blow an
   enemy draws back, its weapon or claws raised high, with a tell in its own
   voice. Gathering itself to charge (section 4.4) it does the opposite: it
