@@ -612,6 +612,7 @@ impl World {
         fighter.life_steal = crate::traits::life_steal(&self.character);
         fighter.big_game = crate::traits::big_game(&self.character);
         fighter.raises = crate::traits::raising(&self.character);
+        fighter.companions = boons.companions;
         // A coat of oil goes with the weapon it was on.
         fighter.venom = crate::poison::venom(&self.character);
         if fighter.venom <= 0.0 {
@@ -3261,6 +3262,7 @@ mod tests {
             bonuses: items::Attributes::ZERO,
             item_level: 1,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         }
     }
 
@@ -4044,6 +4046,7 @@ mod tests {
             bonuses: items::Attributes::ZERO,
             item_level: 1,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         };
         let inv = &mut world.character.inventory;
         let at = inv.add(item).expect("room in the pack");
@@ -4218,6 +4221,7 @@ mod tests {
             bonuses,
             item_level: 1,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         };
         let at = world.character.inventory.add(ring).expect("room");
         world.character.inventory.equip(at).expect("a ring slot");
@@ -4265,6 +4269,7 @@ mod tests {
             bonuses,
             item_level: 1,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         };
         let inv = &mut ringed.character.inventory;
         let at = inv.add(ring).expect("room in the pack");
@@ -4355,6 +4360,7 @@ mod tests {
                     power: 4,
                 },
             ],
+            modifiers: Vec::new(),
         };
         if world.character.inventory.equipped(Slot::Hands).is_some() {
             world

@@ -39,6 +39,7 @@ use crate::{
         Attribute, BACKPACK_SIZE, BELT_SIZE, Character, InvError, Item, OffHandKind, Perk,
         PerkState, Place, Rarity, Slot, WeaponKind,
     },
+    modifiers::{self, Modification, Modifier},
     sigils::{self, Sigil},
     skills::{KEY_NAMES, Skill},
     sound::{Cue, Handling, SoundId, handle_cue, refused_cue},
@@ -3009,8 +3010,8 @@ pub(crate) fn place_card(
 /// line: that it is worn, or why it cannot be, or what it would take the
 /// place of and what wearing it would change, first of the damage dealt,
 /// then of the attributes, of the share of a blow turned on the floor at
-/// `depth` and the light carried, and of the enchants. Nothing for what is
-/// never worn.
+/// `depth` and the light carried, of the modifiers, and of the enchants.
+/// Nothing for what is never worn.
 pub(crate) fn worn_standing(ch: &Character, place: Place, depth: u32) -> Vec<Vec<(String, Color)>> {
     let Some(item) = ch.inventory.get(place) else {
         return Vec::new();
@@ -3040,6 +3041,7 @@ pub(crate) fn worn_standing(ch: &Character, place: Place, depth: u32) -> Vec<Vec
         damage_change(ch, &tried).into_iter().collect(),
         attribute_changes(ch, place),
         guard_changes(ch, place, depth),
+        modifier_changes(ch, &tried),
         enchant_changes(ch, &tried),
     ]
     .into_iter()
@@ -3122,21 +3124,50 @@ fn enchant_changes(ch: &Character, tried: &Character) -> Vec<(String, Color)> {
     );
     enchants::Enchant::ALL
         .into_iter()
-        .filter(|&e| from.power(e) != to.power(e))
-        .map(|e| {
-            let by = from.power(e).abs_diff(to.power(e));
-            let (sign, color) = if to.power(e) > from.power(e) {
-                ('+', GOOD)
-            } else {
-                ('-', BAD)
-            };
-            let unit = match e.unit() {
-                Unit::Percent => "%",
-                Unit::Points => "",
-            };
-            (format!("{sign}{by}{unit} {}", e.name()), color)
+        .filter_map(|e| power_change(e.name(), e.unit(), from.power(e), to.power(e), '+'))
+        .collect()
+}
+
+/// How the modifiers worn differ, likewise: "+5% Ranged damage". A shorter
+/// cooldown is a gain, and says so: "-3% Skill cooldown".
+fn modifier_changes(ch: &Character, tried: &Character) -> Vec<(String, Color)> {
+    let (from, to) = (
+        modifiers::worn(&ch.inventory),
+        modifiers::worn(&tried.inventory),
+    );
+    let power = |worn: &[Modification], kind| {
+        let total = worn.iter().find(|m| m.kind == kind);
+        total.map_or(0, |m| m.power)
+    };
+    Modifier::ALL
+        .into_iter()
+        .filter_map(|m| {
+            let gain = if m == Modifier::Cooldown { '-' } else { '+' };
+            power_change(
+                m.def().name,
+                m.def().unit,
+                power(&from, m),
+                power(&to, m),
+                gain,
+            )
         })
         .collect()
+}
+
+/// A power that goes `from` one figure `to` another, `gain` the sign more of
+/// it is told with. None when it stays.
+fn power_change(name: &str, unit: Unit, from: u32, to: u32, gain: char) -> Option<(String, Color)> {
+    let (sign, color) = match to.cmp(&from) {
+        std::cmp::Ordering::Equal => return None,
+        std::cmp::Ordering::Greater => (gain, GOOD),
+        std::cmp::Ordering::Less => (if gain == '+' { '-' } else { '+' }, BAD),
+    };
+    let unit = match unit {
+        Unit::Percent => "%",
+        Unit::Points => "",
+    };
+    let by = from.abs_diff(to);
+    Some((format!("{sign}{by}{unit} {name}"), color))
 }
 
 /// Draws `card` at pixel scale `k`: a shadow under a leather plate, the
@@ -3325,6 +3356,7 @@ mod tests {
             bonuses: Attributes(bonus),
             item_level: 1,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         }
     }
 
@@ -5771,8 +5803,11 @@ mod tests {
             max_damage: 240,
         };
         let name = "Giant-slaying Greataxe of the Iron Hand and the Long Night";
-        let mut axe = item(id, name, kind, [12, -3, 7, 0, 4, 0]);
+        let mut axe = item(id, name, kind, [12, 0, 7, 0, 4, 0]);
         axe.rarity = Rarity::Legendary;
+        axe.modifiers = [Modifier::MagicOnHit, Modifier::MeleeDamage]
+            .map(|kind| Modification { kind, power: 12 })
+            .to_vec();
         enchanted(axe, &longest_three())
     }
 
@@ -6112,6 +6147,52 @@ mod tests {
     }
 
     #[test]
+    fn the_card_says_what_wearing_it_would_change_of_the_modifiers() {
+        let ring = |id, modifiers: &[(Modifier, u32)]| {
+            let mut ring = item(id, "Ring", ItemKind::Ring, [0; 6]);
+            let modifiers = modifiers.iter();
+            ring.modifiers = modifiers
+                .map(|&(kind, power)| Modification { kind, power })
+                .collect();
+            ring
+        };
+        let mut ch = test_character();
+        let cap = Modifier::RangedDamage.def().cap;
+        let worn = [(Modifier::RangedDamage, cap - 1), (Modifier::Poison, 4)];
+        for (id, modifiers) in [(61, &worn[..]), (62, &[(Modifier::Cooldown, 3)][..])] {
+            let at = ch.inventory.add(ring(id, modifiers)).expect("room");
+            ch.inventory.equip(at).expect("on");
+        }
+        let changes = |ch: &Character, it: Item| {
+            let mut ch = ch.clone();
+            let at = ch.inventory.add(it).expect("room");
+            worn_standing(&ch, at, 1).pop().expect("a line")
+        };
+        let run = |text: &str, color| (text.to_string(), color);
+        // The first ring comes off, and what it had with it.
+        let new = [(Modifier::RangedDamage, cap), (Modifier::Cooldown, 1)];
+        assert_eq!(
+            changes(&ch, ring(63, &new)),
+            [
+                run("+1% Ranged damage", GOOD),
+                run("-1% Skill cooldown", GOOD),
+                run("-4% Poison damage", BAD),
+            ]
+        );
+        // More than the cap counts for nothing.
+        let _ = ch.inventory.take(Place::Equipped(Slot::RingRight));
+        assert_eq!(
+            changes(&ch, ring(64, &[(Modifier::RangedDamage, 9)])),
+            [run("+1% Ranged damage", GOOD)]
+        );
+        // A longer wait is a loss.
+        assert_eq!(
+            power_change("Skill cooldown", Unit::Percent, 5, 2, '-'),
+            Some(run("+3% Skill cooldown", BAD))
+        );
+    }
+
+    #[test]
     fn no_name_the_smith_gives_is_cut_on_the_card() {
         use crate::{items::ItemIds, rng::Rng};
         let l = Layout::new(DESIGN_W, DESIGN_H);
@@ -6174,6 +6255,12 @@ mod tests {
         let mut standing = standing.to_vec();
         standing.insert(1, vec![(long.to_string(), BONE)]);
         standing.insert(1, vec![(long.to_string(), BONE)]);
+        standing.push(
+            Modifier::ALL[..4]
+                .iter()
+                .map(|m| (format!("-15% {}", m.def().name), BAD))
+                .collect(),
+        );
         standing.push(lost[..6].to_vec());
         for (w, h) in SIZES {
             let l = Layout::new(w, h);

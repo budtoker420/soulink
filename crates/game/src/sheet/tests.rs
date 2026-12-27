@@ -5,6 +5,7 @@ use crate::{
     enchants::Enchantment,
     items::{Attributes, Class, ItemId, ItemIds, sample_character},
     loot::{Smith, starting_character},
+    modifiers::Modification,
     rng::Rng,
     training,
 };
@@ -52,6 +53,7 @@ fn charm(id: u32, name: &str, kind: ItemKind, enchants: &[(Enchant, u32)]) -> It
             .iter()
             .map(|&(kind, power)| Enchantment { kind, power })
             .collect(),
+        modifiers: Vec::new(),
     }
 }
 
@@ -69,6 +71,28 @@ fn enchanted(ch: Character) -> Character {
         ch,
         Slot::RingLeft,
         charm(9000, "Ring of Everything", ItemKind::Ring, &all),
+    )
+}
+
+/// A plain piece for `slot` that carries `modifiers` and nothing else.
+fn token(id: u32, name: &str, kind: ItemKind, modifiers: &[(Modifier, u32)]) -> Item {
+    let modifiers = modifiers.iter();
+    Item {
+        modifiers: modifiers
+            .map(|&(kind, power)| Modification { kind, power })
+            .collect(),
+        ..charm(id, name, kind, &[])
+    }
+}
+
+/// `ch` with every modifier an item lists on a ring, a little of each.
+fn modified(ch: Character) -> Character {
+    let mut all: Vec<(Modifier, u32)> = Modifier::ALL.into_iter().map(|m| (m, 12)).collect();
+    all.retain(|&(m, _)| m != Modifier::AllAttributes);
+    wearing(
+        ch,
+        Slot::RingRight,
+        token(9001, "Ring of All Else", ItemKind::Ring, &all),
     )
 }
 
@@ -112,6 +136,8 @@ fn everyone() -> Vec<Character> {
                 out.push(rested(learned(ch.clone()), rest::Kind::Long));
                 out.push(enchanted(rested(ch.clone(), rest::Kind::Short)));
                 out.push(bare(enchanted(learned(ch.clone()))));
+                out.push(modified(enchanted(learned(ch.clone()))));
+                out.push(bare(modified(ch.clone())));
                 for kind in [
                     WeaponKind::Sword,
                     WeaponKind::Greataxe,
@@ -121,6 +147,7 @@ fn everyone() -> Vec<Character> {
                 ] {
                     let mut armed = holding(counted(learned(ch.clone())), kind);
                     armed.level = 15;
+                    out.push(modified(armed.clone()));
                     out.push(armed);
                 }
             }
@@ -238,22 +265,25 @@ fn everything_said_is_plain_ascii() {
     }
 }
 
-/// Whether the enchant a part of `line` comes from is carried by what is
-/// worn in `slot`.
+/// Whether the modifier or the enchant `part` comes from is carried by what
+/// is worn in `slot`.
 fn carried_in(ch: &Character, keys: &[Key], part: &Part, slot: Slot) -> bool {
-    let Some(Key::Enchant(kind)) = part.bonus.map(|i| keys[i]) else {
+    let Some(item) = ch.inventory.equipped(slot) else {
         return false;
     };
-    ch.inventory
-        .equipped(slot)
-        .is_some_and(|item| item.enchants.iter().any(|e| e.kind == kind))
+    match part.bonus.map(|i| keys[i]) {
+        Some(Key::Modifier(kind)) => item.modifiers.iter().any(|m| m.kind == kind),
+        Some(Key::Enchant(kind)) => item.enchants.iter().any(|e| e.kind == kind),
+        _ => false,
+    }
 }
 
 #[test]
 fn whatever_a_bonus_moves_names_it_among_its_parts() {
     // Take each bonus away in turn: every number that comes out different
     // must have said so, by a part of that bonus's own, by an attribute the
-    // bonus moves, or (for a piece of gear) by an enchant the piece carries.
+    // bonus moves, or (for a piece of gear) by a modifier or an enchant the
+    // piece carries.
     for ch in everyone() {
         let (_, keys) = bonuses(&ch);
         let sheet = Sheet::of(&ch, 3);
@@ -550,6 +580,92 @@ fn enchants_are_listed_at_their_total_with_what_carries_them() {
             .any(|p| p.name == "Ironhand" && p.amount == "+4")
     );
     assert_eq!(sheet.line(Stat::Guard).unwrap().value, "70%");
+}
+
+#[test]
+fn modifiers_are_listed_at_their_total_and_name_the_numbers_they_move() {
+    let find = |sheet: &Sheet, kind: Modifier| -> Bonus {
+        let mut all = sheet.bonuses.iter();
+        let found = all.find(|b| b.origin == Origin::Modifier && b.name == kind.def().name);
+        found.unwrap_or_else(|| panic!("{kind:?}")).clone()
+    };
+    let cap = Modifier::RangedDamage.def().cap;
+    let left = token(
+        1,
+        "First Ring",
+        ItemKind::Ring,
+        &[(Modifier::RangedDamage, cap)],
+    );
+    let right = [
+        (Modifier::RangedDamage, 5),
+        (Modifier::MagicOnHit, 4),
+        (Modifier::Companions, 5),
+        (Modifier::MeleeDamage, 1),
+    ];
+    let right = token(2, "Second Ring", ItemKind::Ring, &right);
+    let runed = charm(3, "Runed Charm", ItemKind::Amulet, &[(Enchant::Runed, 6)]);
+    let ch = Character::new("Test", Class::Ranger);
+    let ch = wearing(ch, Slot::RingLeft, left);
+    let ch = wearing(ch, Slot::RingRight, right);
+    let ch = wearing(ch, Slot::Neck, runed);
+    let armed = |kind| {
+        let kind = ItemKind::Weapon {
+            kind,
+            min_damage: 4,
+            max_damage: 8,
+        };
+        let weapon = charm(4, "Plain Weapon", kind, &[]);
+        wearing(ch.clone(), Slot::MainHand, weapon)
+    };
+    let ch = armed(WeaponKind::Bow);
+
+    // Both rings' worth, held to the cap, and named in the bow's damage.
+    let sheet = Sheet::of(&ch, 1);
+    let ranged = find(&sheet, Modifier::RangedDamage);
+    assert_eq!(ranged.from, "On First Ring, Second Ring");
+    assert_eq!(ranged.gives[0].text, Modifier::RangedDamage.describe(cap));
+    assert!(ranged.gives[1].text.contains(&(cap + 5).to_string()));
+    assert!(ranged.idle.is_none() && ranged.stats == [Stat::Damage]);
+    let damage = sheet.line(Stat::Damage).unwrap();
+    let part = |name: &str| {
+        let mut parts = damage.parts.iter();
+        parts.find(|p| p.name == name).map(|p| p.amount.as_str())
+    };
+    assert_eq!(part("Ranged damage"), Some(&*format!("+{cap}%")));
+    // Runed and the modifier are each told their own share of the magic.
+    let each = enchants::Gear::of(&ch).runed / 10.0;
+    let said = |n: f32| format!("+{} a direct hit", points(n * each));
+    assert_eq!(part("Magic on hit"), Some(&*said(4.0)));
+    assert_eq!(part("Runed"), Some(&*said(6.0)));
+    // The ring itself lists what it carries.
+    let ring = sheet.bonuses.iter().find(|b| b.name == "Second Ring");
+    assert_eq!(ring.map(|r| r.gives.len()), Some(4));
+    // With nobody to help, that one is idle.
+    let alone = find(&sheet, Modifier::Companions);
+    assert_eq!(alone.idle.as_deref(), Some("Nobody fights beside you"));
+
+    // An axe leaves the bow's idle, and a hundredth more on a blow is not
+    // idle however it rounds.
+    let sheet = Sheet::of(&armed(WeaponKind::Axe), 1);
+    let ranged = find(&sheet, Modifier::RangedDamage);
+    assert_eq!(ranged.idle.as_deref(), Some("Needs a bow in hand"));
+    assert!(ranged.gives.iter().all(|g| !g.live) && ranged.stats.is_empty());
+    assert!(find(&sheet, Modifier::MeleeDamage).idle.is_none());
+
+    // A Necromancer has company, and skills to wait for.
+    let sheet = Sheet::of(&modified(Character::new("Test", Class::Necromancer)), 1);
+    let raised = find(&sheet, Modifier::Companions);
+    assert!(raised.idle.is_none());
+    assert_eq!(raised.reaches[0].what, "Companions' damage");
+    let sooner = find(&sheet, Modifier::Cooldown);
+    assert_eq!(sooner.stats, [Stat::Cooldown]);
+    assert_eq!(sooner.reaches[0].tone, Tone::Good);
+    let wait = sheet.line(Stat::Cooldown).unwrap();
+    let part = wait.parts.last().unwrap();
+    assert_eq!(
+        (part.name.as_str(), part.tone),
+        ("Skill cooldown", Tone::Good)
+    );
 }
 
 #[test]

@@ -20,7 +20,7 @@ use crate::{
     combat::{EnemyKind, Rank},
     gear::Base,
     items::{Attribute, Attributes, Character, Class, WeaponKind},
-    mastery,
+    mastery, modifiers,
     sigils::Sigil,
     training::{self, Boons, Effect},
 };
@@ -814,11 +814,15 @@ pub fn loose(ch: &mut Character) -> Loosed {
 }
 
 /// Everything standing that scales the character's numbers: their trained
-/// perks ([`training::boons`]), then their class's passive, with what it
+/// perks ([`training::boons`]), then the modifiers on what they wear
+/// ([`modifiers::worn`]), then their class's passive, with what it
 /// makes of the weapon in hand ([`mastery::practised`]), then their trait
 /// as it stands now. What the fight and the character sheet go by.
 pub fn boons(ch: &Character) -> Boons {
-    let mut boons = training::boons(ch);
+    let mut boons = modifiers::worn(&ch.inventory)
+        .into_iter()
+        .filter_map(|m| m.kind.effect(m.power))
+        .fold(training::boons(ch), Boons::with);
     if let Some(passive) = passive(ch.class) {
         boons = passive.effects.iter().copied().fold(boons, Boons::with);
     }

@@ -283,6 +283,7 @@ mod tests {
             bonuses: Attributes::ZERO,
             item_level: 1,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         }
     }
 
@@ -381,6 +382,7 @@ mod tests {
                 kind: Enchant::Mending,
                 power,
             }],
+            modifiers: Vec::new(),
         };
         let mut ch = with_belt(&[
             potion(1, "Health Potion", Consumable::HealthPotion(40)),

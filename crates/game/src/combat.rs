@@ -1936,7 +1936,8 @@ pub struct Fighter {
     /// for showing how far through it is; 0 when none is running.
     pub cooldown_lengths: [f32; SLOTS],
     /// A skill's cooldown runs this many times as long as its row says
-    /// (Wisdom, see [`crate::derived::cooldown`]; 1 without a character).
+    /// (Wisdom and what they wear, see [`crate::derived::cooldown`]; 1
+    /// without a character).
     pub cooldown_scale: f32,
     /// The skill the swing in progress is, when it is one and not an
     /// attack with the weapon: [`Fighter::swing`] is its windup and then
@@ -1956,6 +1957,10 @@ pub struct Fighter {
     /// A Captain's deckhand fights beside the player: the floor it is
     /// matched to. `None` for anyone else, and in [Town].
     pub captain: Option<u32>,
+    /// The blows of the raised and of a deckhand are multiplied by this
+    /// (what the player wears; 1 without). An Unbind's bursts are the
+    /// player's own blasts, and are not.
+    pub companions: f32,
     /// Health a second that each hit with the weapon in hand poisons an
     /// enemy for (the Rogue's passive, see [`crate::poison::venom`]; 0
     /// without).
@@ -2045,6 +2050,7 @@ impl Default for Fighter {
             raises: None,
             slain: Vec::new(),
             captain: None,
+            companions: 1.0,
             venom: 0.0,
             coated: 0,
             blade: false,
@@ -11256,6 +11262,45 @@ mod tests {
             landed(&mut hunter, LIGHT, reeling_elite).0,
             10.0 * 1.5 * 1.25 * STAGGERED_DAMAGE,
         );
+    }
+
+    #[test]
+    fn magic_on_hit_worn_lands_with_a_swing_and_adds_to_runed() {
+        use crate::{
+            items::{self, Attribute, Character, Class, ItemKind, Place, Slot},
+            modifiers::{Modification, Modifier},
+        };
+        // A light swing by someone holding an axe with these on it.
+        let swing = |runed: u32, on_hit: u32| {
+            let mut ch = Character::new("Test", Class::Barbarian);
+            ch.base.set(Attribute::Wisdom, 20);
+            let axe = items::Item {
+                id: items::ItemId(1),
+                name: "Test axe".to_string(),
+                rarity: items::Rarity::Rare,
+                kind: ItemKind::Weapon {
+                    kind: WeaponKind::Axe,
+                    min_damage: 4,
+                    max_damage: 8,
+                },
+                bonuses: items::Attributes::ZERO,
+                item_level: 1,
+                enchants: Vec::from_iter((runed > 0).then_some(crate::enchants::Enchantment {
+                    kind: Enchant::Runed,
+                    power: runed,
+                })),
+                modifiers: vec![Modification {
+                    kind: Modifier::MagicOnHit,
+                    power: on_hit,
+                }],
+            };
+            assert!(ch.inventory.restore(Place::Equipped(Slot::MainHand), axe));
+            landed(&mut wearing(Gear::of(&ch)), LIGHT, |_| {}).0
+        };
+        nearly(swing(0, 0), 10.0);
+        // By Wisdom, as Runed's points are: a fifth more at 20.
+        nearly(swing(0, 3), 10.0 + 3.0 * 1.2);
+        nearly(swing(4, 3), 10.0 + 7.0 * 1.2);
     }
 
     #[test]

@@ -45,6 +45,7 @@ fn on_the_belt(world: &mut World, cell: usize, what: Consumable) {
         bonuses: Attributes::ZERO,
         item_level: 1,
         enchants: Vec::new(),
+        modifiers: Vec::new(),
     };
     assert!(world.character.inventory.restore(at, item));
 }

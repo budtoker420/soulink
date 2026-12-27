@@ -19,6 +19,7 @@
 
 use crate::{
     enchants::Enchantment,
+    modifiers::Modification,
     traits::{Trait, TraitState},
 };
 
@@ -159,9 +160,11 @@ pub struct RarityDef {
     /// and the most each is on the first floor.
     pub bonuses: usize,
     pub bonus_range: (u32, u32),
+    /// How many modifiers a piece of it carries ([`crate::modifiers`]).
+    pub modifiers: usize,
     /// How many enchants a piece of it carries.
     pub enchants: usize,
-    /// The part of an enchant's range its power rolls in, 0 to 1 (see
+    /// The part of an enchant's or a modifier's range its power rolls in, 0 to 1 (see
     /// [`crate::enchants::Enchant::power`]).
     pub enchant_band: (f32, f32),
     /// Which words the smith names a piece of it with.
@@ -250,6 +253,7 @@ impl Rarity {
                 armour: 1.0,
                 bonuses: 1,
                 bonus_range: (1, 1),
+                modifiers: 0,
                 enchants: 0,
                 enchant_band: (0.0, 0.6),
                 name_words: NameWords::Plain,
@@ -272,8 +276,9 @@ impl Rarity {
                 },
                 damage: 1.15,
                 armour: 1.2,
-                bonuses: 2,
+                bonuses: 1,
                 bonus_range: (1, 2),
+                modifiers: 1,
                 enchants: 0,
                 enchant_band: (0.0, 0.6),
                 name_words: NameWords::Dark,
@@ -296,8 +301,9 @@ impl Rarity {
                 },
                 damage: 1.3,
                 armour: 1.4,
-                bonuses: 3,
+                bonuses: 2,
                 bonus_range: (1, 3),
+                modifiers: 1,
                 enchants: 1,
                 enchant_band: (0.0, 0.6),
                 name_words: NameWords::Dark,
@@ -320,8 +326,9 @@ impl Rarity {
                 },
                 damage: 1.5,
                 armour: 1.65,
-                bonuses: 4,
+                bonuses: 3,
                 bonus_range: (2, 3),
+                modifiers: 1,
                 enchants: 2,
                 enchant_band: (0.2, 0.8),
                 name_words: NameWords::DarkWithEnding,
@@ -344,8 +351,9 @@ impl Rarity {
                 },
                 damage: 1.75,
                 armour: 1.95,
-                bonuses: 5,
+                bonuses: 3,
                 bonus_range: (2, 4),
+                modifiers: 2,
                 enchants: 3,
                 enchant_band: (0.4, 1.0),
                 name_words: NameWords::DarkWithEnding,
@@ -749,6 +757,9 @@ pub struct Item {
     /// What it is enchanted with (see [`crate::enchants`]): none on common
     /// and uncommon gear and on consumables, more the rarer it is.
     pub enchants: Vec<Enchantment>,
+    /// The modifiers it carries (see [`crate::modifiers`]): none on common
+    /// gear and on consumables.
+    pub modifiers: Vec<Modification>,
 }
 
 /// The longest `Item::summary` aims for, in characters.
@@ -1417,9 +1428,9 @@ impl Character {
     pub fn max_health(&self) -> u32 {
         let vitality = self.attributes().get(Attribute::Vitality).max(0) as f32
             + crate::traits::vitality(self);
-        let base = 50.0 + 10.0 * vitality;
-        let share = crate::traits::boons(self).max_health;
-        (base * share + crate::traits::bonus_health(self)).round() as u32
+        let boons = crate::traits::boons(self);
+        let base = 50.0 + 10.0 * vitality + boons.health;
+        (base * boons.max_health + crate::traits::bonus_health(self)).round() as u32
     }
 
     /// Placeholder: 10 + 5 per Intelligence (total, gear included), then
@@ -1665,7 +1676,15 @@ mod tests {
                 assert_ne!(d.name, e.name);
                 assert_ne!(d.colour, e.colour);
                 assert!(d.damage < e.damage && d.armour < e.armour, "{a:?} {b:?}");
-                assert!(d.bonuses < e.bonuses && d.worth < e.worth, "{a:?} {b:?}");
+                assert!(
+                    d.bonuses <= e.bonuses && d.modifiers <= e.modifiers,
+                    "{a:?} {b:?}"
+                );
+                assert!(
+                    d.bonuses + d.modifiers < e.bonuses + e.modifiers,
+                    "{a:?} {b:?}"
+                );
+                assert!(d.worth < e.worth, "{a:?} {b:?}");
                 assert!(d.enchants <= e.enchants && d.drop_weight > e.drop_weight);
                 assert!(d.shine.size < e.shine.size, "{a:?} {b:?}");
             }
@@ -1726,6 +1745,7 @@ mod tests {
             bonuses: Attributes::ZERO,
             item_level: 1,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         }
     }
 

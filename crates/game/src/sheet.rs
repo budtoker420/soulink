@@ -7,10 +7,11 @@
 //! made up of, in the order they are applied. Its [`Bonus`]es are everything
 //! the character has that moves a number or does something in a fight: a
 //! rest's buff, the run's trait, the class's passive, the perks and skills
-//! trained, the gear worn and the enchants on it, each with what it gives
-//! and what in the kit it works on right now. A part that comes from a bonus
-//! says which ([`Part::bonus`]), and a bonus says which numbers it feeds
-//! ([`Bonus::stats`]), so the screen can light the one from the other.
+//! trained, the gear worn and the modifiers and enchants on it, each with
+//! what it gives and what in the kit it works on right now. A part that comes
+//! from a bonus says which ([`Part::bonus`]), and a bonus says which numbers
+//! it feeds ([`Bonus::stats`]), so the screen can light the one from the
+//! other.
 //!
 //! Nothing here decides anything: every figure is asked of the code the
 //! fight itself goes by ([`crate::derived`], [`crate::traits`],
@@ -27,11 +28,13 @@ use crate::{
     },
     derived::{self, Derived},
     enchants::{self, Enchant, Unit},
+    item_facts,
     items::{
         Attribute, Character, Item, ItemKind, OffHandKind, PerkState, Place, Rarity, Slot,
         WeaponKind,
     },
     mastery,
+    modifiers::{self, Modifier},
     player::{RUN_SPEED, WALK_SPEED},
     poison, rest,
     sigils::Sigil,
@@ -60,6 +63,8 @@ pub enum Origin {
     Passive,
     /// The run's trait.
     Trait,
+    /// A modifier worn.
+    Modifier,
     /// An enchant worn.
     Enchant,
     /// A rest's buff.
@@ -342,7 +347,7 @@ pub struct Sheet {
     /// ([`Stat::ALL`]).
     pub lines: Vec<Line>,
     /// The bonuses, in the order shown: a rest's buff, the trait, the
-    /// passive, perks and skills, gear, enchants.
+    /// passive, perks and skills, gear, modifiers, enchants.
     pub bonuses: Vec<Bonus>,
 }
 
@@ -380,9 +385,9 @@ impl Sheet {
         let mut rested = Vec::new();
         // What each bonus works on: whatever comes out different without it.
         for (i, key) in keys.iter().enumerate() {
-            let less = without(ch, *key);
+            let less = without(ch, *key).map(|less| Figures::of(&less));
             let changed: Vec<Change> = match &less {
-                Some(less) => now.changes(&Figures::of(less)),
+                Some(less) => now.changes(less),
                 None => Vec::new(),
             };
             let direct = |stat: Stat| {
@@ -399,7 +404,7 @@ impl Sheet {
                         || changed.iter().any(|c| c.stat == Some(s))
                 })
                 .collect();
-            let mut reaches: Vec<Reach> = match less {
+            let mut reaches: Vec<Reach> = match &less {
                 Some(_) => changed.iter().map(Change::reach).collect(),
                 // What cannot be taken away to see is told by its parts.
                 None => parts_of(&|p| p.bonus == Some(i)),
@@ -412,12 +417,14 @@ impl Sheet {
                     .filter_map(|c| Some((c.stat?, *kind)))
                     .collect();
             }
-            let plain_perk = match key {
+            let plain = match key {
                 Key::Perk(at) => training::def_of(ch, *at).is_some_and(|def| def.skill.is_none()),
+                Key::Modifier(_) => true,
                 _ => false,
             };
-            if plain_perk && bonus.reaches.is_empty() && bonus.idle.is_none() {
-                bonus.idle = Some(idle_perk(ch, *key));
+            // By the figures themselves: a little may round to no change.
+            if plain && bonus.idle.is_none() && less.is_some_and(|less| now.same(&less)) {
+                bonus.idle = Some(why_idle(ch, *key));
             }
             if bonus.idle.is_some() {
                 for gift in &mut bonus.gives {
@@ -476,6 +483,8 @@ enum Key {
     Perk(usize),
     /// What is worn in this slot.
     Item(Slot),
+    /// Everything worn of one modifier.
+    Modifier(Modifier),
     Enchant(Enchant),
 }
 
@@ -494,11 +503,12 @@ fn without(ch: &Character, key: Key) -> Option<Character> {
         Key::Item(slot) => {
             less.inventory.take(Place::Equipped(slot)).ok()?;
         }
-        Key::Enchant(kind) => {
+        Key::Modifier(_) | Key::Enchant(_) => {
             for slot in Slot::ALL {
                 let at = Place::Equipped(slot);
                 if let Ok(mut item) = less.inventory.take(at) {
-                    item.enchants.retain(|e| e.kind != kind);
+                    item.modifiers.retain(|m| key != Key::Modifier(m.kind));
+                    item.enchants.retain(|e| key != Key::Enchant(e.kind));
                     less.inventory.restore(at, item);
                 }
             }
@@ -613,11 +623,12 @@ fn worn_where(slot: Slot) -> &'static str {
     }
 }
 
-/// Why a perk that changes nothing as `ch` stands does not: what its first
-/// effect wants in hand.
-fn idle_perk(ch: &Character, key: Key) -> String {
+/// Why a perk or a modifier that changes nothing as `ch` stands does not:
+/// what its first effect wants in hand.
+fn why_idle(ch: &Character, key: Key) -> String {
     let effect = match key {
         Key::Perk(i) => training::def_of(ch, i).and_then(|def| def.effects.first().copied()),
+        Key::Modifier(kind) => kind.effect(1),
         _ => None,
     };
     match effect {
@@ -626,8 +637,36 @@ fn idle_perk(ch: &Character, key: Key) -> String {
         Some(Effect::SpellPower(_) | Effect::CastSpeed(_)) => {
             "Needs a staff or a wand in hand".to_string()
         }
+        Some(Effect::AttackSpeed(_)) => "Does nothing for a staff or a wand".to_string(),
+        Some(Effect::Companions(_)) => "Nobody fights beside you".to_string(),
+        Some(Effect::Poison(_)) => "Needs a Rogue's dagger or sword in hand".to_string(),
         _ => "Changes nothing as you stand".to_string(),
     }
+}
+
+/// Where a power that counts for `counts` comes from, when each worn item
+/// has `power` of it: the pieces that carry some, by name, and what is said
+/// of it if more is worn than counts.
+fn carried(
+    ch: &Character,
+    unit: Unit,
+    counts: u32,
+    power: impl Fn(&Item) -> u32,
+) -> (String, Option<Gift>) {
+    let worn = ch.inventory.worn().map(|item| (&item.name, power(item)));
+    let on: Vec<_> = worn.filter(|&(_, power)| power > 0).collect();
+    let raw = on.iter().fold(0, |sum: u32, on| sum.saturating_add(on.1));
+    let most = match unit {
+        Unit::Percent => format!("{counts}%"),
+        Unit::Points => counts.to_string(),
+    };
+    let held = (raw > counts).then(|| Gift {
+        text: format!("Held to {most}, the most that counts: {raw} is worn"),
+        tone: Tone::Plain,
+        live: true,
+    });
+    let names: Vec<&str> = on.iter().map(|(name, _)| name.as_str()).collect();
+    (format!("On {}", names.join(", ")), held)
 }
 
 /// The bonuses `ch` has, in the order shown, with which is which. What each
@@ -884,11 +923,12 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
                 Tone::Good,
             ));
         }
-        for a in Attribute::ALL {
-            let n = item.bonuses.get(a);
-            if n != 0 {
-                gives.push(gift(format!("{n:+} {}", a.name()), tone_added(n as f32)));
-            }
+        for fact in item_facts::bonuses(item) {
+            let tone = match fact.tone {
+                item_facts::Tone::Penalty => Tone::Bad,
+                _ => Tone::Good,
+            };
+            gives.push(gift(fact.text, tone));
         }
         for e in &item.enchants {
             gives.push(gift(
@@ -916,32 +956,38 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
         });
     }
 
+    // Modifiers worn, each at its total.
+    for m in modifiers::worn(&ch.inventory) {
+        let def = m.kind.def();
+        let (from, held) = carried(ch, def.unit, m.power, |item| {
+            let same = item.modifiers.iter().filter(|x| x.kind == m.kind);
+            same.fold(0, |sum, x| sum.saturating_add(x.power))
+        });
+        let mut gives = vec![gift(m.kind.describe(m.power), Tone::Good)];
+        gives.extend(held);
+        keys.push(Key::Modifier(m.kind));
+        out.push(Bonus {
+            origin: Origin::Modifier,
+            name: def.name.to_string(),
+            sigil: None,
+            slot: None,
+            from,
+            gives,
+            stats: Vec::new(),
+            reaches: Vec::new(),
+            idle: None,
+        });
+    }
+
     // Enchants worn, each at its total.
     let worn = enchants::worn(&ch.inventory);
     for e in worn.iter() {
-        let on: Vec<&Item> = ch
-            .inventory
-            .worn()
-            .filter(|item| item.enchants.iter().any(|x| x.kind == e.kind))
-            .collect();
-        let raw: u32 = on
-            .iter()
-            .flat_map(|item| &item.enchants)
-            .filter(|x| x.kind == e.kind)
-            .map(|x| x.power)
-            .sum();
+        let (from, held) = carried(ch, e.kind.unit(), e.power, |item| {
+            let same = item.enchants.iter().filter(|x| x.kind == e.kind);
+            same.fold(0, |sum, x| sum.saturating_add(x.power))
+        });
         let mut gives = vec![gift(e.kind.describe(e.power), Tone::Good)];
-        if raw > e.power {
-            let most = match e.kind.unit() {
-                Unit::Percent => format!("{}%", e.power),
-                Unit::Points => e.power.to_string(),
-            };
-            gives.push(gift(
-                format!("Held to {most}, the most that counts: {raw} is worn"),
-                Tone::Plain,
-            ));
-        }
-        let names: Vec<&str> = on.iter().map(|item| item.name.as_str()).collect();
+        gives.extend(held);
         let (idle, reaches) = enchant_kit(ch, e.kind, &worn);
         keys.push(Key::Enchant(e.kind));
         out.push(Bonus {
@@ -949,7 +995,7 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
             name: e.kind.name().to_string(),
             sigil: None,
             slot: None,
-            from: format!("On {}", names.join(", ")),
+            from,
             gives,
             stats: Vec::new(),
             reaches,
@@ -1082,7 +1128,8 @@ impl Figures {
             push(Some(stat), stat.label(), text, score, less);
         }
         let gear = enchants::Gear::of(ch);
-        push(None, "Runed", runed_text(gear.runed), gear.runed, false);
+        let magic = runed_text(gear.runed);
+        push(None, "Magic on hit", magic, gear.runed, false);
         let venom = poison::venom(ch);
         push(
             None,
@@ -1102,9 +1149,22 @@ impl Figures {
         );
         let life = raising.map_or(0.0, |r| r.life);
         push(None, "The raised last", format!("{life:.0} s"), life, false);
+        // Whoever fights beside them, if anyone does.
+        let (blows, share) = if raising.is_some() || traits::has_deckhand(ch) {
+            let share = traits::boons(ch).companions;
+            (percent(share), share)
+        } else {
+            ("none".to_string(), 0.0)
+        };
+        push(None, "Companions' damage", blows, share, false);
         let steal = traits::life_steal(ch);
         push(None, "Life steal", percent(steal), steal, false);
         Figures(out)
+    }
+
+    /// Whether no figure of `less` is other than its own, by however little.
+    fn same(&self, less: &Figures) -> bool {
+        self.0.iter().zip(&less.0).all(|(a, b)| a.score == b.score)
     }
 
     /// The figures of `self` that `less` (the same character without a
@@ -1139,7 +1199,7 @@ impl Figures {
     }
 }
 
-/// Runed's points a hit, as they are said.
+/// The points of magic a hit, Runed's and the modifiers', as they are said.
 fn runed_text(runed: f32) -> String {
     format!("{} damage more a direct hit", points(runed))
 }
@@ -1250,13 +1310,13 @@ struct Reckoned {
     engine: f32,
 }
 
-/// Something that gives the effects a perk does: a trained perk, the
-/// class's passive or the run's trait.
+/// Something that gives the effects a perk does: a trained perk, a
+/// modifier worn, the class's passive or the run's trait.
 struct Giver {
     key: Key,
     origin: Origin,
     name: &'static str,
-    effects: &'static [Effect],
+    effects: Vec<Effect>,
 }
 
 /// Everything of `ch`'s that gives effects, in the order the fight counts
@@ -1272,16 +1332,24 @@ fn givers(ch: &Character) -> Vec<Giver> {
                 key: Key::Perk(i),
                 origin: Origin::Perk,
                 name: def.name,
-                effects: def.effects,
+                effects: def.effects.to_vec(),
             });
         }
+    }
+    for m in modifiers::worn(&ch.inventory) {
+        out.push(Giver {
+            key: Key::Modifier(m.kind),
+            origin: Origin::Modifier,
+            name: m.kind.def().name,
+            effects: m.kind.effect(m.power).into_iter().collect(),
+        });
     }
     if let Some(passive) = traits::passive(ch.class) {
         out.push(Giver {
             key: Key::Passive,
             origin: Origin::Passive,
             name: passive.name,
-            effects: passive.effects,
+            effects: passive.effects.to_vec(),
         });
     }
     if let Some(t) = live_trait(ch) {
@@ -1289,7 +1357,7 @@ fn givers(ch: &Character) -> Vec<Giver> {
             key: Key::Trait,
             origin: Origin::Trait,
             name: t.def().name,
-            effects: t.def().effects,
+            effects: t.def().effects.to_vec(),
         });
     }
     out
@@ -1397,6 +1465,15 @@ impl<'a> Tally<'a> {
         self.part(origin, name, amount, Tone::Good, key);
     }
 
+    /// Every effect of `givers` that `pick` takes, each as points more.
+    fn points(&mut self, givers: &[Giver], pick: impl Fn(Effect) -> Option<f32>) {
+        for g in givers {
+            for n in g.effects.iter().filter_map(|&e| pick(e)) {
+                self.add(g.origin, g.name, n, Some(g.key));
+            }
+        }
+    }
+
     /// Every effect of `givers` that `pick` takes, each as a share more.
     fn shares(&mut self, givers: &[Giver], better: bool, pick: impl Fn(Effect) -> Option<f32>) {
         for g in givers {
@@ -1500,8 +1577,8 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         finish(Stat::Attribute(a), t, None, Tone::Plain, Vec::new());
     }
 
-    // Health: 50 and 10 a point of Vitality, a share more from perks, and
-    // what a trait adds outright.
+    // Health: 50 and 10 a point of Vitality, a modifier's points, a share
+    // more from perks, and what a trait adds outright.
     {
         let mut t = Tally::new(keys);
         t.base(Origin::Rule, "Everyone", 50.0, "50".to_string(), None);
@@ -1520,6 +1597,10 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             10.0 * traits::vitality(ch),
             Some(Key::Trait),
         );
+        t.points(&givers, |e| match e {
+            Effect::Health(n) => Some(n),
+            _ => None,
+        });
         t.shares(&givers, true, |e| match e {
             Effect::MaxHealth(s) => Some(s),
             _ => None,
@@ -1589,13 +1670,10 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             MAX_STAMINA * (d.max_stamina - 1.0),
             None,
         );
-        for g in &givers {
-            for e in g.effects {
-                if let Effect::MaxStamina(n) = *e {
-                    t.add(g.origin, g.name, n, Some(g.key));
-                }
-            }
-        }
+        t.points(&givers, |e| match e {
+            Effect::MaxStamina(n) => Some(n),
+            _ => None,
+        });
         let mut reaches = vec![Reach {
             what: "A dodge".to_string(),
             effect: format!("{DODGE_COST:.0} stamina"),
@@ -1777,16 +1855,31 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
                 t.times(Origin::Trait, trait_name, bound, true, Some(Key::Trait));
             }
         }
-        // What counts only some of the time.
+        // What counts only some of the time. Runed's points and the
+        // modifiers' are of a kind, and share what the two come to.
+        let magic = modifiers::magic_on_hit(&ch.inventory);
+        let on_hit = |n: u32| {
+            let all = worn.power(Enchant::Runed) + magic;
+            format!(
+                "+{} a direct hit",
+                points(gear.runed * n as f32 / all as f32)
+            )
+        };
+        if magic > 0 {
+            t.sometimes(
+                Origin::Modifier,
+                Modifier::MagicOnHit.def().name,
+                on_hit(magic),
+                Some(Key::Modifier(Modifier::MagicOnHit)),
+            );
+        }
         let mut some = |kind: Enchant, amount: String| {
             let (origin, name, key) = enchant(kind);
             t.sometimes(origin, name, amount, key);
         };
-        if gear.runed > 0.0 {
-            some(
-                Enchant::Runed,
-                format!("+{} a direct hit", points(gear.runed)),
-            );
+        let runes = worn.power(Enchant::Runed);
+        if runes > 0 {
+            some(Enchant::Runed, on_hit(runes));
         }
         if gear.cruel > 0.0 {
             some(
@@ -1904,9 +1997,10 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             None,
         );
         for g in &givers {
-            for e in g.effects {
+            for e in &g.effects {
                 let s = match (attack, *e) {
-                    (Attack::Ranged, Effect::RangedSpeed(s))
+                    (Attack::Melee | Attack::Ranged, Effect::AttackSpeed(s))
+                    | (Attack::Ranged, Effect::RangedSpeed(s))
                     | (Attack::Magic, Effect::CastSpeed(s)) => s,
                     _ => continue,
                 };
@@ -1987,7 +2081,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         finish(Stat::Speed, t, Some(note), tone, reaches);
     }
 
-    // A skill's wait: Wisdom's.
+    // A skill's wait: Wisdom's, less what modifiers take off it.
     {
         let mut t = Tally::new(keys);
         t.base(
@@ -2004,6 +2098,10 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             false,
             None,
         );
+        t.shares(&givers, false, |e| match e {
+            Effect::Cooldown(s) => Some(-s),
+            _ => None,
+        });
         let reaches = skills(ch)
             .into_iter()
             .map(|(skill, key)| Reach {
@@ -2093,7 +2191,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             t.part(origin, name, stopped(t.value), Tone::Good, key);
         }
         for g in &givers {
-            for e in g.effects {
+            for e in &g.effects {
                 if let Effect::Guard(s) = *e {
                     t.value *= (1.0 - s).max(0.0);
                     t.part(
@@ -2217,7 +2315,7 @@ fn attribute_reaches(ch: &Character, a: Attribute) -> Vec<Reach> {
         let gear = enchants::Gear::of(ch);
         if gear.runed > 0.0 {
             out.push(Reach {
-                what: "Runed".to_string(),
+                what: "Magic on hit".to_string(),
                 effect: runed_text(gear.runed),
                 tone: Tone::Plain,
             });

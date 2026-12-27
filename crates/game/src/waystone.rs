@@ -81,6 +81,7 @@ pub fn stone(id: ItemId, level: u32) -> Item {
         bonuses: Attributes::ZERO,
         item_level: level.max(1),
         enchants: Vec::new(),
+        modifiers: Vec::new(),
     }
 }
 

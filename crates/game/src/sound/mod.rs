@@ -6395,6 +6395,7 @@ mod tests {
                 bonuses: Default::default(),
                 item_level: 1,
                 enchants: Vec::new(),
+                modifiers: Vec::new(),
             };
             (item, id)
         })

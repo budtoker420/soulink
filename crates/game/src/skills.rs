@@ -800,6 +800,53 @@ mod in_the_world {
     }
 
     #[test]
+    fn a_cooldown_modifier_worn_has_a_skill_ready_sooner() {
+        use crate::modifiers::{Modifier, test_support};
+        // Seconds from the press to the skill being ready again.
+        let wait = |worn: &[(Modifier, u32)]| {
+            let mut world = calm(Class::Barbarian);
+            learn_both(&mut world);
+            test_support::wear(&mut world.character, worn);
+            world.apply_gear();
+            press(&mut world, 0, 0.0);
+            let mut waited = 0.0;
+            while world.combat.fighter.cooldowns[0] > 0.0 {
+                world.tick(&InputState::default(), DT);
+                waited += DT;
+                assert!(waited < 60.0);
+            }
+            waited
+        };
+        let (plain, sooner) = (
+            wait(&[]),
+            wait(&[(Modifier::Cooldown, Modifier::Cooldown.def().cap)]),
+        );
+        let want = plain * (1.0 - test_support::most(Modifier::Cooldown));
+        assert!((sooner - want).abs() < 0.05, "{sooner} for {want}");
+    }
+
+    #[test]
+    fn no_skill_strengthens_the_player_for_longer_than_its_shortest_wait() {
+        use crate::modifiers::{Modifier, test_support};
+        // As wise as can be, with all the cooldown gear can give. A Death
+        // Mark is on an enemy, and Wisdom alone could always keep one up.
+        let wisest = derived::COOLDOWN_RANGE.0;
+        let shortest = wisest * (1.0 - test_support::most(Modifier::Cooldown));
+        let over: Vec<String> = [
+            (Skill::SecondNature, combat::SECOND_NATURE_TIME),
+            (Skill::IronBody, combat::IRON_TIME),
+            (Skill::Shadowstep, combat::UNSEEN_TIME),
+        ]
+        .into_iter()
+        .filter_map(|(skill, lasts)| {
+            let wait = skill.def().cooldown * shortest;
+            (lasts > wait).then(|| format!("{skill:?} lasts {lasts} s of {wait:.2}"))
+        })
+        .collect();
+        assert!(over.is_empty(), "{over:?}");
+    }
+
+    #[test]
     fn a_trained_skill_is_saved_by_its_key_and_comes_back_on_its_key() {
         for class in skilled() {
             let mut world = calm(class);

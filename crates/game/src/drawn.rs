@@ -405,6 +405,7 @@ impl Sitting {
                 bonuses: Attributes::ZERO,
                 item_level: 1,
                 enchants: Vec::new(),
+                modifiers: Vec::new(),
             };
             assert!(self.world.character.inventory.restore(at, item));
         }

@@ -66,6 +66,9 @@ const fn teaches(key: &'static str, skill: Skill, level: u32, price: u64) -> Per
 pub enum Effect {
     /// Maximum health, as a share more.
     MaxHealth(f32),
+    /// Maximum health in points more, counted with what Vitality gives and
+    /// before any share.
+    Health(f32),
     /// Maximum mana, as a share more.
     MaxMana(f32),
     /// Maximum stamina, in points more.
@@ -76,6 +79,8 @@ pub enum Effect {
     RangedDamage(f32),
     /// Damage with staves and wands, as a share more.
     SpellPower(f32),
+    /// Speed with melee weapons, bare hands and bows, as a share more.
+    AttackSpeed(f32),
     /// Speed of a bow's draw and loose, as a share more.
     RangedSpeed(f32),
     /// Speed of casting with a staff or wand, as a share more.
@@ -90,6 +95,12 @@ pub enum Effect {
     Guard(f32),
     /// How long what a Necromancer raises lasts, in seconds more.
     RaisedLife(f32),
+    /// How long a skill is waited for, as a share less.
+    Cooldown(f32),
+    /// The damage of whoever fights beside the character, as a share more.
+    Companions(f32),
+    /// The damage of the character's poison, as a share more.
+    Poison(f32),
 }
 
 /// The trainer's prices, by the level a perk needs: dearer the further on.
@@ -644,6 +655,8 @@ pub fn train(ch: &mut Character, index: usize) -> Result<(), TrainError> {
 /// [`crate::derived`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Boons {
+    /// Maximum health has this added, before it is multiplied.
+    pub health: f32,
     /// Maximum health is multiplied by this.
     pub max_health: f32,
     /// Maximum mana is multiplied by this.
@@ -672,11 +685,18 @@ pub struct Boons {
     pub guard: f32,
     /// Seconds added to how long the raised last.
     pub raised_life: f32,
+    /// How long a skill is waited for is multiplied by this.
+    pub cooldown: f32,
+    /// The blows of the raised and of a deckhand are multiplied by this.
+    pub companions: f32,
+    /// The strength of a dose of poison is multiplied by this.
+    pub poison: f32,
 }
 
 impl Boons {
     /// No perks: changes nothing.
     pub const NONE: Boons = Boons {
+        health: 0.0,
         max_health: 1.0,
         max_mana: 1.0,
         max_stamina: 0.0,
@@ -691,6 +711,9 @@ impl Boons {
         mana_regen: 1.0,
         guard: 1.0,
         raised_life: 0.0,
+        cooldown: 1.0,
+        companions: 1.0,
+        poison: 1.0,
     };
 
     /// These boons with `effect` added: shares multiply, so two perks on
@@ -698,11 +721,16 @@ impl Boons {
     pub fn with(mut self, effect: Effect) -> Boons {
         match effect {
             Effect::MaxHealth(s) => self.max_health *= 1.0 + s,
+            Effect::Health(n) => self.health += n,
             Effect::MaxMana(s) => self.max_mana *= 1.0 + s,
             Effect::MaxStamina(n) => self.max_stamina += n,
             Effect::MeleeDamage(s) => self.melee_damage *= 1.0 + s,
             Effect::RangedDamage(s) => self.ranged_damage *= 1.0 + s,
             Effect::SpellPower(s) => self.spell_power *= 1.0 + s,
+            Effect::AttackSpeed(s) => {
+                self.melee_speed *= 1.0 + s;
+                self.ranged_speed *= 1.0 + s;
+            }
             Effect::RangedSpeed(s) => self.ranged_speed *= 1.0 + s,
             Effect::CastSpeed(s) => self.cast_speed *= 1.0 + s,
             Effect::Movement(s) => self.movement *= 1.0 + s,
@@ -710,6 +738,9 @@ impl Boons {
             Effect::ManaRegen(s) => self.mana_regen *= 1.0 + s,
             Effect::Guard(s) => self.guard *= (1.0 - s).max(0.0),
             Effect::RaisedLife(n) => self.raised_life += n,
+            Effect::Cooldown(s) => self.cooldown *= (1.0 - s).max(0.0),
+            Effect::Companions(s) => self.companions *= 1.0 + s,
+            Effect::Poison(s) => self.poison *= 1.0 + s,
         }
         self
     }
@@ -1091,7 +1122,7 @@ mod in_the_world {
             Effect::SpellPower(s) => n[11] *= 1.0 + s,
             // For another kind of weapon than the one in hand.
             Effect::MeleeDamage(_) | Effect::RangedDamage(_) => {}
-            Effect::RangedSpeed(s) | Effect::CastSpeed(s) => {
+            Effect::AttackSpeed(s) | Effect::RangedSpeed(s) | Effect::CastSpeed(s) => {
                 n[4] /= 1.0 + s;
                 n[5] /= 1.0 + s;
             }
@@ -1100,6 +1131,10 @@ mod in_the_world {
             Effect::ManaRegen(s) => n[8] *= 1.0 + s,
             Effect::Movement(s) => n[9] *= 1.0 + s,
             Effect::RaisedLife(add) => n[10] += add,
+            Effect::Poison(s) => n[11] *= 1.0 + s,
+            Effect::Health(_) | Effect::Cooldown(_) | Effect::Companions(_) => {
+                unreachable!("no perk gives it")
+            }
         }
         Numbers(n)
     }

@@ -52,6 +52,7 @@ mod map_ui;
 mod mastery;
 mod menu;
 mod models;
+mod modifiers;
 mod moves;
 mod particles;
 mod pixel_art;

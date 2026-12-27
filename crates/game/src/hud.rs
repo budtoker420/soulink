@@ -2457,6 +2457,7 @@ mod tests {
             bonuses: crate::items::Attributes::ZERO,
             item_level: 1,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         }
     }
 
@@ -3140,6 +3141,7 @@ mod tests {
                     power: kind.range().1,
                 })
                 .collect(),
+            modifiers: Vec::new(),
         };
         let at = c.inventory.add(amulet).expect("room");
         c.inventory.equip(at).expect("it equips");

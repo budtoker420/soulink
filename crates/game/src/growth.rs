@@ -278,6 +278,7 @@ mod tests {
                 kind: Enchant::Scholar,
                 power,
             }],
+            modifiers: Vec::new(),
         };
         assert_eq!(learned(&Worn::NONE), 1.0);
         assert!((learned(&Worn::of(&[ring(1, 15)])) - 1.15).abs() < 1e-6);

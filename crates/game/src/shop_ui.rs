@@ -2411,6 +2411,7 @@ mod tests {
             bonuses: Attributes([9, -9, 9, 9, 9, 9]),
             item_level: 40,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         };
         for (w, h) in SIZES {
             let mut ch = shopper(37);

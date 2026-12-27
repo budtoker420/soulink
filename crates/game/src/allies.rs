@@ -376,7 +376,7 @@ impl Combat {
                 forward,
                 dt,
             };
-            let blow = blow_of(ally, weapon);
+            let blow = blow_of(ally, weapon) * self.fighter.companions;
             think(ally, &mut self.enemies, &around, blow, events);
         }
         crew.make_room(grid, &self.enemies, &solids, player_pos);
@@ -1037,6 +1037,49 @@ mod tests {
         // The raised will still wake one that waits, with the player there.
         assert!(goes(raised, EnemyKind::Lord, Mind::Idle, inside));
         assert!(!goes(deckhand, EnemyKind::Lord, Mind::Idle, inside));
+    }
+
+    #[test]
+    fn what_the_player_wears_has_the_raised_and_a_deckhand_hit_harder() {
+        use crate::modifiers::{Modifier, test_support as worn};
+        // What the first blow of an ally's takes from an enemy.
+        let blow = |class: Class, t: Option<Trait>, power: u32| {
+            let mut world = World::with_trait(Run::new(3), class, t);
+            worn::wear(&mut world.character, &[(Modifier::Companions, power)]);
+            world.apply_gear();
+            let mut c = Combat::new();
+            c.fighter = world.combat.fighter;
+            if t == Some(Trait::Captain) {
+                c.fighter.captain = Some(1);
+                wait(&mut c, ME, 1.5);
+            } else {
+                test_support::raise(&mut c, EnemyKind::Skeleton, ME + Vec2::X, 60.0);
+            }
+            assert_eq!(c.crew.allies.len(), 1);
+            let mut e = foe(Vec2::new(5.5, 3.5));
+            e.mind = Mind::Chasing;
+            e.stats.damage = 0.0;
+            e.health = 1.0e4;
+            c.enemies.push(e);
+            for _ in 0..600 {
+                wait(&mut c, ME, DT);
+                if c.enemies[0].health < 1.0e4 {
+                    break;
+                }
+            }
+            1.0e4 - c.enemies[0].health
+        };
+        let cap = Modifier::Companions.def().cap;
+        let share = 1.0 + worn::most(Modifier::Companions);
+        for (class, t) in [
+            (Class::Necromancer, None),
+            (Class::Swashbuckler, Some(Trait::Captain)),
+        ] {
+            let (plain, harder) = (blow(class, t, 0), blow(class, t, cap));
+            assert!(plain > 0.0, "{class:?}");
+            let grown = harder / plain;
+            assert!((grown - share).abs() < 0.01, "{class:?}: {grown}");
+        }
     }
 
     #[test]

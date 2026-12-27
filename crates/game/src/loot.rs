@@ -88,6 +88,7 @@ use crate::{
         Attribute, Attributes, BackKind, Character, Class, Consumable, Item, ItemIds, ItemKind,
         LightSource, NameWords, OffHandKind, Place, Rarity, Slot, Valuable, WeaponKind,
     },
+    modifiers::{Modification, Modifier},
     rng::Rng,
 };
 
@@ -511,6 +512,8 @@ const WAYSTONE_SECRET: f32 = 6.0;
 /// points and perks on top, a player who keeps up hits harder by about as
 /// much as enemy health grows ([`combat::HEALTH_DEPTH`]).
 const DEPTH_SCALING: f32 = 0.10;
+/// Tells an item's modifiers from everything else rolled for it.
+const MODIFIER_SALT: u64 = 0x30D1_F1E5;
 /// Bonuses grow by this much per floor.
 const BONUS_SCALING: f32 = 0.12;
 /// Rarity luck grows by this much per floor...
@@ -687,6 +690,7 @@ fn tool(id: crate::items::ItemId, name: &str, kind: ItemKind) -> Item {
         bonuses: Attributes::ZERO,
         item_level: 1,
         enchants: Vec::new(),
+        modifiers: Vec::new(),
     }
 }
 
@@ -711,6 +715,9 @@ pub(crate) struct Smith<'a> {
     /// How many times as lucky as anyone else whoever finds it is
     /// ([`Wearer::luck`]).
     fortune: f32,
+    /// Whether anyone fights beside whoever they are for
+    /// ([`Wearer::companions`]).
+    companions: bool,
 }
 
 impl<'a> Smith<'a> {
@@ -730,6 +737,7 @@ impl<'a> Smith<'a> {
             weapons: who.weapons(),
             light: who.light,
             fortune: who.luck,
+            companions: who.companions,
         }
     }
 
@@ -978,6 +986,7 @@ impl<'a> Smith<'a> {
             bonuses: Attributes::ZERO,
             item_level: self.depth,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         }
     }
 
@@ -1064,6 +1073,7 @@ impl<'a> Smith<'a> {
             bonuses: Attributes::ZERO,
             item_level: self.depth,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         }
     }
 
@@ -1099,7 +1109,7 @@ impl<'a> Smith<'a> {
                 self.rng.pick(&SUFFIXES)
             ),
         };
-        let bonuses = if plain {
+        let mut bonuses = if plain {
             Attributes::ZERO
         } else {
             self.bonuses(rarity, own)
@@ -1112,6 +1122,19 @@ impl<'a> Smith<'a> {
         } else {
             self.enchants(&kind, rarity)
         };
+        let mut modifiers = if plain {
+            Vec::new()
+        } else {
+            self.modifiers(&kind, rarity)
+        };
+        // All attributes is six bonuses like any others.
+        modifiers.retain(|m| {
+            let all = m.kind == Modifier::AllAttributes;
+            if all {
+                bonuses = bonuses.plus(Attributes([m.power as i32; 6]));
+            }
+            !all
+        });
         let name = enchanted_name(base, &enchants).unwrap_or(name);
         Item {
             id,
@@ -1121,7 +1144,44 @@ impl<'a> Smith<'a> {
             bonuses,
             item_level: self.depth,
             enchants,
+            modifiers,
         }
+    }
+
+    /// As many modifiers as `rarity` carries, chosen as [`Smith::enchants`]
+    /// are, but never one that whoever it is for could not use. They come
+    /// from a stream of their own beside the smith's, which is left as it
+    /// was, so everything else made from a seed is what it always was.
+    fn modifiers(&mut self, kind: &ItemKind, rarity: Rarity) -> Vec<Modification> {
+        let mut rng = Rng::for_floor(self.rng.clone().next_u64(), self.depth, MODIFIER_SALT);
+        let mut left: Vec<Modifier> = Modifier::ALL
+            .into_iter()
+            .filter(|m| m.fits(kind) && m.works_for(self.class, self.companions))
+            .collect();
+        let mut out = Vec::new();
+        for _ in 0..rarity.def().modifiers {
+            let suited: Vec<Modifier> = left
+                .iter()
+                .copied()
+                .filter(|m| m.suits(self.class))
+                .collect();
+            let from = if !suited.is_empty() && rng.chance(CLASS_LEAN) {
+                &suited
+            } else {
+                &left
+            };
+            if from.is_empty() {
+                break;
+            }
+            let chosen = *rng.pick(from);
+            left.retain(|&m| m != chosen);
+            let power = chosen.power(rarity, self.depth, rng.unit());
+            out.push(Modification {
+                kind: chosen,
+                power,
+            });
+        }
+        out
     }
 
     /// As many enchants as `rarity` carries, each of a different kind that
@@ -1159,12 +1219,14 @@ impl<'a> Smith<'a> {
     /// Rarity sets how many attributes get a bonus and how big, depth makes
     /// them bigger; the first is always one the class leans on. `own` adds
     /// one more bonus, on the attribute the piece's base favours: the
-    /// rolled ones go on the others, so no attribute gets two.
+    /// rolled ones go on the others, so no attribute gets two. A roll is
+    /// drawn for each modifier too and thrown away: the one it took the
+    /// place of.
     fn bonuses(&mut self, rarity: Rarity, own: Option<Attribute>) -> Attributes {
         let def = rarity.def();
         let (count, (lo, hi)) = (def.bonuses, def.bonus_range);
         let others = Attribute::ALL.len() - usize::from(own.is_some());
-        let count = count.min(others);
+        let drawn = (count + def.modifiers).min(others);
         let mut order = Attribute::ALL;
         self.rng.shuffle(&mut order);
         let primary = *self.rng.pick(&self.class.primary_attributes());
@@ -1172,8 +1234,12 @@ impl<'a> Smith<'a> {
             order.swap(0, p);
         }
         let mut out = Attributes::ZERO;
-        for a in order.into_iter().filter(|&a| Some(a) != own).take(count) {
-            out.set(a, self.bonus(lo, hi));
+        let rolled = order.into_iter().filter(|&a| Some(a) != own);
+        for (i, a) in rolled.take(drawn).enumerate() {
+            let bonus = self.bonus(lo, hi);
+            if i < count {
+                out.set(a, bonus);
+            }
         }
         if let Some(a) = own {
             out.set(a, self.bonus(lo, hi));
@@ -1219,6 +1285,7 @@ impl<'a> Smith<'a> {
             bonuses,
             item_level: self.depth,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         }
     }
 }
@@ -1238,6 +1305,14 @@ fn enchanted_name(base: &str, enchants: &[Enchantment]) -> Option<String> {
         }
         None => short,
     })
+}
+
+/// The mean of one attribute bonus on a piece of `rarity` made for `depth`:
+/// what each of its modifiers took the place of, and is worth.
+pub(crate) fn mean_bonus(rarity: Rarity, depth: u32) -> f32 {
+    let (lo, hi) = rarity.def().bonus_range;
+    let scale = 1.0 + BONUS_SCALING * depth.max(1).saturating_sub(1) as f32;
+    (lo + hi) as f32 / 2.0 * scale
 }
 
 /// Rarity weights, in [`Rarity::ALL`]'s order, for a roll with `luck`: each
@@ -1544,6 +1619,7 @@ mod tests {
         );
         assert!(item.name.bytes().all(|b| (b' '..=b'~').contains(&b)));
         assert_enchants_sane(item);
+        assert_modifiers_sane(item);
         if item.light().is_some() {
             assert_plain_tool(item);
             return;
@@ -1616,6 +1692,37 @@ mod tests {
                 e.kind.power(item.rarity, depth, 1.0),
             );
             assert!((lo..=hi).contains(&e.power), "{}: {e:?}", item.name);
+        }
+    }
+
+    /// The points of all attributes that went into `item`'s bonuses: nothing
+    /// else gives a bonus to all six.
+    fn all_attributes(item: &Item) -> i32 {
+        item.bonuses.0.into_iter().min().unwrap()
+    }
+
+    /// A piece carries as many modifiers as its rarity gives, all different,
+    /// each of a kind it may carry and of a power its rarity and depth can
+    /// roll; one that is all attributes is in its bonuses and not listed. A
+    /// potion, a trophy or a plain tool carries none.
+    fn assert_modifiers_sane(item: &Item) {
+        let want = match item.kind {
+            ItemKind::Consumable(_) | ItemKind::Trophy | ItemKind::Valuable(_) => 0,
+            _ => item.rarity.def().modifiers,
+        };
+        let mut had = item.modifiers.clone();
+        if all_attributes(item) > 0 {
+            had.push(Modification {
+                kind: Modifier::AllAttributes,
+                power: all_attributes(item) as u32,
+            });
+        }
+        assert_eq!(had.len(), want, "{}: {had:?}", item.name);
+        for (i, m) in had.iter().enumerate() {
+            assert!(m.kind.fits(&item.kind), "{}: {m:?}", item.name);
+            assert!(had[i + 1..].iter().all(|o| o.kind != m.kind), "{had:?}");
+            let power = |t| m.kind.power(item.rarity, item.item_level, t);
+            assert!((power(0.0)..=power(1.0)).contains(&m.power), "{m:?}");
         }
     }
 
@@ -2365,25 +2472,31 @@ mod tests {
         let mut smith = Smith::new(&mut rng, &mut ids, Class::Mage, 4);
         let count = |it: &Item| it.bonuses.0.iter().filter(|&&v| v != 0).count();
         for (i, r) in Rarity::ALL.into_iter().enumerate() {
+            // One more a tier, but for those that modifiers took the place
+            // of.
+            let rolled = i + 1 - r.def().modifiers;
             // Mail has its armour and its rarity's bonuses; cloth gives up
             // armour for one more, on the attribute it favours.
             let mail = smith.armour_as(Base::Chausses, r);
-            assert_eq!(count(&mail), i + 1);
+            assert_eq!(count(&mail), rolled);
             let cloth = smith.armour_as(Base::Breeches, r);
-            assert_eq!(count(&cloth), i + 2);
+            assert_eq!(count(&cloth), rolled + 1);
             assert!(cloth.bonuses.get(Attribute::Wisdom) > 0, "{}", cloth.name);
             assert!(cloth.armour() < mail.armour(), "{}", cloth.name);
-            // A ring, having nothing else, always has its one more.
+            // A ring, having nothing else, always has its one more, unless
+            // a modifier of it gives to all six.
             let ring = smith.jewel(ItemKind::Ring, r);
-            assert_eq!(count(&ring), i + 2);
+            let all = all_attributes(&ring) > 0;
+            assert_eq!(count(&ring), if all { 6 } else { rolled + 1 });
             // And so has a quiver, which carries no armour.
             let quiver = smith.back(BackKind::Quiver, r);
-            assert_eq!(count(&quiver), i + 2);
+            assert_eq!(count(&quiver), rolled + 1);
             assert_eq!(quiver.armour(), 0);
             // Whatever a piece is made as, no attribute gets two bonuses:
             // one more bonus at the most.
             let cloak = smith.back(BackKind::Cloak, r);
-            assert!((i + 1..=i + 2).contains(&count(&cloak)), "{}", cloak.name);
+            let bonuses = count(&cloak);
+            assert!((rolled..=rolled + 1).contains(&bonuses), "{}", cloak.name);
         }
     }
 
@@ -2399,7 +2512,11 @@ mod tests {
                 (Rarity::Rare, 3),
             ] {
                 let it = smith.gear(r);
-                assert!(it.bonuses.0.iter().all(|&v| v <= top), "{}", it.name);
+                // All attributes sits on top of a roll.
+                let all = all_attributes(&it);
+                assert!(it.bonuses.0.iter().all(|&v| v - all <= top), "{it:?}");
+                let most = Modifier::AllAttributes.power(r, 1, 1.0) as i32;
+                assert!(all <= most, "{it:?}");
             }
         }
     }
@@ -2529,6 +2646,48 @@ mod tests {
         }
         // The counts themselves: none below rare, then one more a tier.
         assert_eq!(Rarity::ALL.map(enchants::count), [0, 0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn every_rarity_carries_its_count_of_modifiers_of_use_to_who_it_is_for() {
+        let captain = Wearer::picked(Class::Swashbuckler, Some(Trait::Captain), None);
+        for who in Class::ALL.into_iter().map(Wearer::from).chain([captain]) {
+            let commanding = who == captain || who.class == Class::Necromancer;
+            for depth in [1, 5, 20] {
+                let mut rng = Rng::new(depth as u64);
+                let mut ids = ItemIds::new();
+                let mut smith = Smith::new(&mut rng, &mut ids, who, depth);
+                let mut seen = HashSet::new();
+                for rarity in Rarity::ALL {
+                    for _ in 0..1500 {
+                        let it = smith.gear(rarity);
+                        assert_modifiers_sane(&it);
+                        seen.extend(it.modifiers.iter().map(|m| m.kind));
+                    }
+                }
+                assert_eq!(seen.contains(&Modifier::Companions), commanding, "{who:?}");
+                let poisons = who.class == Class::Rogue;
+                assert_eq!(seen.contains(&Modifier::Poison), poisons, "{who:?}");
+                // Everything else turns up for anyone, but all attributes,
+                // which goes into the bonuses.
+                let theirs = usize::from(commanding) + usize::from(poisons);
+                assert_eq!(seen.len(), Modifier::ALL.len() - 3 + theirs, "{who:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_same_seed_gives_the_same_modifiers() {
+        for class in Class::ALL {
+            for rarity in [Rarity::Uncommon, Rarity::Legendary] {
+                let of = |seed: u64| -> Vec<Vec<Modification>> {
+                    let gear = pieces(class, rarity, 7, 200, seed);
+                    gear.into_iter().map(|it| it.modifiers).collect()
+                };
+                assert_eq!(of(5), of(5));
+                assert_ne!(of(5), of(6));
+            }
+        }
     }
 
     #[test]
@@ -3422,6 +3581,7 @@ mod tests {
                     assert_eq!(it.rarity, Rarity::Common);
                     assert!(it.bonuses.is_zero(), "{}", it.name);
                     assert!(it.enchants.is_empty(), "{}", it.name);
+                    assert!(it.modifiers.is_empty(), "{}", it.name);
                     assert_eq!(it.item_level, 1);
                     let s = it.summary();
                     assert!(s.len() <= 60 && s.is_ascii(), "{s}");
@@ -3561,7 +3721,13 @@ mod tests {
         let trinkets: Vec<Item> = (0..200)
             .map(|_| smith.jewel(ItemKind::Trinket, Rarity::Legendary))
             .collect();
-        assert!(sum(&trophies) > 1.5 * sum(&trinkets));
+        let more = sum(&trophies) / sum(&trinkets);
+        assert!(more > 1.4, "{more}");
+        // And by far more than one that did not roll all attributes, which
+        // comes near a trophy.
+        let (_, plain): (Vec<Item>, Vec<Item>) =
+            trinkets.into_iter().partition(|t| all_attributes(t) > 0);
+        assert!(sum(&trophies) > 1.5 * sum(&plain));
     }
 
     #[test]

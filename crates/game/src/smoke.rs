@@ -129,6 +129,7 @@ mod tests {
                     bonuses: Attributes::ZERO,
                     item_level: 1,
                     enchants: Vec::new(),
+                    modifiers: Vec::new(),
                 };
                 assert!(world.character.inventory.restore(at, item));
                 let used = matches!(world.drink_belt(0), Drink::Drank(_));

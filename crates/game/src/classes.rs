@@ -295,6 +295,9 @@ pub struct Wearer {
     /// in the dungeon (spec 4.6, Barter). The keepers' goods take no notice
     /// of it.
     pub luck: f32,
+    /// Whether anyone fights beside them: the raised, or a Captain's
+    /// deckhand.
+    pub companions: bool,
 }
 
 impl Wearer {
@@ -315,6 +318,7 @@ impl Wearer {
             specialty: mastery::settle(class, own, asked),
             light: own.is_some_and(Trait::wears_light),
             luck: traits::loot_luck(own),
+            companions: own == Some(Trait::Captain) || class == Class::Necromancer,
         }
     }
 

@@ -1653,6 +1653,7 @@ mod tests {
             bonuses: crate::items::Attributes::ZERO,
             item_level: 1,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         }
     }
 

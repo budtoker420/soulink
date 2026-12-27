@@ -13,6 +13,7 @@
 use crate::{
     combat::{ARROW_COST, Attack, FINISHER_COST, HEAVY_COST, LIGHT_COST, SHIELD_BLOCK, Weapon},
     items::{Attribute, Consumable, Item, ItemKind, LightSource, OffHandKind},
+    modifiers::Modifier,
     poison,
     potions::SIGHT_TIME,
     run::Run,
@@ -30,7 +31,7 @@ const LINE_MAX: usize = 40;
 pub enum Tone {
     /// What the item is or does.
     Plain,
-    /// An attribute it raises.
+    /// An attribute it raises, or a modifier it carries.
     Bonus,
     /// An attribute it lowers.
     Penalty,
@@ -98,15 +99,7 @@ pub fn facts_for(item: &Item, thief: bool) -> Vec<Fact> {
         .into_iter()
         .map(|text| Fact::new(Tone::Plain, text))
         .collect();
-    out.extend(Attribute::ALL.into_iter().filter_map(|a| {
-        let v = item.bonuses.get(a);
-        let tone = match v {
-            0 => return None,
-            1.. => Tone::Bonus,
-            _ => Tone::Penalty,
-        };
-        Some(Fact::new(tone, format!("{v:+} {}", a.name())))
-    }));
+    out.extend(bonuses(item));
     // A plain tool is the same from every floor, a potion says what it
     // holds, and what is only for selling says what it fetches: the floor
     // tells more only about what is worn.
@@ -128,6 +121,31 @@ pub fn facts_for(item: &Item, thief: bool) -> Vec<Fact> {
         let text = format!("Sells for {paid} coin to the {who}");
         out.push(Fact::new(Tone::Worth, text));
     }
+    out
+}
+
+/// What `item` gives its wearer beyond its own numbers: its attribute
+/// bonuses, those all six share told as one and then only what each has
+/// beyond it, and its modifiers.
+pub fn bonuses(item: &Item) -> Vec<Fact> {
+    let shared = Attribute::ALL.map(|a| item.bonuses.get(a));
+    let shared = shared.into_iter().fold(i32::MAX, i32::min).max(0);
+    let mut out = Vec::new();
+    if shared > 0 {
+        let text = Modifier::AllAttributes.describe(shared as u32);
+        out.push(Fact::new(Tone::Bonus, text));
+    }
+    for a in Attribute::ALL {
+        let v = item.bonuses.get(a) - shared;
+        let tone = match v {
+            0 => continue,
+            1.. => Tone::Bonus,
+            _ => Tone::Penalty,
+        };
+        out.push(Fact::new(tone, format!("{v:+} {}", a.name())));
+    }
+    let modifiers = item.modifiers.iter();
+    out.extend(modifiers.map(|m| Fact::new(Tone::Bonus, m.kind.describe(m.power))));
     out
 }
 
@@ -278,6 +296,7 @@ mod tests {
         derived::{Derived, NEUTRAL},
         items::{Attributes, BackKind, Class, ItemId, ItemIds, Rarity, Slot},
         loot::{Smith, Source, Trove, lantern, roll, torch, trophy},
+        modifiers::Modification,
         rng::Rng,
         valuables::Valuable,
         waystone,
@@ -292,6 +311,7 @@ mod tests {
             bonuses: Attributes(bonuses),
             item_level: 7,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         }
     }
 
@@ -489,6 +509,38 @@ mod tests {
     }
 
     #[test]
+    fn what_all_six_attributes_share_is_one_line_and_modifiers_follow() {
+        let bonus = |ring: &Item| -> Vec<(Tone, String)> {
+            let told = facts(ring).into_iter();
+            told.filter(|f| matches!(f.tone, Tone::Bonus | Tone::Penalty))
+                .map(|f| (f.tone, f.text))
+                .collect()
+        };
+        let mut ring = item(ItemKind::Ring, Rarity::Rare, [2, 5, 2, 2, 3, 2]);
+        ring.modifiers = [(Modifier::RangedDamage, 5), (Modifier::Cooldown, 3)]
+            .map(|(kind, power)| Modification { kind, power })
+            .to_vec();
+        let good = |text: &str| (Tone::Bonus, text.to_string());
+        assert_eq!(
+            bonus(&ring),
+            [
+                good("+2 to all attributes"),
+                good("+3 Vitality"),
+                good("+1 Intelligence"),
+                good("+5% ranged damage"),
+                good("Skills ready 3% sooner"),
+            ]
+        );
+        // One of the six left out, or lowered, and nothing is shared.
+        for lacking in [0, -1] {
+            let ring = item(ItemKind::Ring, Rarity::Rare, [2, 2, 2, 2, 2, lacking]);
+            let told = bonus(&ring);
+            assert_eq!(told[0], good("+2 Strength"));
+            assert_eq!(told.len(), 5 + usize::from(lacking != 0));
+        }
+    }
+
+    #[test]
     fn each_weapon_is_told_apart_by_how_it_handles() {
         for (kind, want) in [
             (WeaponKind::Sword, "Quick, short reach"),
@@ -618,19 +670,26 @@ mod tests {
                     assert!(line.bytes().all(|b| (b' '..=b'~').contains(&b)), "{line:?}");
                 }
                 assert!(!facts.is_empty(), "{}", it.name);
-                // Each attribute it moves has its line, in the usual order,
-                // and nothing else does.
+                // What the lines say of each attribute comes to what it
+                // has, and each modifier has its line.
                 let said: Vec<&str> = facts
                     .iter()
                     .filter(|f| matches!(f.tone, Tone::Bonus | Tone::Penalty))
                     .map(|f| f.text.as_str())
                     .collect();
-                let want: Vec<String> = Attribute::ALL
-                    .into_iter()
-                    .filter(|&a| it.bonuses.get(a) != 0)
-                    .map(|a| format!("{:+} {}", it.bonuses.get(a), a.name()))
-                    .collect();
-                assert_eq!(said, want, "{}", it.name);
+                for a in Attribute::ALL {
+                    let told: i32 = said
+                        .iter()
+                        .filter_map(|l| l.split_once(' '))
+                        .filter(|&(_, what)| what == a.name() || what == "to all attributes")
+                        .map(|(n, _)| n.parse::<i32>().unwrap())
+                        .sum();
+                    assert_eq!(told, it.bonuses.get(a), "{a:?} of {}: {said:?}", it.name);
+                }
+                for m in &it.modifiers {
+                    let line = m.kind.describe(m.power);
+                    assert!(said.contains(&line.as_str()), "{line} of {}", it.name);
+                }
             }
         }
     }

@@ -24,6 +24,7 @@ use crate::{
         AttackKind, BackKind, Character, Class, Inventory, Item, ItemKind, OffHandKind, Rarity,
         Slot,
     },
+    modifiers,
 };
 
 /// Hits in a row that Flurry counts, at most.
@@ -693,7 +694,8 @@ pub struct Gear {
     /// Leeching: the share of damage dealt that comes back as health
     /// ([`LEECH_SHOT_SHARE`] of it from a shot).
     pub leech: f32,
-    /// Runed: damage added to each direct hit, Wisdom already counted.
+    /// Runed, and the magic on hit of modifiers: damage added to each
+    /// direct hit, Wisdom already counted.
     pub runed: f32,
     /// Sundering: the share of impact added.
     pub sunder: f32,
@@ -755,14 +757,13 @@ impl Gear {
     /// the passive and the trait).
     pub fn of(character: &Character) -> Gear {
         let worn = worn(&character.inventory);
-        if worn.is_empty() {
-            return Gear::NONE;
-        }
         let spell_power = Derived::of(&character.attributes()).spell_power
             * crate::traits::boons(character).spell_power;
         Gear {
             leech: worn.share(Enchant::Leeching),
-            runed: worn.power(Enchant::Runed) as f32 * spell_power,
+            runed: (worn.power(Enchant::Runed) + modifiers::magic_on_hit(&character.inventory))
+                as f32
+                * spell_power,
             sunder: worn.share(Enchant::Sundering),
             cruel: worn.share(Enchant::Cruel),
             flurry: worn.share(Enchant::Flurry),
@@ -837,6 +838,7 @@ mod tests {
                 .iter()
                 .map(|&(kind, power)| Enchantment { kind, power })
                 .collect(),
+            modifiers: Vec::new(),
         }
     }
 

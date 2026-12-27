@@ -222,14 +222,16 @@ pub fn light(kind: WeaponKind) -> bool {
 
 /// Health a second one dose from `ch`'s weapon takes: [`DOSE`] of the damage
 /// per second of a light weapon in their hand, times their spell power
-/// (Wisdom's, and any perk on it). 0 without the passive, or with anything
-/// else in hand.
+/// (Wisdom's, and any perk on it) and what they wear for poison alone. 0
+/// without the passive, or with anything else in hand.
 pub fn venom(ch: &Character) -> f32 {
     if ch.class != Class::Rogue || !derived::held(ch).is_some_and(light) {
         return 0.0;
     }
     let weapon = derived::base_weapon(ch);
-    let power = derived::Derived::of(&ch.attributes()).spell_power * traits::boons(ch).spell_power;
+    let boons = traits::boons(ch);
+    let power =
+        derived::Derived::of(&ch.attributes()).spell_power * boons.spell_power * boons.poison;
     DOSE * weapon.damage / (weapon.windup + weapon.recover) * power
 }
 
@@ -440,6 +442,21 @@ mod tests {
         let wise = ch.base.get(Attribute::Wisdom) + 10;
         ch.base.set(Attribute::Wisdom, wise);
         assert!(venom(&ch) > 1.15 * before);
+    }
+
+    #[test]
+    fn a_poison_modifier_worn_has_a_dose_bite_harder() {
+        use crate::modifiers::{Modifier, test_support};
+        let took = |power: u32| {
+            let mut ch = starting_character(Class::Rogue, 3, &mut ItemIds::new());
+            test_support::wear(&mut ch, &[(Modifier::Poison, power)]);
+            let mut e = brute();
+            e.ails.dose(Lasting::Poison, venom(&ch));
+            run_out(&mut e).0
+        };
+        let grown = took(Modifier::Poison.def().cap) / took(0);
+        let want = 1.0 + test_support::most(Modifier::Poison);
+        assert!((grown - want).abs() < 0.01, "{grown} for {want}");
     }
 
     #[test]

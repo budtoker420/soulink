@@ -35,6 +35,7 @@ use crate::items::{
     Attributes, BACKPACK_SIZE, BELT_SIZE, BackKind, Character, Class, Consumable, Inventory, Item,
     ItemId, ItemKind, OffHandKind, Place, Rarity, Slot, WeaponKind,
 };
+use crate::modifiers::{Modification, Modifier};
 use crate::rest::{self, Rests};
 use crate::shop::Stock;
 
@@ -261,7 +262,7 @@ pub(super) fn word(name: &str) -> String {
 }
 
 /// One item as the rest of a line: its id, rarity, level and six bonuses,
-/// what it is, its enchants as `key:power` words, and after a bar its name.
+/// what it is, its enchants and its modifiers as `key:power` words, and after a bar its name.
 /// An item without enchants is written as it was before there were any.
 fn item_text(item: &Item) -> String {
     let kind = match item.kind {
@@ -291,8 +292,13 @@ fn item_text(item: &Item) -> String {
         .iter()
         .map(|e| format!(" {}:{}", e.kind.key(), e.power))
         .collect();
+    let modifiers: String = item
+        .modifiers
+        .iter()
+        .map(|m| format!(" {}:{}", m.kind.def().key, m.power))
+        .collect();
     format!(
-        "{} {rarity} {} {} {} {} {} {} {} {kind}{enchants} | {}",
+        "{} {rarity} {} {} {} {} {} {} {} {kind}{enchants}{modifiers} | {}",
         item.id.0,
         item.item_level,
         b[0],
@@ -708,15 +714,23 @@ fn parse_item(key: &str, text: &str) -> Result<Item, String> {
             None => return Err(format!("{key}: no such kind of item as {other:?}")),
         },
     };
-    // Read since enchants came in; a line from before has nothing after
-    // what the item is, so it reads as it always did and the version
-    // stands.
+    // Read since enchants came in, and modifiers after them; a line from
+    // before has nothing after what the item is, so it reads as it always
+    // did and the version stands.
     let mut enchants: Vec<Enchantment> = Vec::new();
+    let mut modifiers: Vec<Modification> = Vec::new();
     while let Some(word) = w.next() {
-        if let Some(e) = parse_enchant(key, word, &kind)? {
-            if enchants.iter().all(|had| had.kind != e.kind) {
-                enchants.push(e);
+        let (name, power) = parse_power(key, word)?;
+        if let Some(e) = Enchant::from_key(name).filter(|e| e.fits(&kind)) {
+            if enchants.iter().all(|had| had.kind != e) {
+                let power = power.clamp(1, e.cap());
+                enchants.push(Enchantment { kind: e, power });
             }
+        } else if let Some(m) = Modifier::from_key(name).filter(|m| m.fits(&kind))
+            && modifiers.iter().all(|had| had.kind != m)
+        {
+            let power = power.clamp(1, m.def().cap);
+            modifiers.push(Modification { kind: m, power });
         }
     }
     Ok(Item {
@@ -727,29 +741,25 @@ fn parse_item(key: &str, text: &str) -> Result<Item, String> {
         bonuses: Attributes(bonuses),
         item_level,
         enchants,
+        modifiers,
     })
 }
 
-/// One enchant on an item of `kind`, from its `key:power` word. A word not
-/// in that shape is an error, as anything else malformed is. A well-made
-/// one this game cannot put on the item (a key it does not know, from a
-/// game whose enchants have changed, or a kind that cannot sit there) is
-/// passed over and `None`, so the item is not lost for it; so is the same
-/// kind twice, keeping the first. A power is held between 1 and the kind's
-/// cap, as the game would make it.
-fn parse_enchant(key: &str, word: &str, kind: &ItemKind) -> Result<Option<Enchantment>, String> {
+/// The key and the power of an enchant or a modifier, from its `key:power`
+/// word. A word not in that shape is an error, as anything else malformed
+/// is. A well-made one this game cannot put on the item (a key it does not
+/// know, from a game whose enchants have changed, or a kind that cannot sit
+/// there) is passed over by [`parse_item`], so the item is not lost for it;
+/// so is the same kind twice, keeping the first. A power is held between 1
+/// and the kind's cap, as the game would make it.
+fn parse_power<'a>(key: &str, word: &'a str) -> Result<(&'a str, u32), String> {
     let (name, power) = word
         .split_once(':')
         .ok_or_else(|| format!("{key}: {word:?} is one thing too many"))?;
     let power: u32 = power
         .parse()
         .map_err(|_| format!("{key}: {word:?} has no power it can be"))?;
-    Ok(Enchant::from_key(name)
-        .filter(|e| e.fits(kind))
-        .map(|e| Enchantment {
-            kind: e,
-            power: power.clamp(1, e.cap()),
-        }))
+    Ok((name, power))
 }
 
 /// A cell number and then an item (a `worn`, `pack` or `belt` line).
@@ -1945,6 +1955,7 @@ pub(crate) mod tests {
             bonuses: Attributes::ZERO,
             item_level: 3,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         };
         let cell = (0..BELT_SIZE)
             .find(|&i| save.character.inventory.get(Place::Belt(i)).is_none())
@@ -1971,6 +1982,7 @@ pub(crate) mod tests {
             bonuses: Attributes([id as i32, -3, 0, 7, -1, 2]),
             item_level: id * 3,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         };
         let mut kinds = vec![
             ItemKind::Amulet,
@@ -2020,6 +2032,7 @@ pub(crate) mod tests {
             bonuses: Attributes([0, 1, 2, 0, 0, 0]),
             item_level: 3,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         };
         for (worn, carried) in [
             (
@@ -2335,6 +2348,7 @@ pub(crate) mod tests {
                 .iter()
                 .map(|&(kind, power)| Enchantment { kind, power })
                 .collect(),
+            modifiers: Vec::new(),
         }
     }
 
@@ -2477,6 +2491,7 @@ pub(crate) mod tests {
         // in, so a file from then and one from now say the same of it.
         let plain = Item {
             enchants: Vec::new(),
+            modifiers: Vec::new(),
             ..enchanted(77, GREATAXE, &[])
         };
         let old = "77 4 9 3 0 2 0 1 4 weapon greataxe 30 44 | Leeching Greataxe of Cruelty";
@@ -2493,7 +2508,7 @@ pub(crate) mod tests {
             "8 1 2 0 0 0 0 1 0 offhand quiver 0 | Grim Quiver",
         ] {
             let it = parse_item("pack", old).unwrap_or_else(|e| panic!("{e}: {old}"));
-            assert!(it.enchants.is_empty(), "{old}");
+            assert!(it.enchants.is_empty() && it.modifiers.is_empty(), "{old}");
         }
         // And a whole file from then, with none anywhere, still reads, and
         // the version is as it was.
@@ -2503,6 +2518,7 @@ pub(crate) mod tests {
         for place in places {
             let mut it = inv.take(place).unwrap();
             it.enchants.clear();
+            it.modifiers.clear();
             assert!(inv.restore(place, it));
         }
         let Spot::Floor(floor) = &mut save.spot else {
@@ -2510,6 +2526,7 @@ pub(crate) mod tests {
         };
         for (it, _) in &mut floor.ground {
             it.enchants.clear();
+            it.modifiers.clear();
         }
         let text = save.to_text();
         assert!(!text.contains(':'), "{text}");
@@ -2520,7 +2537,7 @@ pub(crate) mod tests {
             back.character
                 .inventory
                 .items()
-                .all(|(_, it)| it.enchants.is_empty())
+                .all(|(_, it)| it.enchants.is_empty() && it.modifiers.is_empty())
         );
     }
 
@@ -2543,6 +2560,7 @@ pub(crate) mod tests {
                 .iter()
                 .map(|&(kind, power)| Enchantment { kind, power })
                 .collect(),
+            modifiers: Vec::new(),
         };
         assert_eq!(
             parse_item("worn", &line(" leeching:5 cruel:20")),
@@ -2604,6 +2622,90 @@ pub(crate) mod tests {
         // A strange one in a whole file loses nothing else.
         let strange = format!("{} nosuch:9{}", &good[..end], &good[end..]);
         assert_eq!(Save::parse(&strange), Save::parse(&good));
+    }
+
+    #[test]
+    fn modifiers_come_back_and_a_strange_one_is_passed_over() {
+        use Modifier::*;
+        let axe = |modifiers: &[(Modifier, u32)]| Item {
+            modifiers: modifiers
+                .iter()
+                .map(|&(kind, power)| Modification { kind, power })
+                .collect(),
+            ..enchanted(31, GREATAXE, &[(Enchant::Cruel, 22)])
+        };
+        let line = |words: &str| {
+            format!(
+                "31 4 9 3 0 2 0 1 4 weapon greataxe 30 44{words} | Leeching Greataxe of Cruelty"
+            )
+        };
+        // After the enchants, each by its key.
+        let two = axe(&[(MeleeDamage, 2), (MagicOnHit, 3)]);
+        assert_eq!(
+            item_text(&two),
+            line(" cruel:22 melee-damage:2 magic-on-hit:3")
+        );
+        assert_eq!(parse_item("worn", &item_text(&two)), Ok(two));
+        // Every modifier an item lists comes back from a ring or whatever
+        // else it may sit on, all but the one that is its bonuses.
+        let mut back = 0;
+        for m in Modifier::ALL {
+            for kind in [
+                GREATAXE,
+                ItemKind::Trinket,
+                ItemKind::OffHand {
+                    kind: OffHandKind::Focus,
+                    armour: 0,
+                },
+                ItemKind::Armour {
+                    slot: Slot::Hands,
+                    armour: 3,
+                },
+                ItemKind::Armour {
+                    slot: Slot::Feet,
+                    armour: 3,
+                },
+                ItemKind::Armour {
+                    slot: Slot::Chest,
+                    armour: 3,
+                },
+            ] {
+                if m != AllAttributes && m.fits(&kind) {
+                    let mut it = enchanted(32, kind, &[]);
+                    let power = m.def().range.1;
+                    it.modifiers = vec![Modification { kind: m, power }];
+                    assert_eq!(parse_item("pack", &item_text(&it)), Ok(it));
+                    back |= 1 << m as u32;
+                }
+            }
+        }
+        assert_eq!(u32::count_ones(back) as usize, Modifier::ALL.len() - 1);
+        // What cannot be on it is passed over and the axe kept: a key no
+        // modifier has, one that has no place on an axe, the one that is
+        // never listed, and the same one twice, of which the first stands.
+        for (strange, kept) in [
+            (" cruel:22 nosuch:5", &[][..]),
+            (" cruel:22 spell-power:4", &[]),
+            (" cruel:22 all-attributes:3", &[]),
+            (
+                " cruel:22 melee-damage:2 melee-damage:1",
+                &[(MeleeDamage, 2)],
+            ),
+        ] {
+            let read = parse_item("worn", &line(strange));
+            assert_eq!(read, Ok(axe(kept)), "{strange}");
+        }
+        // A power is held to at least 1 and no more than the cap.
+        assert_eq!(
+            parse_item(
+                "worn",
+                &line(" cruel:22 melee-damage:4000000000 attack-speed:0")
+            ),
+            Ok(axe(&[
+                (MeleeDamage, MeleeDamage.def().cap),
+                (AttackSpeed, 1)
+            ]))
+        );
     }
 
     #[test]
@@ -2718,6 +2820,7 @@ pub(crate) mod tests {
                 bonuses: Attributes::ZERO,
                 item_level: 2,
                 enchants: Vec::new(),
+                modifiers: Vec::new(),
             };
             let text = item_text(&it);
             assert_eq!(text, format!("7 0 2 0 0 0 0 0 0 {words} | Thing"));

@@ -138,6 +138,7 @@ pub fn masked(item: &Item) -> Item {
         bonuses: Attributes::ZERO,
         item_level: item.item_level,
         enchants: Vec::new(),
+        modifiers: Vec::new(),
     }
 }
 

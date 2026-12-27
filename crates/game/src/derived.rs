@@ -16,8 +16,8 @@
 //! damage or timings zero, negative or absurd.
 //!
 //! Trained perks ([`crate::training::Boons`]) work on top of what the
-//! attributes give: [`weapon`], [`movement`], [`max_stamina`],
-//! [`stamina_regen`] and [`damage_range`] count both.
+//! attributes give: [`weapon`], [`movement`], [`cooldown`],
+//! [`max_stamina`], [`stamina_regen`] and [`damage_range`] count both.
 
 use crate::{
     combat::{self, Attack, FISTS, HEALTH_REGEN, MAX_STAMINA, Weapon},
@@ -225,9 +225,9 @@ pub fn movement(character: &Character) -> f32 {
 }
 
 /// How long `character` waits between uses of a skill, as a multiplier on
-/// the skill's own cooldown: Wisdom's.
+/// the skill's own cooldown: Wisdom's, then what modifiers take off it.
 pub fn cooldown(character: &Character) -> f32 {
-    Derived::of(&character.attributes()).cooldown
+    Derived::of(&character.attributes()).cooldown * crate::traits::boons(character).cooldown
 }
 
 /// `character`'s stamina when rested: [`MAX_STAMINA`] as their Agility has
@@ -349,6 +349,7 @@ mod tests {
                 bonuses: Attributes::ZERO,
                 item_level: 1,
                 enchants: Vec::new(),
+                modifiers: Vec::new(),
             };
             let at = c.inventory.add(item).unwrap();
             c.inventory.equip(at).unwrap();
@@ -374,6 +375,7 @@ mod tests {
                 kind: Enchant::Ironhand,
                 power: 4,
             }],
+            modifiers: Vec::new(),
         };
         let mut bare = wielding(neutral, None, (0, 0));
         assert_eq!(base_weapon(&bare).damage, 1.5);
@@ -571,6 +573,29 @@ mod tests {
     }
 
     #[test]
+    fn attack_speed_worn_quickens_steel_and_bows_alike() {
+        use crate::modifiers::{Modifier, test_support};
+        let neutral = Attributes([NEUTRAL; 6]);
+        let speed = 1.0 + test_support::most(Modifier::AttackSpeed);
+        for (kind, by) in [
+            (Some(WeaponKind::Axe), speed),
+            (Some(WeaponKind::Bow), speed),
+            (None, speed),
+            // Magic has a modifier of its own.
+            (Some(WeaponKind::Staff), 1.0),
+        ] {
+            let mut ch = wielding(neutral, kind, (4, 8));
+            let plain = weapon(&ch);
+            let cap = Modifier::AttackSpeed.def().cap;
+            test_support::wear(&mut ch, &[(Modifier::AttackSpeed, cap)]);
+            let quick = weapon(&ch);
+            assert!((quick.windup - plain.windup / by).abs() < 1e-5, "{kind:?}");
+            assert!((quick.recover - plain.recover / by).abs() < 1e-5);
+            assert_eq!(quick.damage, plain.damage);
+        }
+    }
+
+    #[test]
     fn the_quickest_swing_still_takes_several_ticks() {
         // Bare hands are the quickest weapon there is; at the fastest the
         // attributes allow, the blow still lands ticks after it starts.
@@ -579,6 +604,55 @@ mod tests {
         let fists = fastest.weapon(FISTS);
         assert!(fists.windup >= 3.0 * tick, "{}", fists.windup);
         assert!(fists.recover >= 3.0 * tick, "{}", fists.recover);
+    }
+
+    #[test]
+    fn everything_that_quickens_a_weapon_at_once_leaves_it_two_ticks_of_windup() {
+        use crate::{
+            enchants::Enchant,
+            items::{PerkState, Place},
+            modifiers::{Modifier::*, test_support},
+            traits::{self, Trait},
+        };
+        let kinds = || WeaponKind::ALL.into_iter().map(Some).chain([None]);
+        let mut under = Vec::new();
+        for class in Class::ALL {
+            for t in Trait::of(class).map(Some).chain([None]) {
+                for kind in kinds() {
+                    let held = wielding(Attributes([i32::MAX / 4; 6]), kind, (4, 8));
+                    let mut ch = Character::new("Test", class);
+                    ch.base = held.base;
+                    if let Some(it) = held.inventory.equipped(Slot::MainHand) {
+                        let hand = Place::Equipped(Slot::MainHand);
+                        assert!(ch.inventory.restore(hand, it.clone()));
+                    }
+                    ch.level = 60;
+                    ch.run_trait = t;
+                    ch.specialty = kind.filter(|_| class == Class::Apprentice);
+                    crate::training::refresh(&mut ch);
+                    for perk in &mut ch.perks {
+                        perk.state = PerkState::Trained;
+                    }
+                    ch.trait_state.frenzy = traits::RAGE_MAX;
+                    ch.trait_state.stacks = traits::STACK_MAX;
+                    let caps = [AttackSpeed, CastSpeed].map(|m| (m, m.def().cap));
+                    test_support::wear(&mut ch, &caps);
+                    let mut fighter = combat::Fighter {
+                        weapon: weapon(&ch),
+                        flurry: crate::enchants::FLURRY_MAX,
+                        ..combat::Fighter::default()
+                    };
+                    fighter.gear.flurry = Enchant::Flurry.cap() as f32 / 100.0;
+                    let ticks = fighter.swing_times().0 * 60.0;
+                    // Over one is two: a windup ends on a tick. Measured,
+                    // 1.50 for a frenzied Barbarian with a dagger.
+                    if ticks <= 1.0 {
+                        under.push(format!("{class:?} {t:?} {kind:?}: {ticks:.2}"));
+                    }
+                }
+            }
+        }
+        assert!(under.is_empty(), "{under:#?}");
     }
 
     #[test]
@@ -669,6 +743,7 @@ mod tests {
             bonuses: bonus,
             item_level: 1,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         };
         let at = ringed.inventory.add(ring).unwrap();
         ringed.inventory.equip(at).unwrap();

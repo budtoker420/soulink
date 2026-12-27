@@ -369,6 +369,7 @@ mod tests {
                 .iter()
                 .map(|&(kind, power)| Enchantment { kind, power })
                 .collect(),
+            modifiers: Vec::new(),
         };
         assert_eq!(found(&Worn::NONE, false), 1.0);
         assert_eq!(found(&Worn::NONE, true), 1.0, "Plunder not worn");
@@ -436,6 +437,7 @@ mod in_the_world {
                 .iter()
                 .map(|&(kind, power)| Enchantment { kind, power })
                 .collect(),
+            modifiers: Vec::new(),
         };
         let at = world.character.inventory.add(ring).unwrap();
         world.character.inventory.equip(at).unwrap();
@@ -577,6 +579,7 @@ mod in_the_world {
             bonuses: Attributes::ZERO,
             item_level: 1,
             enchants: Vec::new(),
+            modifiers: Vec::new(),
         };
         let price = crate::shop::sell_price(&spare);
         let at = world.character.inventory.add(spare).unwrap();

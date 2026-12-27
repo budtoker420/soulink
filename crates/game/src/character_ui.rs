@@ -587,6 +587,8 @@ fn origin_color(origin: Origin) -> Color {
         Origin::Class | Origin::Level | Origin::Perk => BONE,
         Origin::Attribute(_) | Origin::Passive | Origin::Trait => GOLD,
         Origin::Gear(rarity) => rarity_color(rarity),
+        // As an item's card writes one.
+        Origin::Modifier => GOOD,
         Origin::Enchant => ENCHANT,
         Origin::Rest(kind) => hud::rest_color(kind),
     }
@@ -1596,6 +1598,7 @@ mod tests {
             Origin::Perk,
             Origin::Passive,
             Origin::Trait,
+            Origin::Modifier,
             Origin::Enchant,
             Origin::Rest(Kind::Short),
             Origin::Rest(Kind::Long),
