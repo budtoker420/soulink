@@ -1317,6 +1317,32 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn numbers_past_all_sense_never_wrap_round() {
+        let mut save = sample(Class::Mage);
+        save.character.base = Attributes([i32::MAX; 6]);
+        let places: Vec<Place> = save.character.inventory.items().map(|(at, _)| at).collect();
+        for at in places {
+            let mut item = save.character.inventory.take(at).unwrap();
+            item.bonuses = Attributes([i32::MAX; 6]);
+            if let ItemKind::OffHand { armour, .. }
+            | ItemKind::Back { armour, .. }
+            | ItemKind::Armour { armour, .. } = &mut item.kind
+            {
+                *armour = u32::MAX;
+            }
+            assert!(save.character.inventory.restore(at, item));
+        }
+        let text = save.to_text();
+        let ch = Save::parse(&text).unwrap().character;
+        assert!(ch.attributes().0.iter().all(|&n| n > 0));
+        assert!(ch.inventory.armour() > 0);
+        assert!(ch.max_health() > 0 && ch.max_mana() > 0);
+        let least = text.replace(&i32::MAX.to_string(), &i32::MIN.to_string());
+        let ch = Save::parse(&least).unwrap().character;
+        assert!(ch.attributes().0.iter().all(|&n| n < 0));
+    }
+
     /// `text` with its `rests` line saying `value` instead.
     fn with_rests(text: &str, value: &str) -> String {
         let line = text

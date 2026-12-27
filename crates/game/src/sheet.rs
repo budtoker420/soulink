@@ -1468,7 +1468,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         t.add(
             Origin::Level,
             "Points spent",
-            (ch.base.get(a) - class) as f32,
+            ch.base.get(a).saturating_sub(class) as f32,
             None,
         );
         for slot in Slot::ALL {

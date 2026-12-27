@@ -108,12 +108,16 @@ impl Attributes {
 
     /// Element-wise sum.
     pub fn plus(self, other: Self) -> Self {
-        Self(std::array::from_fn(|i| self.0[i] + other.0[i]))
+        Self(std::array::from_fn(|i| {
+            self.0[i].saturating_add(other.0[i])
+        }))
     }
 
     /// Element-wise `self - other`.
     pub fn minus(self, other: Self) -> Self {
-        Self(std::array::from_fn(|i| self.0[i] - other.0[i]))
+        Self(std::array::from_fn(|i| {
+            self.0[i].saturating_sub(other.0[i])
+        }))
     }
 
     pub fn is_zero(&self) -> bool {
@@ -1091,7 +1095,8 @@ impl Inventory {
 
     /// Total armour of everything equipped.
     pub fn armour(&self) -> u32 {
-        self.equipped.iter().flatten().map(Item::armour).sum()
+        let worn = self.equipped.iter().flatten().map(Item::armour);
+        worn.fold(0, u32::saturating_add)
     }
 
     /// The equipped weapon's damage range, or (1, 2) bare-handed.
@@ -1130,8 +1135,9 @@ impl Inventory {
     /// and items already equipped.
     pub fn armour_if_equipped(&self, place: Place) -> Option<u32> {
         let (item, off) = self.swap_for(place)?;
-        let lost: u32 = off.iter().map(|it| it.armour()).sum();
-        Some(self.armour().saturating_sub(lost) + item.armour())
+        let lost = off.iter().map(|it| it.armour());
+        let kept = lost.fold(self.armour(), u32::saturating_sub);
+        Some(kept.saturating_add(item.armour()))
     }
 
     /// The item at `place` and what equipping it would take off: whatever is
@@ -1420,9 +1426,9 @@ impl Character {
     /// the share more that trained perks and the class's passive give,
     /// rounded.
     pub fn max_mana(&self) -> u32 {
-        let base = 10 + 5 * self.attributes().get(Attribute::Intelligence).max(0) as u32;
+        let intelligence = self.attributes().get(Attribute::Intelligence).max(0) as f32;
         let share = crate::traits::boons(self).max_mana;
-        (base as f32 * share).round() as u32
+        ((10.0 + 5.0 * intelligence) * share).round() as u32
     }
 }
 
