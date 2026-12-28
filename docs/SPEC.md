@@ -1795,13 +1795,17 @@ once, and leaves the character stronger for some minutes after.
   those first ten are unidentified**, and the rest are known, and as rare
   as the merchant's. An unidentified piece is shown by kind and
   make only ("Unidentified Kris", "Dagger, one-handed"), with no rarity,
-  number, bonus, enchant or comparison on the row or the card, until they
-  are bought. An unidentified piece costs two and a half times what a
-  common one of its make is worth with no bonus, whatever it is, so its
-  price gives nothing away. It may be anything: common 40 in 100, uncommon
-  32, rare 20, epic 7, legendary 1. On average it is worth a little more
-  than it costs, where a known piece costs half as much again as it is
-  worth, so it is a gamble but never the worse deal. A piece bought is
+  number, bonus, enchant or comparison on the row or the card, until it
+  is bought. What one may be goes by the layer below, and is on average
+  rarer than what is known beside it. In a hundred, common,
+  uncommon, rare, epic and legendary: 40, 32, 20, 7, 1 before the first
+  layer; 30, 32, 25, 11, 2 before the second; 18, 30, 31, 16, 5; 8, 25, 35,
+  23, 9; and 2, 17, 36, 31, 14 before the fifth and every one after. It
+  costs what a piece of its make is worth on average by those odds,
+  whatever it is, so its price gives nothing away: about two and a half
+  times what a common one with no bonus is worth before the first layer,
+  and six to nine times before the fifth. A known piece costs half as much again as it is worth,
+  so it is a gamble but never the worse deal. A piece bought is
   known from then on, sold again or not. What is found in the dungeon is
   always identified.
 - **(proposed)** **Paying in treasure** (section 4.6, Barter). The merchant
