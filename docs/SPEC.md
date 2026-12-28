@@ -3151,9 +3151,10 @@ once, and leaves the character stronger for some minutes after.
     as parts of a notch.
   - `--character` with `--screenshot` pictures it, on the page `--page` names.
 - **Sigils.** Every perk, every skill, every trait, every race and the Mage's passive
-  has a small picture of its own, sixteen pixels square (a stretched hide
-  for Thick Hide, a winged boot for Fleet Foot, a ring bursting outward
-  for Nova, a stroke of lightning for Powersurge). The trainer's rows and the
+  has a small picture of its own, carved and lit in code at startup (a
+  stretched hide for Thick Hide, a winged boot for Fleet Foot, a ring bursting
+  outward for Nova, a stroke of lightning for Powersurge). The class emblems
+  and the signs on the info tiles are made the same way. The trainer's rows and the
   inventory's character sheet show it beside the name: in its own colours once
   the perk can be had, a dim silhouette while it is locked. The character
   screen lists only what is trained, and there the silhouette is for what is
@@ -3164,7 +3165,9 @@ once, and leaves the character stronger for some minutes after.
   taskbar: a torch burning in the dark, framed in brass. The program file
   carries the same mark, for Explorer and shortcuts: `icon/soulink.ico`, by
   way of `icon/soulink.res`, which is made ahead. If the picture changes,
-  make the `.ico` again, then the `.res`, with
+  write it out with `cargo test -p game the_icon_as_a_picture -- --ignored`,
+  make the `.ico` of it again (16, 32, 48, 64 and 256 pixels), then the
+  `.res`, with
   `rc.exe /fo soulink.res soulink.rc` in `icon/`.
 - Map: a minimap on the HUD, and on M a side map, then a full map, then
   neither; Escape closes either. All show only what the player has explored.
@@ -3424,7 +3427,7 @@ to hold every one, in the order they are declared. All of it is in
 | Thing | Where | A new one takes |
 |---|---|---|
 | Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, its feats if it has any (a slam, a spell, a summons), the one trick of an ordinary kind that has one (a shield, a skirmish, a lob, a hook), the trophies a boss leaves, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns in each stratum, the size of its pack if it comes in one (what a kill of it is worth follows from that, `EnemyKind::kill_share`), experience, pay, loot luck, rig, what it sheds when struck and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
-| Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, its emblem in strokes, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table. The class screen's list has room for eleven classes, and the number keys reach the first nine. |
+| Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table, and its emblem and its sigils' pictures in a file of its own under `sigils/`. The class screen's list has room for eleven classes, and the number keys reach the first nine. |
 | Race | `races.rs`, `Race::def` | A kind and its row: name, save word, what it is known for, what it adds to the attributes and takes off them (which must come to nothing), its gift, its cost and the dungeon in words, sigil, effects and rules as a trained perk has them, how far off it is noticed, what mending, experience, coin and prices are worth to it, whether it finds secret doors or passes over plates, how high its eyes are, its voice and eight names. A row names only what is not plain. Then the sigil's picture. A test holds it to about a tenth of a Human of each class. |
 | Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, whether it is a one-handed blade, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and how it moves in the player's hands. Then a model, an icon and its moves (`moves/`): a set for one that is swung, in `one_handed.rs` or `two_handed.rs`, or its ways of shooting, in `shooting.rs`. `--hold <name> --moves <file.png>` pictures them all. A new grip or sound family only if none fits. |
 | Weapon form | `forms.rs`, `Form::def` | A kind and its row: name, the kind of weapon it is, how often it is made, its share of the kind's damage, the attribute it favours. Then its model, in `models/arsenal/`, about the size of the kind's others, with what a better one has by the rule in `models/finery.rs` (its fittings of `Art::fitting`, a stone, inlay): it is built once for each rarity. Its picture and its place in the hand follow from that. |

@@ -38,6 +38,19 @@ figures quoted are the ones in force when that day's work landed; the spec
   Swashbuckler", and the floor as "Layer 2: Floor 3/5".
 - An older version opens a character of another race as a Human, for good.
 
+#### Every sigil redrawn
+
+- **All 137 sigils are new**: every skill, perk, passive, trait and race. They
+  were small pixel pictures with their corners rounded off. Now each is carved
+  in worn steel, brass, bone, hide and stone, and lit by the same fire as the
+  pictures of items.
+- **The eight class emblems and the star, heart, drop and coins** are redrawn to
+  match.
+- **The game's own icon is new as well**: the same torch in its brass frame, in
+  the title bar, on the taskbar and on the program file.
+- **The race list shows every race in its colours**, dimmed until it is picked,
+  as the class list does. They were grey shapes.
+
 #### Blood that stays
 
 - **Blood stains the floor and the walls**, and runs down flat stone. It stays

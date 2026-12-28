@@ -216,7 +216,7 @@ off):
   a hand's breadth apart, never one burst, and together they are less than
   the blood of the same blow. The colour says which magic it is, so no two
   enchants share one. A trained passive that answers the fight shows as
-  magic does, in the strongest colour of its own sigil; a blast it sets off
+  magic does, in the colour of its own sigil's light; a blast it sets off
   is one pale ring along the floor, out to where it reaches.
 - **What ails a creature colours the whole of it**, for as long as it lasts
   and fading as it runs out: poison a sick green, bleeding a dull blood red
@@ -433,10 +433,14 @@ off):
   the hero is and whatever is worn. The equipment cells lie over the part
   of the body each is for, and an empty one lets the figure show through.
 - A perk, a trait, a passive or a race is marked by a sigil, and a class by an
-  emblem: a small picture written out as a grid of colours (steel, leather,
-  brass, bone, blood, the cold blue of magic), and shown engraved, its
-  corners rounded and its edges lit. It names the thing, plainly: a
-  battlement for Bulwark, a well for Deep Well. One not yet in reach is
+  emblem: a small thing carved in relief out of worn steel, tarnished brass,
+  old bone, hide, wood and stone, and lit by the same fire as the pictures of
+  items, so that the two sit together. It has at most one light of its own,
+  which means something: ember for stamina, force and heat, red for blood and
+  rage, frost for mana and cold, green for venom, sea-green for spirits and
+  the dead. The class emblems are a set, all bone and brass. It names the
+  thing, plainly: a battlement for Bulwark, a well for Deep Well, one bold
+  shape that is known at the size of a list's row. One not yet in reach is
   the same picture as a single dim silhouette. The two of a pick stand side
   by side, so they must part at a glance: another shape and, where there is
   a choice, another colour. In a fight a passive's sigil lights beside the
