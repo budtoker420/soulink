@@ -981,10 +981,10 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
                 if let Some(raising) = traits::raising(ch) {
                     gives.push(gift(
                         format!(
-                            "{:.0}% of your kills rise, {} at once, for {:.0} s",
-                            raising.chance * 100.0,
+                            "{}% of your kills rise, {} at once, for {} s",
+                            points(raising.chance * 100.0),
                             raising.most,
-                            raising.life
+                            points(raising.life)
                         ),
                         Tone::Good,
                     ));
@@ -1368,6 +1368,14 @@ impl Figures {
             false,
         );
         let raising = traits::raising(ch);
+        let rise = raising.map_or(0.0, |r| r.chance);
+        push(
+            None,
+            "Kills that rise",
+            format!("{}%", points(rise * 100.0)),
+            rise,
+            false,
+        );
         let most = raising.map_or(0, |r| r.most);
         push(
             None,
@@ -1377,7 +1385,13 @@ impl Figures {
             false,
         );
         let life = raising.map_or(0.0, |r| r.life);
-        push(None, "The raised last", format!("{life:.0} s"), life, false);
+        push(
+            None,
+            "The raised last",
+            format!("{} s", points(life)),
+            life,
+            false,
+        );
         // Whoever fights beside them, if anyone does.
         let (blows, share) = if raising.is_some() || traits::has_deckhand(ch) {
             let share = traits::boons(ch).companions;
@@ -2576,7 +2590,8 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
 }
 
 /// What `a` works on that is no part of a line: the raised a Necromancer's
-/// Intelligence keeps.
+/// Intelligence keeps and for how long, and how many of its kills its Wisdom
+/// brings back.
 fn attribute_reaches(ch: &Character, a: Attribute) -> Vec<Reach> {
     let mut out = Vec::new();
     if a == Attribute::Intelligence
@@ -2587,8 +2602,20 @@ fn attribute_reaches(ch: &Character, a: Attribute) -> Vec<Reach> {
             effect: format!("{} at once", raising.most),
             tone: Tone::Plain,
         });
+        out.push(Reach {
+            what: "The raised last".to_string(),
+            effect: format!("{} s", points(raising.life)),
+            tone: Tone::Plain,
+        });
     }
     if a == Attribute::Wisdom {
+        if let Some(raising) = traits::raising(ch) {
+            out.push(Reach {
+                what: "Kills that rise".to_string(),
+                effect: format!("{}%", points(raising.chance * 100.0)),
+                tone: Tone::Plain,
+            });
+        }
         let gear = enchants::Gear::of(ch);
         if gear.runed > 0.0 {
             out.push(Reach {

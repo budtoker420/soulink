@@ -137,15 +137,20 @@ pub const DISCIPLE_COIN: f32 = 1.0;
 
 // Putrid Magic.
 
-/// The chance that one slain by the Necromancer's own blow gets up.
+/// The chance that one slain by the Necromancer's own blow gets up, before
+/// any Wisdom.
 pub const RAISE_CHANCE: f32 = 0.4;
+/// Added to that chance for each point of Wisdom.
+pub const RISES_PER_WISDOM: f32 = 0.005;
 /// How many times as often a kill rises for one with Legion trained.
 pub const LEGION_RISES: f32 = 1.5;
 /// How many stand at once: this many for each point of Intelligence, and
 /// never fewer than one.
 pub const RAISED_PER_INTELLIGENCE: f32 = 0.2;
-/// Seconds one lasts.
+/// Seconds one lasts, before any Intelligence.
 pub const RAISED_LIFE: f32 = 10.0;
+/// Seconds longer one lasts for each point of Intelligence.
+pub const RAISED_LIFE_PER_INTELLIGENCE: f32 = 0.5;
 
 // Gravelord.
 
@@ -552,7 +557,7 @@ pub(crate) const WEAPON_SPECIALIZATION: Passive = Passive {
 /// The Necromancer's: the slain get up again, for a while, on its side.
 pub(crate) const PUTRID_MAGIC: Passive = Passive {
     name: "Putrid Magic",
-    description: "What you slay may rise and fight for you a while: more at once with Intelligence.",
+    description: "What you slay may rise and fight for you a while: more often with Wisdom, more at once and for longer with Intelligence.",
     sigil: Sigil::PutridMagic,
     effects: &[],
 };
@@ -903,22 +908,27 @@ pub fn attributes(ch: &Character) -> Attributes {
 pub fn raising(ch: &Character) -> Option<Raising> {
     let has = passive(ch.class).is_some_and(|p| p.sigil == Sigil::PutridMagic);
     has.then(|| {
-        let mind = ch.attributes().get(Attribute::Intelligence).max(0) as f32;
+        let points = |a| ch.attributes().get(a).max(0) as f32;
+        let mind = points(Attribute::Intelligence);
+        let chance = RAISE_CHANCE + points(Attribute::Wisdom) * RISES_PER_WISDOM;
         let lord = live(ch) == Some(Trait::Gravelord);
         let most = ((mind * RAISED_PER_INTELLIGENCE + 1e-3) as usize).max(1);
         let has = |twist| training::rules(ch).any(|(_, rule)| rule == Rule::Twist(twist));
         Raising {
             chance: if has(Twist::Legion) {
-                RAISE_CHANCE * LEGION_RISES
+                chance * LEGION_RISES
             } else {
-                RAISE_CHANCE
-            },
+                chance
+            }
+            .min(1.0),
             most: if has(Twist::Champion) {
                 1
             } else {
                 most + usize::from(has(Twist::Legion))
             },
-            life: RAISED_LIFE + training::boons(ch).raised_life,
+            life: RAISED_LIFE
+                + mind * RAISED_LIFE_PER_INTELLIGENCE
+                + training::boons(ch).raised_life,
             elite: if lord { GRAVELORD_ELITE } else { 0.0 },
         }
     })
@@ -1140,6 +1150,26 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn wisdom_raises_more_of_the_slain_and_intelligence_keeps_them_longer() {
+        let mut ch = Character::new("Test", Class::Necromancer);
+        let start = raising(&ch).unwrap();
+        assert!(close(start.chance, 0.47) && close(start.life, 17.5));
+
+        ch.base.set(Attribute::Wisdom, 24);
+        let wise = raising(&ch).unwrap();
+        assert!(close(wise.chance, start.chance + 0.05));
+        assert_eq!((wise.life, wise.most), (start.life, start.most));
+
+        ch.base.set(Attribute::Intelligence, 25);
+        let clever = raising(&ch).unwrap();
+        assert!(close(clever.life, start.life + 5.0));
+        assert_eq!(clever.chance, wise.chance);
+
+        ch.base.set(Attribute::Wisdom, 1000);
+        assert_eq!(raising(&ch).unwrap().chance, 1.0);
     }
 
     #[test]

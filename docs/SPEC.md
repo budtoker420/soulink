@@ -2439,14 +2439,16 @@ once, and leaves the character stronger for some minutes after.
 
 - **(proposed)** **Allies** (`allies.rs`): two classes do not fight alone.
   - **The raised.** *Putrid Magic* is the Necromancer's passive: an enemy
-    slain by its own blow has a 40% chance to get up where it fell, once the
-    body has settled, and fight for it. As many stand at once as a fifth of
-    its Intelligence, and always one. One lasts 10 seconds, and a second
-    longer for each kill of its own. It has 60% of the health it had alive
-    and strikes for 60% of the Necromancer's weapon's damage, more or less
-    as its kind hits harder or softer than a skeleton. A sub-boss, a boss
-    and anything that bursts stay down, and a bow or a staff is left where
-    it fell.
+    slain by its own blow has a 40% chance, and half a percent more for each
+    point of its Wisdom, to get up where it fell, once the body has settled,
+    and fight for it: 47% at the 14 it starts with. As many stand at once as
+    a fifth of its Intelligence, and always one. One lasts 10 seconds, and
+    half a second longer for each point of Intelligence (17.5 seconds at the
+    15 it starts with), and a second longer for each kill of its own. It has
+    60% of the health it had alive and strikes for 60% of the Necromancer's
+    weapon's damage, more or less as its kind hits harder or softer than a
+    skeleton. A sub-boss, a boss and anything that bursts stay down, and a
+    bow or a staff is left where it fell.
   - **The deckhand.** A Captain's: a drowned skeleton with a sword, one and
     a half times as hardy as a skeleton of the floor, that strikes for 45%
     of the Captain's weapon's damage. Slain, it is back in 40 seconds, and
