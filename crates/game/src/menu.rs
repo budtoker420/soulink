@@ -383,7 +383,7 @@ impl World {
             }
             Some(Menu::Leaderboard) => {
                 let session = &mut self.session;
-                match session.leaderboard.update(&session.past_runs, input, dt) {
+                match session.leaderboard.update(&session.past_runs, input) {
                     Some(RunsChoice::Back) => self.back_to_characters(),
                     None => {}
                 }
@@ -885,7 +885,7 @@ mod tests {
             assert_eq!(world.session.past_runs, world.session.saves.past_runs());
             world.draw_ui(&mut Ui::new(1280, 720));
             // Back on its plate, not on the character last played.
-            world.back_to_characters();
+            ticks(&mut world, &[KeyCode::Escape], 1);
             ticks(&mut world, &[], 1);
             assert_eq!(world.session.menu, Some(Menu::Characters));
             assert_eq!(world.session.characters.selected(), Pick::Leaderboard);
@@ -1612,7 +1612,7 @@ mod tests {
                     }
                     Menu::Leaderboard => {
                         let f = TownFrame::new(w, h);
-                        (f.panel, f.k(), vec![f.content, f.status])
+                        (f.panel, f.k(), runs_ui::parts(w, h))
                     }
                     Menu::Races => {
                         let l = ClassLayout::new(w, h);
@@ -1639,14 +1639,15 @@ mod tests {
 
     #[test]
     fn the_card_has_the_keys_until_it_is_put_away_and_u_brings_it_back() {
-        for menu in [Menu::Characters, Menu::Races, Menu::Classes] {
+        for menu in BEFORE_A_RUN {
             let mut world = opened_on(menu);
+            world.session.past_runs = save::past_samples();
             ticks(&mut world, &[], 1);
             let screens = |world: &World| {
                 let s = &world.session;
                 format!(
-                    "{:?} {:?} {:?} {:?}",
-                    s.menu, s.characters, s.races, s.classes
+                    "{:?} {:?} {:?} {:?} {:?}",
+                    s.menu, s.characters, s.leaderboard, s.races, s.classes
                 )
             };
             let before = screens(&world);

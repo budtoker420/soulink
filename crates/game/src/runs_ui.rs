@@ -490,6 +490,23 @@ fn draw_run(l: &RunsLayout, ui: &mut Ui, r: Rect, i: usize, run: &PastRun, picke
     label.draw_right(ui, p.time_right, middle(label), DIM_TEXT, &time);
 }
 
+/// Everything on the screen but its headings, for a screen of this size.
+#[cfg(test)]
+pub(crate) fn parts(w: u32, h: u32) -> Vec<Rect> {
+    let l = RunsLayout::new(w, h);
+    let (f, c) = (&l.frame, l.frame.content);
+    let captions = Rect::new(c.x, l.captions_y, c.w, CAPTIONS_H * f.k());
+    let mut parts = vec![
+        l.list.plate,
+        l.back,
+        f.status,
+        f.hints_rect(HINTS),
+        captions,
+    ];
+    parts.extend(l.bests.into_iter().flatten());
+    parts
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -523,10 +540,7 @@ mod tests {
             let l = RunsLayout::new(w, h);
             let f = &l.frame;
             let k = f.k();
-            let mut parts = vec![l.list.plate, l.back, f.status, f.hints_rect(HINTS)];
-            let c = f.content;
-            parts.push(Rect::new(c.x, l.captions_y, c.w, CAPTIONS_H * k));
-            parts.extend(l.bests.into_iter().flatten());
+            let parts = parts(w, h);
             for (i, a) in parts.iter().enumerate() {
                 assert!(f.panel.encloses(a), "{w}x{h}: {a:?}");
                 for b in &parts[i + 1..] {
