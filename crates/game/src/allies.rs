@@ -907,6 +907,9 @@ impl Crew {
     }
 }
 
+#[cfg(test)]
+mod bench;
+
 /// For the tests of whatever is done to the raised.
 #[cfg(test)]
 pub(crate) mod test_support {
