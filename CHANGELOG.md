@@ -6,7 +6,12 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
-## Unreleased
+## 0.7.0, pre-alpha (28 December 2026)
+
+The ninth release, and still a pre-alpha. It is about what your character does
+and what your coin buys: every class passive now has a rule of its own, there
+are 64 more to pick from past level 9, and the shops get better the deeper you
+go and sell back what you sold them.
 
 ### 28 December 2026
 
@@ -24,8 +29,11 @@ figures quoted are the ones in force when that day's work landed; the spec
   chilled, beside the staggered, unaware, poisoned and marked there already
   were. So a passive, a skill and an enchant can find each other.
 - Nothing a passive does sets off another. A passive's sigil lights beside the
-  skills as it works, and the character screen says what each one is waiting
-  for.
+  skills as it works, and the character screen says what one still needs before
+  it can work.
+- Bleeding enemies are tinted red and chilled ones blue, passives have sounds of
+  their own, and a bar shows an edge, a moment of speed or a ward while it
+  lasts.
 - With Bulwark or Unmoved a block costs a third of your stamina at most, where a
   blow deep down broke any guard.
 - A save with one of the new passives cannot be read by an older version.
@@ -41,13 +49,14 @@ figures quoted are the ones in force when that day's work landed; the spec
 #### Shops
 
 - **What you sell can be bought back** for what you were paid, until you leave
-  town. Every keeper has a Buyback tab beside what is for sale; the Tab key or
-  a click goes between them.
-- **Stalls get bigger and better with depth**: the merchant goes from 12 pieces
-  of gear to 20 by the fifth layer and the jeweller from 9 to 15, with epics
-  and legendaries among them.
-- The black market grows with them. Its unidentified pieces get better odds the
-  deeper you are, and cost what those odds are worth.
+  town, in coin only. Every keeper has a Buyback tab beside what is for sale;
+  the Tab key or a click goes between them.
+- **Stalls get bigger and better with depth**: the merchant, who had 8 pieces of
+  gear, has 12 to begin with and 20 by the fifth layer, and the jeweller, who
+  had 6, has 9 and then 15, with epics and legendaries among them.
+- The black market grows with them, from 10 pieces to 12 and then 20. Its
+  unidentified pieces get better odds the deeper you are, and cost what those
+  odds are worth.
 - The mouse wheel scrolls the goods.
 
 #### Easier on the ears

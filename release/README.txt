@@ -1,4 +1,4 @@
-SOULINK 0.6.0 (pre-alpha)
+SOULINK 0.7.0 (pre-alpha)
 =========================
 
 Soulink is a real-time, first-person 3D roguelike dungeon crawler with a
@@ -66,7 +66,10 @@ In the inventory:
 
 In the shops and at the trainer:
 
-  Left click          Choose; click again to buy, sell or train
+  Left click          Choose; click again to buy, sell or train (one of a
+                      pair of passives asks once more)
+  Tab                 In a shop: what is for sale, or what you sold there
+  Mouse wheel         In a shop: scroll the goods
 
 On the character screen:
 
@@ -90,15 +93,19 @@ A character is played in one copy of the game at a time. A second copy says
 who is being played, and will not carry them on or delete them. 0.3.0 does
 not check, so do not have the same character open in both versions.
 
-Characters from 0.3.0 and 0.4.0 carry over with their gear and coin, on the floor
-they were on as they left it. Once in a great while that floor has shifted:
+Characters from 0.3.0 and later carry over with their gear and coin, on the
+floor they were on as they left it. Once in a great while that floor has shifted:
 you begin it again at its entrance, and the game says so. What lay on it is
 gone, the slain stand again and the chests are shut. A floor saved part way
 through in 0.2.0 always begins again so, once.
 
-A character played in this version can still be opened in 0.3.0. One made with
-permadeath off should not be opened in 0.2.0: that version does not know of
-the switch, and death there is the end.
+A character played in this version can still be opened in an older one,
+until they learn one of the passives picked from level 11 on: older versions
+cannot read those. But it costs them. 0.5.2 and older take the modifiers and
+the newest enchants off their gear for good, and 0.6.0 takes Ambush off a
+dagger and forgets what you could have bought back. One made with permadeath
+off should not be opened in 0.2.0: that version does not know of the switch,
+and death there is the end.
 
 Your saves are in the "saves" folder beside Soulink.exe, and your settings
 in settings.cfg. Delete the game's folder and they go with it. Keep the game
