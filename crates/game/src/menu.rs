@@ -1243,11 +1243,11 @@ mod tests {
                         (f.panel, f.k(), parts)
                     }
                     Menu::Classes => {
-                        let l = ClassLayout::new(w, h, 0);
-                        let mut parts = vec![l.back, l.permadeath, l.view_line()];
-                        parts.extend(l.chips.iter().chain(&l.cards));
+                        let l = ClassLayout::new(w, h);
+                        let mut parts = vec![l.back, l.page, l.permadeath, l.begin];
+                        parts.extend(&l.classes);
                         for weapon in [false, true] {
-                            parts.push(l.hints_rect(&l.hints_for(true, weapon)));
+                            parts.push(l.hints_rect(&class_ui::hint_line(true, weapon)));
                         }
                         (l.panel, l.k(), parts)
                     }
