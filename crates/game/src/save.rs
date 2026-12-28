@@ -13,7 +13,7 @@ pub mod world;
 
 pub use store::{Held, Lock, Store};
 
-use crate::{items::Class, run::FLOORS_PER_LAYER};
+use crate::{items::Class, races::Race, run::FLOORS_PER_LAYER};
 
 /// The time now, in seconds since the Unix epoch: when a save is written,
 /// and what a list measures "how long ago" from. 0 if the clock is set
@@ -68,6 +68,7 @@ pub struct Summary {
     pub id: SaveId,
     /// The character's name, e.g. "Brakka".
     pub name: String,
+    pub race: Race,
     pub class: Class,
     pub level: u32,
     pub at: Where,
@@ -91,6 +92,7 @@ impl Summary {
         Summary {
             id,
             name,
+            race: Race::Human,
             class: Class::ALL[0],
             level: 0,
             at: Where::Floor { depth: 0 },
@@ -128,6 +130,7 @@ pub fn samples() -> Vec<Summary> {
     let save = |id: &str, name: &str, class, level, at, currency, kills, saved_at| Summary {
         id: SaveId(id.to_string()),
         name: name.to_string(),
+        race: Race::Human,
         class,
         level,
         at,

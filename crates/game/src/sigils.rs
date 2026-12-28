@@ -171,6 +171,13 @@ pub enum Sigil {
     PlagueBearer,
     Assassin,
     LongGoodbye,
+    // The races ([`crate::races::Race`]).
+    Human,
+    Elf,
+    Skeleton,
+    Gnome,
+    Goblin,
+    Orc,
 }
 
 impl Sigil {
@@ -306,6 +313,12 @@ impl Sigil {
         Sigil::PlagueBearer,
         Sigil::Assassin,
         Sigil::LongGoodbye,
+        Sigil::Human,
+        Sigil::Elf,
+        Sigil::Skeleton,
+        Sigil::Gnome,
+        Sigil::Goblin,
+        Sigil::Orc,
     ];
 
     fn art(self) -> &'static Art {
@@ -441,6 +454,12 @@ impl Sigil {
             Sigil::PlagueBearer => &PLAGUE_BEARER,
             Sigil::Assassin => &ASSASSIN,
             Sigil::LongGoodbye => &LONG_GOODBYE,
+            Sigil::Human => &HUMAN,
+            Sigil::Elf => &ELF,
+            Sigil::Skeleton => &SKELETON,
+            Sigil::Gnome => &GNOME,
+            Sigil::Goblin => &GOBLIN,
+            Sigil::Orc => &ORC,
         }
     }
 }
@@ -3201,6 +3220,128 @@ const LONG_GOODBYE: Art = [
     "..........v...v.",
 ];
 
+// The races, each a head facing out of the picture.
+
+/// A Human: brown hair, cut square.
+const HUMAN: Art = [
+    "................",
+    "....wwwwwwww....",
+    "...wWWWWWWWWw...",
+    "..wWWWWWWWWWWw..",
+    "..wWKKKKKKKKWw..",
+    "..wKKKKKKKKKKw..",
+    "..wKddKKKKddKw..",
+    "..KKHdKKKKdHKK..",
+    "..KKKKKLLKKKKK..",
+    "...KKKKLLKKKK...",
+    "...KKKKKKKKKK...",
+    "...LKKllllKKL...",
+    "....LKKKKKKL....",
+    ".....LKKKKL.....",
+    "......LLLL......",
+    "................",
+];
+
+/// An Elf: long ears and pale hair.
+const ELF: Art = [
+    "................",
+    "....YYYYYYYY....",
+    "...YYYYYYYYYY...",
+    "...YYBBBBBBYY...",
+    "K..YBBBBBBBBY..K",
+    "KK.BBBBBBBBBB.KK",
+    ".KKBVVBBBBVVBKK.",
+    "..KBdVBBBBVdBK..",
+    "..YBBBBbbBBBBY..",
+    "..YBBBBbbBBBBY..",
+    "..YYBBBBBBBBYY..",
+    "..YYBBBPPBBBYY..",
+    "..YY.BBBBBB.YY..",
+    "..YY..BBBB..YY..",
+    "..Y....bb....Y..",
+    "................",
+];
+
+/// A Skeleton: the skull, and a cold light in it.
+const SKELETON: Art = [
+    "................",
+    "....BBBBBBBB....",
+    "...BHHBBBBBBB...",
+    "..BHBBBBBBBBBb..",
+    "..BBBBBBBBBBBb..",
+    "..BdddBBBBdddb..",
+    "..BdNdBBBBdNdb..",
+    "..BdddBddBdddb..",
+    "..bBBBBddBBBBb..",
+    "...bBBBBBBBBb...",
+    "....BBBBBBBB....",
+    "....BdBdBdBd....",
+    "....bdbdbdbd....",
+    "....BBBBBBBB....",
+    ".....bbbbbb.....",
+    "................",
+];
+
+/// A Gnome: a red hat, and a beard to the chest.
+const GNOME: Art = [
+    ".......RR.......",
+    "......RRRR......",
+    "......RRRr......",
+    ".....RRRRRr.....",
+    "....RRRRRRRr....",
+    "...RRRRRRRRRr...",
+    "..GGGGGGGGGGGG..",
+    "...KKKKKKKKKK...",
+    "...KddKKKKddK...",
+    "...KKKKPPKKKK...",
+    "..HHHHHPPHHHHH..",
+    "..HHHHHHHHHHHH..",
+    "...HHHHllHHHH...",
+    "....HHHHHHHH....",
+    ".....HHHHHH.....",
+    ".......HH.......",
+];
+
+/// A Goblin: green, all ears and grin.
+const GOBLIN: Art = [
+    "................",
+    ".....VVVVVV.....",
+    "....VVVVVVVV....",
+    "V..VVVVVVVVVV..V",
+    "VV.VVVVVVVVVV.VV",
+    "vVVVYYVVVVYYVVVv",
+    ".vVVYdVVVVdYVVv.",
+    "..vVVVVvvVVVVv..",
+    "...VVVVvvVVVV...",
+    "...VVVVvvVVVV...",
+    "...VddddddddV...",
+    "...VVBdBdBdVV...",
+    "....vVVVVVVv....",
+    ".....vVVVVv.....",
+    ".......vv.......",
+    "................",
+];
+
+/// An Orc: a heavy jaw, and the tusks up out of it.
+const ORC: Art = [
+    "................",
+    "......dddd......",
+    "....vvvddvvv....",
+    "...vvvvvvvvvv...",
+    "..vvvvvvvvvvvv..",
+    "..vddddvvddddv..",
+    "..vvEEvvvvEEvv..",
+    ".vvvvvvvvvvvvvv.",
+    ".vvvvvdvvdvvvvv.",
+    ".vBvvvvvvvvvvBv.",
+    ".vBBvvvvvvvvBBv.",
+    ".vBBddddddddBBv.",
+    ".vvvvvvvvvvvvvv.",
+    "..vvvvvvvvvvvv..",
+    "...vvvvvvvvvv...",
+    "................",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3259,6 +3400,7 @@ mod tests {
             seen.extend(traits::passive(class).map(|p| p.sigil));
         }
         seen.extend(Trait::ALL.map(|t| t.def().sigil));
+        seen.extend(crate::races::Race::ALL.map(|r| r.def().sigil));
         // A skill's row at the trainer shows the skill's own.
         for class in Class::ALL {
             for def in training::catalogue(class) {

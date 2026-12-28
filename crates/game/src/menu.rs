@@ -31,6 +31,7 @@ use crate::{
     class_ui::{self, ClassChoice, ClassInfo, ClassScreen},
     inventory_ui::{DIM_TEXT, Rect, SELECT},
     items::Class,
+    races::Race,
     rng::Rng,
     run::Run,
     save::{self, Held, Lock, SaveId, Store, Summary},
@@ -347,7 +348,7 @@ impl World {
                         let run_trait = self.session.classes.run_trait(class);
                         let specialty = self.session.classes.specialty(class);
                         let permadeath = self.session.classes.permadeath();
-                        self.begin_as(class, run_trait, specialty, permadeath);
+                        self.begin_as("", Race::Human, class, run_trait, specialty, permadeath);
                     }
                     Some(ClassChoice::Back) => {
                         self.session.listing = self.session.saves.list();
@@ -415,13 +416,17 @@ impl World {
         run_trait: Option<crate::traits::Trait>,
         specialty: Option<crate::items::WeaponKind>,
     ) {
-        self.begin_as(class, run_trait, specialty, true);
+        self.begin_as("", Race::Human, class, run_trait, specialty, true);
     }
 
-    /// As [`World::begin_with`], with death the end of the character or
-    /// not, as `permadeath` says ([`crate::items::Character::permadeath`]).
+    /// As [`World::begin_with`], for one called `name` (or by a name drawn
+    /// for them, if it is empty) of `race`, with death the end of the
+    /// character or not, as `permadeath` says
+    /// ([`crate::items::Character::permadeath`]).
     pub fn begin_as(
         &mut self,
+        name: &str,
+        race: Race,
         class: Class,
         run_trait: Option<crate::traits::Trait>,
         specialty: Option<crate::items::WeaponKind>,
@@ -431,6 +436,7 @@ impl World {
         let run = Run::at_depth(seed, 1);
         self.become_world(World::with_specialty(run, class, run_trait, specialty));
         self.character.permadeath = permadeath;
+        self.be(name, race);
         self.enter_town(1);
         self.adopt();
     }
@@ -833,7 +839,7 @@ mod tests {
     fn a_click_leads_on_from_the_death_screen_once_its_pause_is_over() {
         for permadeath in [true, false] {
             let mut world = opened(8);
-            world.begin_as(Class::Mage, None, None, permadeath);
+            world.begin_as("", Race::Human, Class::Mage, None, None, permadeath);
             ticks(&mut world, &[], 60);
             world.combat.fighter.health = 0.0;
             world.die();
@@ -850,7 +856,7 @@ mod tests {
     #[test]
     fn a_death_that_is_not_the_end_keeps_the_save_and_cannot_be_taken_back() {
         let mut world = opened(8);
-        world.begin_as(Class::Mage, None, None, false);
+        world.begin_as("", Race::Human, Class::Mage, None, None, false);
         assert!(!only_save(&world).permadeath);
         // Down onto the first floor, with coin and something found.
         world.leave_town();

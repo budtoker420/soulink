@@ -1020,6 +1020,7 @@ fn status(saves: &[Summary], pick: Pick, now: u64) -> (StatusText, Option<(Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::races::Race;
     use crate::save::{SAMPLE_NOW, in_order, samples};
 
     const DT: f32 = 1.0 / 60.0;
@@ -1071,6 +1072,7 @@ mod tests {
                 .map(|i| Summary {
                     id: SaveId(format!("many-{i}")),
                     name: format!("Character {i}"),
+                    race: Race::ALL[i % Race::ALL.len()],
                     class: Class::ALL[i % Class::ALL.len()],
                     level: 1 + i as u32,
                     at: Where::Floor {

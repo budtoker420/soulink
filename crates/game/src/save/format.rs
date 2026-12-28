@@ -36,6 +36,7 @@ use crate::items::{
     ItemId, ItemKind, OffHandKind, Place, Rarity, Slot, WeaponKind,
 };
 use crate::modifiers::{Modification, Modifier};
+use crate::races::Race;
 use crate::rest::{self, Rests};
 use crate::shop::Stock;
 
@@ -178,6 +179,7 @@ impl Save {
         Summary {
             id,
             name: self.character.name.clone(),
+            race: self.character.race,
             class: self.character.class,
             level: self.character.level,
             at: match &self.spot {
@@ -419,6 +421,11 @@ impl Save {
         line("kills", self.kills.to_string());
         line("next_item_id", self.next_item_id.to_string());
         line("name", one_line(&ch.name));
+        // Written since there were races, and only of one who is not Human.
+        // Any other file reads as it always did and the version stands.
+        if ch.race != Race::Human {
+            line("race", ch.race.def().key.to_string());
+        }
         line("class", ch.class.def().key.to_string());
         if let Some(t) = ch.run_trait {
             line("trait", t.def().key.to_string());
@@ -891,6 +898,10 @@ impl Save {
         let class = Class::from_key(class_name)
             .ok_or_else(|| format!("class: no such class as {class_name:?}"))?;
         let mut ch = Character::new(lines.one("name")?, class);
+        if let Some(key) = lines.opt("race") {
+            ch.race =
+                Race::from_key(key).ok_or_else(|| format!("race: no such race as {key:?}"))?;
+        }
         if let Some(name) = lines.opt("trait") {
             let t = crate::traits::Trait::from_key(name)
                 .or_else(|| crate::traits::Trait::from_name(name))
@@ -1760,6 +1771,25 @@ pub(crate) mod tests {
             let text = told.replace("trap = 5 9", &format!("trap = {bad}"));
             assert!(Save::parse(&text).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn every_race_comes_back_and_a_save_without_one_is_a_human_s() {
+        for race in Race::ALL {
+            let mut save = sample(Class::Mage);
+            save.character.race = race;
+            let text = save.to_text();
+            // A Human's file is as it was before there were races.
+            assert_eq!(text.contains("\nrace = "), race != Race::Human);
+            let back = Save::parse(&text).unwrap();
+            assert_eq!(back.character.race, race);
+            assert_eq!(back.to_text(), text);
+            assert_eq!(back.summary(SaveId("x".into())).race, race);
+        }
+        let broken = sample(Class::Mage)
+            .to_text()
+            .replace("\nclass = ", "\nrace = dwarf\nclass = ");
+        assert!(Save::parse(&broken).unwrap_err().contains("race"));
     }
 
     #[test]

@@ -20,6 +20,7 @@
 use crate::{
     enchants::Enchantment,
     modifiers::Modification,
+    races::Race,
     traits::{Trait, TraitState},
 };
 
@@ -1296,6 +1297,7 @@ pub const MAX_LEVEL: u32 = 999;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Character {
     pub name: String,
+    pub race: Race,
     pub class: Class,
     /// The run's trait, if one was picked (spec 4.6).
     pub run_trait: Option<Trait>,
@@ -1328,11 +1330,12 @@ pub struct Character {
 }
 
 impl Character {
-    /// A fresh level 1 character of `class` with an empty inventory, at full
+    /// A fresh level 1 Human of `class` with an empty inventory, at full
     /// health and mana.
     pub fn new(name: &str, class: Class) -> Self {
         let mut c = Self {
             name: name.to_string(),
+            race: Race::Human,
             class,
             run_trait: None,
             specialty: crate::traits::specialties(class, None).first().copied(),

@@ -24,6 +24,7 @@ use crate::{
     map_ui::{self, MapUp},
     particles::Particles,
     player::{EYE_HEIGHT, MoveIntent, Player},
+    races::Race,
     rng::Rng,
     run::{FLOORS_PER_LAYER, Run},
     sheet::Sheet,
@@ -664,6 +665,23 @@ impl World {
         if fighter.gear.riposte <= 0.0 {
             fighter.riposte = 0.0;
         }
+    }
+
+    /// Makes the character, just set out, one of `race` called `name`, or
+    /// by the name drawn for them if it is empty; whole, with all their race
+    /// gives and takes counted in.
+    pub fn be(&mut self, name: &str, race: Race) {
+        if !name.is_empty() {
+            self.character.name = name.to_string();
+        }
+        self.character.race = race;
+        self.character.health = self.character.max_health();
+        self.character.mana = self.character.max_mana();
+        self.apply_gear();
+        let fighter = &mut self.combat.fighter;
+        fighter.health = fighter.max_health;
+        fighter.mana = fighter.max_mana;
+        fighter.stamina = fighter.max_stamina;
     }
 
     /// Puts the inventory up, in place of the character screen or the full

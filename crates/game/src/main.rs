@@ -62,6 +62,7 @@ mod potions;
 mod presence;
 mod preview;
 mod purse;
+mod races;
 mod rest;
 mod revive;
 mod rng;
