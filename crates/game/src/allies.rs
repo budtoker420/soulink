@@ -422,6 +422,10 @@ impl Combat {
             let (rises, elite) = (rng.chance(raising.chance), rng.chance(raising.elite));
             if body.certain && crew.raised() >= raising.most {
                 crew.make_way(events);
+                // With nobody standing it is one still to rise that gives way.
+                if crew.raised() >= raising.most && !crew.due.is_empty() {
+                    crew.due.remove(0);
+                }
             }
             if body.certain || (rises && crew.raised() < raising.most) {
                 // The body falls and settles first.

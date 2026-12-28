@@ -55,7 +55,11 @@ impl Combat {
         events: &mut Vec<Event>,
     ) -> bool {
         let e = &self.enemies[index];
-        if shot.kind != ShotKind::Arrow || e.is_alive() || !self.fighter.has(Twist::CarryThrough) {
+        if shot.kind != ShotKind::Arrow
+            || shot.unbidden
+            || e.is_alive()
+            || !self.fighter.has(Twist::CarryThrough)
+        {
             return false;
         }
         self.fighter.tell(Twist::CarryThrough, Some(e.pos), events);
@@ -381,5 +385,33 @@ mod tests {
         c.enemies[0].pos = HERE + NORTH * 2.0;
         let events = go(&mut c, shoot(), SHOT);
         assert_eq!(told(&events, "barbed-arrows"), 1);
+    }
+
+    #[test]
+    fn an_arrow_a_rule_looses_spends_nothing_of_the_player_s_own() {
+        // Fleet Foot's edge from the dodge is still there for their next.
+        let (c, _) = slips(&["skirmisher", "fleet-foot"], WeaponKind::Bow);
+        nearly(lost(&c, 0), 10.0);
+        nearly(c.fighter.knack.edge, 0.2);
+        assert_eq!(c.fighter.knack.streak, 0);
+        // And one that kills does not fly on.
+        let mut c = hunt(&["carry-through"], WeaponKind::Bow, &[2.0, 3.5]);
+        c.enemies[0].health = 1.0;
+        let open = crate::grid::AsciiGrid::new(&["............."; 13]);
+        let mut shot = c.shot_along(&open, ShotKind::Arrow, HERE, NORTH);
+        shot.unbidden = true;
+        c.shots.push(shot);
+        let events = go(&mut c, Controls::default(), SHOT);
+        assert_eq!(told(&events, "carry-through"), 0);
+        let up: Vec<_> = c.enemies.iter().filter(|e| e.is_alive()).collect();
+        assert_eq!((up.len(), up[0].health), (1, 1000.0));
+    }
+
+    #[test]
+    fn stillness_is_for_the_middle_arrow_of_a_volley() {
+        let mut c = hunt(&["stillness"], WeaponKind::Bow, &[2.0, 3.5]);
+        go(&mut c, Controls::default(), STEADY_TIME + 0.1);
+        go(&mut c, press(Skill::Volley), 1.0);
+        nearly(lost(&c, 1), 15.0);
     }
 }

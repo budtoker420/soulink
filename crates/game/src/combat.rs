@@ -4932,9 +4932,10 @@ impl Combat {
             }
             Skill::Volley => {
                 let arrows = self.fighter.volley_arrows(events);
-                let middle = (arrows as f32 - 1.0) / 2.0;
-                for k in 0..arrows {
-                    let turn = Vec2::from_angle((k as f32 - middle) * VOLLEY_SPREAD);
+                let middle = arrows / 2;
+                // The middle one first: it is the one Stillness is for.
+                for k in (0..arrows).map(|k| (k + middle) % arrows) {
+                    let turn = Vec2::from_angle((k as f32 - middle as f32) * VOLLEY_SPREAD);
                     self.fire(grid, ShotKind::Arrow, from, turn.rotate(forward), events);
                 }
             }
@@ -5221,6 +5222,7 @@ impl Combat {
                     if shot.side == Side::Player
                         && prop.is_none()
                         && caught == 0
+                        && !shot.unbidden
                         && !self.pierced_any(shot)
                     {
                         self.fighter.flurry_miss();
@@ -5308,7 +5310,8 @@ impl Combat {
                         Hit::Shot,
                         events,
                     );
-                    if !self.enemies[i].is_beyond_harm() {
+                    // One a rule loosed is no attack of the player's.
+                    if !self.enemies[i].is_beyond_harm() && !shot.unbidden {
                         self.fighter.flurry_hit(events);
                         if shot.practised {
                             self.fighter.hurry_master_stroke();
@@ -5341,7 +5344,11 @@ impl Combat {
             }
             if shot.left <= 0.0 {
                 let caught = self.burst(grid, shot, Direct::Nothing, player, events);
-                if shot.side == Side::Player && caught == 0 && !self.pierced_any(shot) {
+                if shot.side == Side::Player
+                    && caught == 0
+                    && !shot.unbidden
+                    && !self.pierced_any(shot)
+                {
                     self.fighter.flurry_miss();
                 }
                 events.push(Event::ShotSpent {
@@ -14184,12 +14191,12 @@ mod skill_landings {
         }
         // The middle one straight ahead, the others the same angle either
         // side of it.
-        assert!(c.shots[1].dir.distance(NORTH) < 1e-5);
-        for side in [0, 2] {
+        assert!(c.shots[0].dir.distance(NORTH) < 1e-5);
+        for side in [1, 2] {
             let angle = c.shots[side].dir.angle_to(NORTH).abs();
             assert!((angle - VOLLEY_SPREAD).abs() < 1e-4, "{angle}");
         }
-        assert!(c.shots[0].dir.x * c.shots[2].dir.x < 0.0);
+        assert!(c.shots[1].dir.x * c.shots[2].dir.x < 0.0);
 
         // Close to, all three find the same mark.
         let mut c = fight(bow(), &[(EnemyKind::Skeleton, HERE + NORTH * 1.2)]);

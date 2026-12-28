@@ -882,6 +882,20 @@ mod tests {
     }
 
     #[test]
+    fn a_marked_kill_takes_the_place_of_one_still_to_rise() {
+        let mut c = with(&["second-burial"], Raising { most: 1, ..BARREN });
+        raise(&mut c, EnemyKind::Skeleton, HERE + NORTH * 3.0, 60.0);
+        let mut e = rules::tests::foe(EnemyKind::Skeleton, HERE + NORTH * 3.8);
+        (e.health, e.marked) = (0.1, 5.0);
+        c.enemies.push(e);
+        let events = land(&mut c, &hall(), Skill::Unbind);
+        assert_eq!(told(&events, "second-burial"), 1);
+        assert!(!c.enemies[0].is_alive());
+        wait(&mut c, &hall(), DEATH_TIME + 0.2);
+        assert_eq!(standing(&c).len(), 1);
+    }
+
+    #[test]
     fn a_scapegoat_falls_in_the_player_s_place_if_there_is_one() {
         let mut c = with(&["scapegoat"], BARREN);
         raise(&mut c, EnemyKind::Skeleton, HERE + NORTH * 3.0, 60.0);

@@ -566,8 +566,12 @@ impl Fighter {
 
     /// The share of damage the rules add to a blow about to reach `foe` as
     /// `how`: Edge, every [`Rule::More`] that is so, a Brawler's for the
-    /// press about them, the Red Mist's and Overchannel's. It adds with what the enchants give.
+    /// press about them, the Red Mist's and Overchannel's. It adds with what
+    /// the enchants give. None to a shot a rule loosed, which spends no Edge.
     pub(super) fn more(&self, foe: &Foe, how: Hit) -> f32 {
+        if self.knack.hushed {
+            return 0.0;
+        }
         let mut share = self.knack.edge;
         for trained in &self.knack.rules {
             if let Rule::More(by, given, more) = trained.rule
@@ -587,7 +591,7 @@ impl Fighter {
     /// Whether a blow about to reach `foe` as `how` is the death of it
     /// whatever it deals ([`Rule::Slay`]), and whose doing that is.
     pub(super) fn slays(&self, enemy: &Enemy, foe: &Foe, how: Hit) -> Option<Sigil> {
-        if enemy.kind.is_boss_tier() {
+        if enemy.kind.is_boss_tier() || self.knack.hushed {
             return None;
         }
         let mut rules = self.knack.rules.iter();
@@ -666,8 +670,15 @@ impl Fighter {
             Does::Stamina(points) => give(&mut self.stamina, points, self.max_stamina),
             Does::Mana(points) => give(&mut self.mana, points, self.max_mana),
             // Not while a skill that strengthens the player is up: it would
-            // be ready again before it ran out.
-            Does::Hurry(_) if self.iron > 0.0 || self.nature > 0.0 => false,
+            // be ready again before it ran out. Nor as one is begun, when its
+            // wait has started already.
+            Does::Hurry(_)
+                if self.iron > 0.0
+                    || self.nature > 0.0
+                    || matches!(self.acting, Some(Skill::IronBody | Skill::SecondNature)) =>
+            {
+                false
+            }
             Does::Hurry(seconds) => {
                 let mut any = false;
                 for slot in 0..SLOTS {
@@ -762,6 +773,8 @@ impl Fighter {
 
     /// Attacks and casts `share` faster for `seconds`: the better of what
     /// there was and this, not the two together.
+    /// shortcut: a weaker one also keeps a stronger one going, worth 5% to a
+    /// Mage; keep the two apart once a class has them further apart than that.
     pub(super) fn quicken(&mut self, share: f32, seconds: f32) {
         let k = &mut self.knack;
         k.quick = k.quick.max(share).min(QUICK_CAP);
@@ -944,11 +957,13 @@ impl Combat {
     }
 
     /// One mark at a time: with one just put on by a rule, any other is
-    /// gone.
+    /// gone. Of several put on by one blow the first alone stays.
     pub(super) fn settle_marks(&mut self) {
         if self.enemies.iter().any(|e| e.fresh_mark) {
+            let mut kept = false;
             for e in &mut self.enemies {
-                if !std::mem::take(&mut e.fresh_mark) && e.is_alive() {
+                let fresh = std::mem::take(&mut e.fresh_mark);
+                if e.is_alive() && !(fresh && !std::mem::replace(&mut kept, true)) {
                     e.marked = 0.0;
                 }
             }

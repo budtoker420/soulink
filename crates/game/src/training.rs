@@ -209,7 +209,7 @@ const BARBARIAN: &[PerkDef] = &[
     PerkDef {
         key: "butcher",
         name: "Butcher",
-        description: "Killing a bleeding enemy heals 8% of your health.",
+        description: "A blow that kills a bleeding enemy heals 8% of your health.",
         sigil: Sigil::Butcher,
         rules: &[Rule::On(
             on(When::Slew, Does::Heal(0.08)).given(If::Bleeding),
@@ -219,11 +219,11 @@ const BARBARIAN: &[PerkDef] = &[
     PerkDef {
         key: "drumbeat",
         name: "Drumbeat",
-        description: "Staggering an enemy makes your skills ready a second sooner and gives back 8 stamina, once a second.",
+        description: "Staggering an enemy makes your skills ready a second sooner and gives back 5 stamina, once a second.",
         sigil: Sigil::Drumbeat,
         rules: &[
             Rule::On(on(When::Broke, Does::Hurry(1.0)).every(1.0)),
-            Rule::On(on(When::Broke, Does::Stamina(8.0)).every(1.0)),
+            Rule::On(on(When::Broke, Does::Stamina(5.0)).every(1.0)),
         ],
         ..pick(1)
     },
@@ -254,7 +254,7 @@ const BARBARIAN: &[PerkDef] = &[
     PerkDef {
         key: "avalanche",
         name: "Avalanche",
-        description: "A Whirl that strikes three or more is ready again in 2 seconds, and gives its stamina back.",
+        description: "A Whirl that strikes three or more is ready again in 2 seconds, and gives back a third of its stamina.",
         sigil: Sigil::Avalanche,
         rules: &[Rule::Twist(Twist::Avalanche)],
         ..pick(3)
@@ -524,7 +524,7 @@ const MAGE: &[PerkDef] = &[
     PerkDef {
         key: "still-waters",
         name: "Still Waters",
-        description: "After a second and a half standing still, a bolt's blast is twice as wide.",
+        description: "After a second and a half standing still, a staff's blast is twice as wide.",
         sigil: Sigil::StillWaters,
         rules: &[Rule::Twist(Twist::StillWaters)],
         ..pick(3)
@@ -676,7 +676,7 @@ const APPRENTICE: &[PerkDef] = &[
     PerkDef {
         key: "hard-knocks",
         name: "Hard Knocks",
-        description: "12% more maximum health. Being hurt makes your skills ready a second sooner.",
+        description: "12% more maximum health. Being hurt makes your skills ready a second sooner, once a second.",
         sigil: Sigil::HardKnocks,
         level: 2,
         price: PRICE_LEVEL_2,
@@ -932,7 +932,7 @@ const NECROMANCER: &[PerkDef] = &[
     PerkDef {
         key: "scapegoat",
         name: "Scapegoat",
-        description: "A blow that would kill you fells one of the raised instead. Once every 60 seconds.",
+        description: "A blow that would kill leaves you at 1 health and fells one of the raised. Once every 60 seconds.",
         sigil: Sigil::Scapegoat,
         rules: &[Rule::On(
             on(When::Brink, Does::Scapegoat)

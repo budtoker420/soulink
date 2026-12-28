@@ -2034,7 +2034,7 @@ once, and leaves the character stronger for some minutes after.
   | Monk | Open Palm | 4 | 550 | 10% more damage with melee weapons and bare hands. The third blow of a chain hurls its mark, and it slams into what it meets |
   | Monk | Light Step | 6 | 1,100 | Walks and runs 6% faster. A blow dodged quickens you by 20% for 3 seconds |
   | Monk | Unmoved | 9 | 2,800 | A blocked blow lets 35% less of its damage through, for a third of your stamina at most. A sixth of it goes into your next swing |
-  | Apprentice | Hard Knocks | 2 | 150 | 12% more maximum health. Being hurt makes your skills ready a second sooner |
+  | Apprentice | Hard Knocks | 2 | 150 | 12% more maximum health. Being hurt makes your skills ready a second sooner, once a second |
   | Apprentice | By Rote | 4 | 550 | 8% more damage with every kind of weapon. Every fourth hit in a row deals 40% more |
   | Apprentice | Long Hours | 6 | 1,100 | Stamina and mana come back 30% faster. A kill with your own weapon gives back 8 of each |
   | Apprentice | Masterpiece | 9 | 2,800 | 12% more damage with every kind of weapon. A Master Stroke that kills is ready again in 2 seconds |
@@ -2066,10 +2066,10 @@ once, and leaves the character stronger for some minutes after.
 
   | Class | Level | One | Or the other |
   |---|---|---|---|
-  | Barbarian | 11 | **Earthshaker**: A heavy blow that breaks footing shakes everyone within 3 tiles | **Butcher**: Killing a bleeding enemy heals 8% of your health |
-  | Barbarian | 14 | **Drumbeat**: Staggering an enemy makes your skills ready a second sooner and gives back 8 stamina, once a second | **Blood Price**: Below half health your skills cost nothing |
+  | Barbarian | 11 | **Earthshaker**: A heavy blow that breaks footing shakes everyone within 3 tiles | **Butcher**: A blow that kills a bleeding enemy heals 8% of your health |
+  | Barbarian | 14 | **Drumbeat**: Staggering an enemy makes your skills ready a second sooner and gives back 5 stamina, once a second | **Blood Price**: Below half health your skills cost nothing |
   | Barbarian | 17 | **Last Stand**: A blow that would kill leaves you at 1 health, warded. Once every 90 seconds | **Executioner**: Staggered enemies below a third of their health die to any blow, but for bosses |
-  | Barbarian | 20 | **Avalanche**: A Whirl that strikes three or more is ready again in 2 seconds, and gives its stamina back | **Red Mist**: Each bleeding enemy near you makes you 6% quicker and your blows 6% harder, to 24% |
+  | Barbarian | 20 | **Avalanche**: A Whirl that strikes three or more is ready again in 2 seconds, and gives back a third of its stamina | **Red Mist**: Each bleeding enemy near you makes you 6% quicker and your blows 6% harder, to 24% |
   | Ranger | 11 | **Barbed Arrows**: Arrows leave the enemy bleeding | **Carry Through**: An arrow that kills flies on into the next enemy |
   | Ranger | 14 | **Pinning Shot**: Arrows chill what they strike for 1.5 seconds | **Quarry**: An arrow into an elite or a boss at full health leaves a Death Mark for 8 seconds |
   | Ranger | 17 | **Full Quiver**: Volley looses five arrows | **Through and Through**: A Piercing Shot hits 50% harder for each enemy it has gone through |
@@ -2077,7 +2077,7 @@ once, and leaves the character stronger for some minutes after.
   | Mage | 11 | **Shatter**: A chilled enemy bursts as it dies | **Glass Skin**: A third of what a blow would cost you is paid in mana |
   | Mage | 14 | **Echo**: Every fifth bolt is cast twice | **Overchannel**: The less mana you have, the harder your spells, to 30%. With none left, bolts cost health instead |
   | Mage | 17 | **Afterimage**: Blink leaves a Nova where you stood, a third as hard | **Deep Freeze**: Nova chills for 4 seconds. Those already chilled it staggers, and hits half as hard again |
-  | Mage | 20 | **Spellstorm**: A skill makes your next three bolts free, and quickens you by 25% for 3 seconds | **Still Waters**: After a second and a half standing still, a bolt's blast is twice as wide |
+  | Mage | 20 | **Spellstorm**: A skill makes your next three bolts free, and quickens you by 25% for 3 seconds | **Still Waters**: After a second and a half standing still, a staff's blast is twice as wide |
   | Monk | 11 | **Returning Tide**: A shot you parry flies back at whoever loosed it | **Rooted**: After a second and a half standing still, a block costs half the stamina |
   | Monk | 14 | **Hundred Hands**: Every hit makes Palm Strike ready 0.3 seconds sooner, and gives back 3 stamina | **Pressure Point**: Palm Strike leaves a Death Mark for 8 seconds |
   | Monk | 17 | **Falling Stones**: An enemy slammed bursts the ground, and all near it are struck | **Empty Vessel**: As Iron Body ends, half of what it holds heals you |
@@ -2088,7 +2088,7 @@ once, and leaves the character stronger for some minutes after.
   | Apprentice | 20 | **Flow State**: Every hit makes Second Nature last half a second longer, to 3 seconds more, and quickens you by 25% | **Perfected**: A Master Stroke leaves a Death Mark for 5 seconds, and kills outright below a quarter of health. Not bosses |
   | Necromancer | 11 | **Legion**: One more of the raised may stand, and your kills rise half again as often | **Champion**: Only one may stand, with three times the health and blows three times as hard |
   | Necromancer | 14 | **Blood Tithe**: A quarter of what the raised deal heals you | **Grave Rot**: The blows of the raised poison |
-  | Necromancer | 17 | **Scapegoat**: A blow that would kill you fells one of the raised instead. Once every 60 seconds | **No Rest**: Whatever Unbind kills rises, as long as there is room for it |
+  | Necromancer | 17 | **Scapegoat**: A blow that would kill leaves you at 1 health and fells one of the raised. Once every 60 seconds | **No Rest**: Whatever Unbind kills rises, as long as there is room for it |
   | Necromancer | 20 | **Second Burial**: One of those you unbind gets up once more, with half its health | **Procession**: Each kill by the raised keeps all of them up 5 seconds longer |
   | Swashbuckler | 11 | **Duellist**: 20% more damage with only one enemy near | **Brawler**: 6% more damage for each enemy close to you, to 24% |
   | Swashbuckler | 14 | **Dirty Fighting**: The third blow of a chain staggers a bleeding enemy | **Flourish**: A kill by the third blow of a chain makes Lunge ready, and gives back 15 stamina |
@@ -2116,16 +2116,20 @@ once, and leaves the character stronger for some minutes after.
   - **Chilled**: an enemy moves, winds up and recovers 30% slower, a
     sub-boss or a boss 10%.
   - A **row** of hits is those with less than 4 seconds between them.
-  - A Death Mark a rule leaves is the same mark, and there is still only one.
+  - A Death Mark a rule leaves is the same mark, and there is still only one:
+    of several struck at once, the first has it.
 - **(proposed)** **Nothing a rule does sets off another.** A rule answers what
   the player does or is done to: a blow, a kill, a block, a dodge. A burst,
   a shake, bleeding or an echo that a rule causes answers to no rule and no
-  enchant, though what it kills is the player's kill. A rule that gives
+  enchant, though what it kills is the player's kill. A whole shot that a
+  rule looses is still the weapon's, and has what the enchants give it; but
+  it is no attack of the player's: it spends no Edge, counts for no row and
+  breaks none. A rule that gives
   something back has a wait of its own, which outlasts a death.
 - **(proposed)** **What the rules are worth**, measured over a minute's fight
   with four enemies at a time on the twelfth floor (`shop.rs`,
   `what_the_rules_are_worth_table`), against the same character without
-  them: the first four together deal 7 to 17% more, or cost 5 to 25% less
+  them: the first four together deal 6 to 17% more, or cost 5 to 25% less
   health, or some of each. The Necromancer's give least there, since that
   fighter spends the raised as soon as it can. A pick is up to 20% more
   damage or up to 30% less health lost. Some are worth nothing in such a

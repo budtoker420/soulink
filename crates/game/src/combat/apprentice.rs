@@ -810,7 +810,9 @@ mod tests {
 
     #[test]
     fn a_master_stroke_answers_the_staggered_and_the_whole() {
-        // Measured Blow: its stamina back, from the staggered alone.
+        // Measured Blow: its stamina back and half as hard again, from the
+        // staggered alone.
+        let mut hard = Vec::new();
         for staggered in [true, false] {
             let mut c = schooled(&["measured-blow"], WeaponKind::Sword);
             c.fighter.stamina = 50.0;
@@ -823,14 +825,22 @@ mod tests {
             stroke(&mut c);
             let given = if staggered { 15.0 } else { 0.0 };
             assert_eq!(c.fighter.stamina, 50.0 + given);
+            hard.push(lost(&c));
         }
-        // Opening Move: off its feet if nothing had hurt it yet.
+        // Opening Move: off its feet, and half as hard again, if nothing had
+        // hurt it yet.
         for whole in [true, false] {
             let mut c = schooled(&["opening-move"], WeaponKind::Sword);
             c.enemies[0].health -= if whole { 0.0 } else { 100.0 };
             let events = stroke(&mut c);
             assert_eq!(told(&events, "opening-move"), usize::from(whole));
+            hard.push(lost(&c) - if whole { 0.0 } else { 100.0 });
         }
+        // The staggered take more from any blow.
+        let plain = hard[1];
+        assert!((hard[2] / plain - 1.5).abs() < 0.01, "{hard:?}");
+        assert!((hard[3] / plain - 1.0).abs() < 0.01, "{hard:?}");
+        assert!(hard[0] / plain > 1.5, "{hard:?}");
     }
 
     #[test]
@@ -898,5 +908,52 @@ mod tests {
         let events = stroke(&mut c);
         assert_eq!(told(&events, "perfected"), 1);
         assert!(c.enemies[0].is_marked());
+        // One mark, of however many it struck.
+        let mut c = schooled(&["perfected"], WeaponKind::Sword);
+        let beside = c.enemies[0].pos + Vec2::X * 0.4;
+        c.enemies
+            .push(rules::tests::foe(EnemyKind::Skeleton, beside));
+        stroke(&mut c);
+        assert!(c.enemies.iter().all(|e| e.health < 1000.0));
+        assert_eq!(c.enemies.iter().filter(|e| e.is_marked()).count(), 1);
+        // And the death of whoever has a quarter of their health or less.
+        for (health, dies) in [(240.0, true), (400.0, false)] {
+            let mut c = schooled(&["perfected"], WeaponKind::Sword);
+            c.enemies[0].health = health;
+            stroke(&mut c);
+            let up = c.enemies.iter().any(|e| e.is_alive());
+            assert_eq!(!up, dies, "{health}");
+        }
+    }
+
+    #[test]
+    fn an_echo_that_flies_wide_or_strikes_is_no_attack_of_theirs() {
+        let mut c = schooled(&["flow-state", "by-rote"], WeaponKind::Bow);
+        c.fighter.begin_second_nature();
+        c.fighter.knack.streak = 2;
+        c.fighter.knack.streak_left = 4.0;
+        for way in [NORTH, -NORTH] {
+            let mut shot = c.shot_along(&hall(), ShotKind::Arrow, HERE, way);
+            shot.unbidden = true;
+            c.shots.push(shot);
+        }
+        let events = rules::tests::go(&mut c, Controls::default(), 1.0);
+        assert!(lost(&c) > 0.0);
+        assert_eq!(told(&events, "flow-state"), 0);
+        assert_eq!(c.fighter.knack.streak, 2);
+    }
+
+    #[test]
+    fn hard_knocks_do_not_hurry_a_skill_just_begun() {
+        let mut c = schooled(&["hard-knocks"], WeaponKind::Sword);
+        c.fighter.cooldowns = [10.0; 2];
+        c.fighter.cooldown_lengths = [10.0; 2];
+        let mut events = Vec::new();
+        c.fighter.acting = Some(Skill::SecondNature);
+        c.fighter.receive(5.0, NORTH, NORTH, &mut events);
+        assert_eq!(c.fighter.cooldowns[0], 10.0);
+        c.fighter.acting = None;
+        c.fighter.receive(5.0, NORTH, NORTH, &mut events);
+        assert_eq!(c.fighter.cooldowns[0], 9.0);
     }
 }

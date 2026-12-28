@@ -11,6 +11,9 @@ const BLOOD_PRICE: f32 = 0.5;
 /// has to wait.
 const AVALANCHE_STRUCK: usize = 3;
 const AVALANCHE_WAIT: f32 = 2.0;
+/// Avalanche: the share of its stamina the Whirl gives back. With Second
+/// Wind's and Drumbeat's on top it still costs something (docs/DESIGN.md, 7).
+const AVALANCHE_BACK: f32 = 1.0 / 3.0;
 /// Red Mist: the share of speed and of damage each bleeding enemy near is worth, and the
 /// most of it.
 const MIST: f32 = 0.06;
@@ -38,16 +41,18 @@ impl Fighter {
     }
 
     /// A Whirl has landed, on whom `events` tells from `told` on. With
-    /// Avalanche it is soon ready again, and paid for, if it struck enough of
-    /// them.
+    /// Avalanche it is soon ready again, and paid for in part, if it struck
+    /// enough of them.
     pub(super) fn whirled(&mut self, told: usize, events: &mut Vec<Event>) {
         let struck = |e: &&Event| matches!(e, Event::Struck { .. } | Event::EnemyGuarded { .. });
         if self.has(Twist::Avalanche)
             && events[told..].iter().filter(struck).count() >= AVALANCHE_STRUCK
             && self.ready_in(Skill::Whirl, AVALANCHE_WAIT)
         {
-            if let Cost::Stamina(cost) = Skill::Whirl.def().cost {
-                self.stamina = (self.stamina + cost).min(self.max_stamina);
+            if let Cost::Stamina(cost) = Skill::Whirl.def().cost
+                && !self.skills_are_free()
+            {
+                self.stamina = (self.stamina + AVALANCHE_BACK * cost).min(self.max_stamina);
             }
             self.tell(Twist::Avalanche, None, events);
         }
@@ -280,6 +285,36 @@ mod tests {
             let wait = c.fighter.cooldowns[0];
             assert!((wait - left).abs() < 0.1, "{struck}: {wait}");
         }
+    }
+
+    #[test]
+    fn no_skill_gives_back_more_stamina_than_it_costs() {
+        let at = [before(0.9), HERE - NORTH, HERE + Vec2::X];
+        let all = ["second-wind", "avalanche", "drumbeat"];
+        for (slot, cost) in [(0, 30.0), (1, 20.0)] {
+            let mut c = among(&all, &at);
+            for e in &mut c.enemies {
+                e.stats.poise = 1.0;
+            }
+            c.fighter.stamina = 60.0;
+            skill(&mut c, slot);
+            let spent = 60.0 - c.fighter.stamina;
+            assert!(spent > 0.0 && spent < cost, "{slot}: {spent}");
+        }
+        // One Blood Price has paid for gives nothing back.
+        let mut c = among(&["avalanche", "blood-price"], &at);
+        (c.fighter.health, c.fighter.stamina) = (20.0, 60.0);
+        let mut events = Vec::new();
+        c.enemies.iter().for_each(|_| {
+            events.push(Event::EnemyGuarded {
+                kind: EnemyKind::Skeleton,
+                pos: HERE,
+            });
+        });
+        c.fighter.cooldowns[0] = 8.0;
+        c.fighter.whirled(0, &mut events);
+        assert_eq!(told(&events, "avalanche"), 1);
+        assert_eq!(c.fighter.stamina, 60.0);
     }
 
     #[test]
