@@ -1065,11 +1065,13 @@ mod tests {
         let events = wait(&mut c, &floor, near, 2.0);
         assert_eq!(count(&events, struck), 0);
         assert!(c.fighter.health < PLAYER_MAX_HEALTH);
-        // An ally is wounded by one as by an arrow.
+        // An ally, at the player's heels and staying there, is wounded by one as
+        // by an arrow.
         let mut c = fight(&floor);
         raise(&mut c, EnemyKind::Brute, near, 60.0);
         c.traps[0].spring();
-        let events = wait(&mut c, &floor, far, 0.8);
+        let beside = near + Vec2::new(0.0, 1.2);
+        let events = wait(&mut c, &floor, beside, 0.8);
         let hurt = |e: &Event| matches!(e, Event::AllyStruck { .. });
         assert!(count(&events, hurt) > 0, "{events:?}");
     }

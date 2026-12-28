@@ -89,7 +89,7 @@ pub const CHEST_OPEN_TIME: f32 = 0.4;
 const LOOT_SEED_SALT: u64 = 0x1007;
 /// How much further than its reach an enemy's blow still lands once it has
 /// committed: a short lunge, so one step back is not always enough.
-const LUNGE: f32 = 0.25;
+pub(crate) const LUNGE: f32 = 0.25;
 /// An enemy this close notices the player even without seeing them.
 const HEARING: f32 = 1.5;
 /// How far off an enemy turns on one of the player's allies, at most.
@@ -3600,6 +3600,20 @@ impl Flow {
         }
     }
 
+    /// Measures the way to `origin` ([`Flow::rebuild`]), unless that is
+    /// where it leads already.
+    pub(crate) fn lead_to(
+        &mut self,
+        grid: &impl TileGrid,
+        blocked: &[(i32, i32)],
+        wary: &[(i32, i32)],
+        origin: (i32, i32),
+    ) {
+        if self.origin != Some(origin) {
+            self.rebuild(grid, blocked, wary, origin);
+        }
+    }
+
     fn at(&self, x: i32, y: i32) -> u16 {
         if x < 0 || y < 0 || x >= self.width || y >= self.height {
             return UNREACHABLE;
@@ -4396,6 +4410,7 @@ impl Combat {
     pub fn ground_changed(&mut self) {
         self.flow.origin = None;
         self.way_home.origin = None;
+        self.crew.ground_changed();
     }
 
     /// The fight on this floor is over, the player gone from it (fallen,
@@ -4611,7 +4626,7 @@ impl Combat {
 
     /// The tiles that chests, standing props and whatever is
     /// [`Combat::fixed`] close to whoever walks.
-    fn blocked(&self) -> Vec<(i32, i32)> {
+    pub(crate) fn blocked(&self) -> Vec<(i32, i32)> {
         // A portal opens anywhere, not on the middle of a tile: it closes
         // each whose middle it leaves no room to stand on.
         let fixed = self.fixed.iter().flat_map(|&(centre, radius)| {
@@ -4678,8 +4693,7 @@ impl Combat {
                 loot_seed: prop.loot_seed,
             });
             // Its tile is open ground again.
-            self.flow.origin = None;
-            self.way_home.origin = None;
+            self.ground_changed();
         } else {
             events.push(Event::PropStruck { kind, pos });
         }

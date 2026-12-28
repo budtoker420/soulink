@@ -8,9 +8,11 @@
 //! player's blows and shots pass it by, it is no kill, it drops nothing, and
 //! nothing waits on its death.
 //!
-//! What it does is simple. It goes for the nearest enemy it can see that is
-//! not too far from the player, strikes when it is in reach, and with
-//! nothing to fight keeps to the player's heels. Its blows are worth a share
+//! What it does is simple. It runs at the nearest enemy it can see, or that
+//! the player is in a fight with, that is not too far from the player: round
+//! whatever is in the way, striking when it is in reach and following whom
+//! it strikes at till the blow lands. With nothing to fight it keeps to the
+//! player's heels. Its blows are worth a share
 //! of what the player's own weapon deals ([`RAISED_BLOW`],
 //! [`DECKHAND_BLOW`]), so it keeps up with the character and the depth.
 //! Whatever it slays is the player's kill for experience, coin and loot.
@@ -24,8 +26,8 @@ use crate::{
     bestiary::EnemyKind,
     collision,
     combat::{
-        Blow, Combat, DEATH_TIME, Enemy, Event, Flow, Lair, Mind, RISE_TIME, clear_walk,
-        enemy_stats, line_of_sight, rules::Foe, solid_in_the_way, strike, tile_centre,
+        Blow, Combat, DEATH_TIME, Enemy, Event, Flow, LUNGE, Lair, Mind, RISE_TIME, clear_walk,
+        enemy_stats, line_of_sight, rules::Foe, solid_in_the_way, strike, tile_centre, tile_of,
     },
     grid::TileGrid,
     items::{AttackKind, WeaponKind},
@@ -136,6 +138,9 @@ pub struct Ally {
     pub id: u32,
     pub body: Enemy,
     pub bond: Bond,
+    /// The way to the one it is after, worked out only while there is no
+    /// walking straight at them.
+    way: Flow,
 }
 
 /// Everyone on the player's side on this floor.
@@ -288,13 +293,24 @@ impl Crew {
         }
     }
 
-    /// Adds `body` to the crew.
-    fn join(&mut self, body: Enemy, bond: Bond) {
+    /// The floor's tiles have changed: whoever has worked out a way over
+    /// them does so afresh.
+    pub(crate) fn ground_changed(&mut self) {
+        for a in &mut self.allies {
+            a.way = Flow::default();
+        }
+    }
+
+    /// Adds `body` to the crew. Whatever its kind, it runs fast enough to
+    /// keep up with a player who runs.
+    fn join(&mut self, mut body: Enemy, bond: Bond) {
+        body.stats.run = body.stats.run.max(player::RUN_SPEED);
         self.count += 1;
         self.allies.push(Ally {
             id: self.count,
             body,
             bond,
+            way: Flow::default(),
         });
     }
 }
@@ -363,6 +379,7 @@ impl Combat {
 
         let weapon = self.fighter.weapon.damage;
         let solids: Vec<(Vec2, f32)> = self.solids().collect();
+        let blocked = self.blocked();
         let mut kept = 0.0;
         for ally in &mut crew.allies {
             if !ally.body.is_alive() {
@@ -381,6 +398,7 @@ impl Combat {
                 grid,
                 flow: &self.flow,
                 solids: &solids,
+                blocked: &blocked,
                 traps: &self.traps,
                 player_pos,
                 lair: self.lair,
@@ -541,6 +559,8 @@ struct Around<'a, G: TileGrid> {
     /// The way to the player from everywhere.
     flow: &'a Flow,
     solids: &'a [(Vec2, f32)],
+    /// The tiles those close.
+    blocked: &'a [(i32, i32)],
     /// The floor's traps, whose armed plates it keeps off where it can.
     traps: &'a [Trap],
     player_pos: Vec2,
@@ -560,27 +580,60 @@ fn let_be<G: TileGrid>(e: &Enemy, at: &Around<G>) -> bool {
     e.is_returning() || (e.kind.is_boss() && out_of_its_room())
 }
 
+/// Whether an ally held by `bond` may fight `e` at all.
+fn fair<G: TileGrid>(bond: Bond, e: &Enemy, at: &Around<G>) -> bool {
+    e.is_alive()
+        && e.rising <= 0.0
+        && !let_be(e, at)
+        // A deckhand starts nothing: it leaves alone what has not noticed
+        // anybody, so the player can still pass unseen.
+        && (e.mind != Mind::Idle || matches!(bond, Bond::Raised { .. }))
+        && e.pos.distance(at.player_pos) <= LEASH
+}
+
 /// The enemy an ally at `pos` goes for, if there is one: the nearest it may
-/// fight, but one with a Death Mark on it before any other.
+/// fight, but one with a Death Mark on it before any other. One already in
+/// the fight it knows of by the player's eyes as well as its own.
 fn quarry<G: TileGrid>(bond: Bond, pos: Vec2, enemies: &[Enemy], at: &Around<G>) -> Option<usize> {
+    let known = |e: &Enemy| {
+        line_of_sight(at.grid, pos, e.pos)
+            || (e.mind != Mind::Idle && line_of_sight(at.grid, at.player_pos, e.pos))
+    };
     enemies
         .iter()
         .enumerate()
-        .filter(|(_, e)| e.is_alive() && e.rising <= 0.0 && !let_be(e, at))
-        // A deckhand starts nothing: it leaves alone what has not noticed
-        // anybody, so the player can still pass unseen.
-        .filter(|(_, e)| e.mind != Mind::Idle || matches!(bond, Bond::Raised { .. }))
-        .filter(|(_, e)| e.pos.distance(at.player_pos) <= LEASH)
+        .filter(|(_, e)| fair(bond, e, at))
         .map(|(i, e)| {
             let off = if e.mind == Mind::Idle { UNROUSED } else { 0.0 };
             (i, e.pos.distance(pos), off)
         })
-        .filter(|&(i, d, _)| d <= SEEK && line_of_sight(at.grid, pos, enemies[i].pos))
+        .filter(|&(i, d, _)| d <= SEEK && known(&enemies[i]))
         .min_by(|a, b| {
             let marked = |i: usize| !enemies[i].is_marked();
             (marked(a.0).cmp(&marked(b.0))).then((a.1 + a.2).total_cmp(&(b.1 + b.2)))
         })
         .map(|(i, ..)| i)
+}
+
+/// The enemy a blow of `body`'s would land on as it stands: of those it
+/// reaches, the one most nearly ahead. Whom it is already striking at, that
+/// is, whoever else has come nearer since.
+fn ahead<G: TileGrid>(
+    bond: Bond,
+    body: &Enemy,
+    enemies: &[Enemy],
+    at: &Around<G>,
+) -> Option<usize> {
+    let square = |e: &Enemy| {
+        let way = (e.pos - body.pos).try_normalize();
+        way.map_or(1.0, |d| body.facing().dot(d))
+    };
+    enemies
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| fair(bond, e, at) && in_reach(at.grid, body, e, LUNGE))
+        .max_by(|a, b| square(a.1).total_cmp(&square(b.1)))
+        .map(|(i, _)| i)
 }
 
 /// What `ally` does this tick; a blow of its deals `damage`. Returns whom
@@ -595,27 +648,35 @@ fn think<G: TileGrid>(
 ) -> Option<(usize, Foe, f32)> {
     let mut told = None;
     let foe = quarry(ally.bond, ally.body.pos, enemies, at);
+    let side = if ally.id.is_multiple_of(2) { 1.0 } else { -1.0 };
     let body = &mut ally.body;
     match body.mind {
         Mind::WindingUp { t } => {
-            if !body.committed()
-                && let Some(i) = foe
-            {
-                body.face(enemies[i].pos - body.pos);
-            }
+            // With nobody left to strike it does not waste the blow.
+            let Some(i) = ahead(ally.bond, body, enemies, at).or(foe) else {
+                body.mind = Mind::Chasing;
+                return None;
+            };
+            // It follows them, and steps into its blow, till it lands: there
+            // is no fairness owed to an enemy as there is to the player.
+            let offset = enemies[i].pos - body.pos;
+            body.face(offset);
+            let room = offset.length() - body.stats.radius - enemies[i].stats.radius;
+            walk(body, offset, room, at);
             let t = t + at.dt;
             if t < body.stats.windup {
                 body.mind = Mind::WindingUp { t };
                 return None;
             }
-            let landed = foe.filter(|&i| in_reach(body, &enemies[i]));
+            let landed = in_reach(at.grid, body, &enemies[i], LUNGE);
             events.push(Event::AllyBlow {
                 kind: body.kind,
                 pos: body.pos,
-                landed: landed.is_some(),
+                landed,
             });
             body.mind = Mind::Recovering { t: 0.0 };
-            if let Some(i) = landed {
+            body.running = false;
+            if landed {
                 let e = &mut enemies[i];
                 let blow = Blow {
                     damage,
@@ -648,37 +709,90 @@ fn think<G: TileGrid>(
                 Mind::Recovering { t }
             };
         }
-        _ => match foe {
-            Some(i) => {
-                let e = &enemies[i];
-                let offset = e.pos - body.pos;
-                body.face(offset);
-                if in_reach(body, e) {
-                    body.mind = Mind::WindingUp { t: 0.0 };
-                    return None;
-                }
-                body.mind = Mind::Chasing;
-                body.running = offset.length() > CATCH_UP;
-                let room = offset.length() - body.stats.radius - e.stats.radius;
-                let plates = traps::armed_tiles(at.traps);
-                let stop = body.pos + offset.normalize_or_zero() * room.max(0.0);
-                let round = traps::way_round(at.grid, &plates, body.pos, stop, body.stats.radius);
-                walk(body, round.unwrap_or(offset), room, at);
+        _ => {
+            let Some(e) = foe.map(|i| &enemies[i]) else {
+                follow(body, side, at);
+                return None;
+            };
+            let offset = e.pos - body.pos;
+            let was = body.yaw;
+            body.face(offset);
+            if in_reach(at.grid, body, e, 0.0) {
+                body.mind = Mind::WindingUp { t: 0.0 };
+                return None;
             }
-            None => follow(body, if ally.id % 2 == 0 { 1.0 } else { -1.0 }, at),
-        },
+            body.yaw = was;
+            let Some(way) = way_to(body, &mut ally.way, e, side, at) else {
+                // No getting at them from here.
+                follow(body, side, at);
+                return None;
+            };
+            body.mind = Mind::Chasing;
+            body.running = true;
+            body.face(way);
+            walk(body, way, way.length(), at);
+        }
     }
     told
 }
 
-/// Whether a blow of `body`'s, as it stands and faces, reaches `foe`.
-fn in_reach(body: &Enemy, foe: &Enemy) -> bool {
+/// The way `body` sets off to get at `foe`: straight at them, round the
+/// player if they stand between, or round whatever else is by `flow`, which
+/// is worked out afresh when `foe` has changed tile. `None` if there is no
+/// way there.
+fn way_to<G: TileGrid>(
+    body: &Enemy,
+    flow: &mut Flow,
+    foe: &Enemy,
+    side: f32,
+    at: &Around<G>,
+) -> Option<Vec2> {
+    let radius = body.stats.radius;
     let offset = foe.pos - body.pos;
-    let far = body.stats.radius + foe.stats.radius + body.stats.reach;
+    let ahead = offset.normalize_or_zero();
+    let room = (offset.length() - radius - foe.stats.radius).max(0.0);
+    let stop = body.pos + ahead * room;
+    let plates = traps::armed_tiles(at.traps);
+    let straight = clear_walk(at.grid, body.pos, foe.pos, radius)
+        && !solid_in_the_way(at.solids, body.pos, stop, radius);
+    if !straight {
+        let goal = tile_of(foe.pos);
+        flow.lead_to(at.grid, at.blocked, &plates, goal);
+        return match flow.next_step(at.solids, body.pos, radius) {
+            Some(next) => {
+                Some(traps::down_the_lane(at.traps, body.pos, tile_centre(next), radius) - body.pos)
+            }
+            None => (tile_of(body.pos) == goal).then_some(offset),
+        };
+    }
+    if solid_in_the_way(&[(at.player_pos, player::RADIUS)], body.pos, stop, radius) {
+        // Past the player on the side it is already on, if there is one.
+        let off = ahead.perp_dot(body.pos - at.player_pos);
+        let side = if off.abs() > 0.05 { off.signum() } else { side };
+        let berth = ahead.perp() * side * (radius + player::RADIUS + 0.1);
+        let past = [berth, -berth].map(|b| at.player_pos + b);
+        let open = |p: &Vec2| {
+            clear_walk(at.grid, body.pos, *p, radius)
+                && !solid_in_the_way(at.solids, body.pos, *p, radius)
+                && !traps::crosses(&plates, body.pos, *p)
+        };
+        if let Some(p) = past.into_iter().find(open) {
+            return Some(p - body.pos);
+        }
+    }
+    Some(traps::way_round(at.grid, &plates, body.pos, stop, radius).unwrap_or(ahead * room))
+}
+
+/// Whether a blow of `body`'s, as it stands and faces, reaches `foe` with
+/// `lunge` tiles to spare it.
+fn in_reach(grid: &impl TileGrid, body: &Enemy, foe: &Enemy, lunge: f32) -> bool {
+    let offset = foe.pos - body.pos;
+    let far = body.stats.radius + foe.stats.radius + body.stats.reach + lunge;
     offset.length() <= far
         && offset
             .try_normalize()
             .is_none_or(|d| body.facing().dot(d) >= body.stats.half_arc.cos())
+        && line_of_sight(grid, body.pos, foe.pos)
 }
 
 /// Moves `body` along `way` for a tick, no further than `room`.
@@ -939,6 +1053,96 @@ mod tests {
         assert!(c.fighter.slain.is_empty() && c.crew.raised() == 1);
     }
 
+    /// Seconds till one of the raised, from `from`, lands a blow on an enemy
+    /// that stands rooted at `to`, with the player at `me`; `chest` stands
+    /// on a tile of its own.
+    fn gets_at(
+        grid: &AsciiGrid,
+        [from, to, me]: [Vec2; 3],
+        chest: Option<(i32, i32)>,
+    ) -> Option<f32> {
+        let mut c = Combat::new();
+        c.chests
+            .extend(chest.map(|tile| crate::combat::Chest::new(tile, 0)));
+        test_support::raise(&mut c, EnemyKind::Skeleton, from, 60.0);
+        let mut e = foe(to);
+        e.health = 1.0e6;
+        e.mind = Mind::Staggered {
+            t: 0.0,
+            length: 60.0,
+        };
+        c.enemies.push(e);
+        let mut pos = me;
+        (0..360).find_map(|tick| {
+            let mut events = Vec::new();
+            let still = Controls::default();
+            c.tick(grid, &mut pos, Vec2::X, still, DT, &mut events);
+            let landed = |e: &Event| matches!(e, Event::AllyBlow { landed: true, .. });
+            events.iter().any(landed).then_some(tick as f32 * DT)
+        })
+    }
+
+    #[test]
+    fn an_ally_gets_round_a_chest_a_corner_and_the_player() {
+        let at = Vec2::new;
+        // A chest square between them.
+        let took = gets_at(
+            &room(),
+            [at(3.5, 3.5), at(7.5, 3.5), at(2.5, 1.5)],
+            Some((5, 3)),
+        );
+        assert!(took.is_some_and(|t| t < 5.0), "{took:?}");
+        // The player square between them, the enemy upon them.
+        let took = gets_at(&room(), [at(3.5, 3.5), at(6.5, 3.5), at(5.0, 3.5)], None);
+        assert!(took.is_some_and(|t| t < 4.0), "{took:?}");
+        // Round a corner, where only the player sees the enemy.
+        let bend = AsciiGrid::new(&[
+            "########", //
+            "#......#", "####...#", "####...#", "########",
+        ]);
+        let (from, to, me) = (at(2.5, 1.5), at(5.5, 3.5), at(6.5, 1.5));
+        assert!(!line_of_sight(&bend, from, to) && line_of_sight(&bend, me, to));
+        let took = gets_at(&bend, [from, to, me], None);
+        assert!(took.is_some_and(|t| t < 5.0), "{took:?}");
+    }
+
+    #[test]
+    fn a_blow_follows_the_one_it_is_struck_at() {
+        // One that makes off the moment the blow is begun, and another that
+        // comes nearer behind the ally's back.
+        let mut c = Combat::new();
+        test_support::raise(&mut c, EnemyKind::Skeleton, Vec2::new(5.0, 3.5), 60.0);
+        for x in [5.9, 4.0] {
+            let mut e = foe(Vec2::new(x, 3.5));
+            e.health = 1.0e6;
+            e.mind = Mind::Staggered {
+                t: 0.0,
+                length: 60.0,
+            };
+            c.enemies.push(e);
+        }
+        let mut events = Vec::new();
+        while !events.iter().any(|e| matches!(e, Event::AllyBlow { .. })) {
+            events.extend(wait(&mut c, Vec2::new(2.5, 1.5), DT));
+            if matches!(c.crew.allies[0].body.mind, Mind::WindingUp { .. }) {
+                c.enemies[0].pos.x += 1.4 * DT;
+                c.enemies[1].pos.x = 4.45;
+            }
+        }
+        let landed = |e: &Event| matches!(e, Event::AllyBlow { landed: true, .. });
+        assert!(events.iter().any(landed));
+        assert!(c.enemies[0].health < 1.0e6 && c.enemies[1].health == 1.0e6);
+    }
+
+    #[test]
+    fn a_blow_with_nobody_left_to_take_it_is_not_struck() {
+        let mut c = Combat::new();
+        test_support::raise(&mut c, EnemyKind::Skeleton, Vec2::new(5.0, 3.5), 60.0);
+        c.crew.allies[0].body.mind = Mind::WindingUp { t: 0.0 };
+        let events = wait(&mut c, ME, 1.0);
+        assert!(!events.iter().any(|e| matches!(e, Event::AllyBlow { .. })));
+    }
+
     #[test]
     fn no_more_get_up_than_may_stand_at_once() {
         let mut c = slain_at(Vec2::new(5.0, 2.5));
@@ -1046,6 +1250,7 @@ mod tests {
                 grid: &grid,
                 flow: &flow,
                 solids: &[],
+                blocked: &[],
                 traps: &[],
                 player_pos,
                 lair: Some(lair),
