@@ -436,7 +436,8 @@ Where a floor has them is in section 4.1. This is how the player meets them.
   looks along the floor over it. Neither is ever hidden: a careful eye finds
   both. The plate springs under the middle of a body, whoever's it is, the
   player's, an ally's or a living enemy's, and the darts are nobody's: each
-  strikes whoever is first in its way.
+  strikes whoever is first in its way. Only a Gnome (section 4.6) is too
+  light for it.
 - **(proposed)** **The plate** is a slab 0.56 of a tile across. In a room it
   lies in the middle of its tile. In a passage it lies hard against one wall
   and leaves a lane along the other, 0.16 of a tile wide for the middle of
@@ -478,6 +479,11 @@ Where a floor has them is in section 4.1. This is how the player meets them.
   on, and the sub-bosses and bosses loom (all but the
   broodmother, who is all length). Arrows and spells fly at chest
   height, 0.62 up, for the player and the enemies alike.
+  - A race (section 4.6) has eyes of its own: a Gnome's are at 0.62, a
+    Goblin's at 0.66, an Elf's at 0.86 and an Orc's at 0.88, as high as
+    clears a lintel, and a Human's and a Skeleton's at 0.82. Only the view
+    differs, with the hand and the light in it: every race takes up the
+    same room, and strikes and is struck as any other.
 - Health, and the stats that gear and levels modify.
 - **(proposed)** **Armour** is the sum of the armour on everything worn
   (section 4.5). It turns aside a share of each blow that lands or is
@@ -488,7 +494,8 @@ Where a floor has them is in section 4.1. This is how the player meets them.
   Mage 0.17. It comes back only while the player lives, stops at death,
   and never takes health past full. Filling the bar this way takes ten
   minutes and more: it is for the walk between fights, and does not
-  replace potions, which are what mends wounds in a fight. **(proposed)**
+  replace potions, which are what mends wounds in a fight. Both are worth
+  half to a Skeleton (section 4.6). **(proposed)**
   Vigil worn (section 4.5) makes it come back faster while nothing has
   noticed the player.
 - **Pace**: the player walks at 1.6 tiles a second and sprints at 2.6, before
@@ -763,7 +770,8 @@ once, and leaves the character stronger for some minutes after.
   outright by that blow rouses them as it falls. Those roused this way do
   not pass it on, so one cry wakes a room and not the floor. Muffled worn
   (section 4.5) brings the 5 tiles nearer as it does an enemy's own
-  notice.
+  notice, and so does an Elf's light foot. An Orc is noticed from further,
+  and a Skeleton from nearer by the dead (section 4.6).
 - **Traps hurt enemies too, and enemies are wary of them** (section 4.1e).
   - **(proposed)** To an enemy choosing its way, the tile of an armed plate
     is 6 steps further off than it lies. So it goes round one in a room, and
@@ -1728,6 +1736,7 @@ once, and leaves the character stronger for some minutes after.
   | Finding a secret room | 3 in 5 | 3 to 8 |
 
   Each is worth 20% more for every floor further down, as experience is.
+  A Goblin finds 25% more of it (section 4.6).
   Smashed barrels, crates and urns hold no coin. A cleared first layer pays
   about 950 to 1,350 coin, the second about 2,400 to 3,200.
 - **(proposed)** **Worth.** Every item has a worth that its prices come
@@ -1747,7 +1756,8 @@ once, and leaves the character stronger for some minutes after.
 - **(proposed)** **Buying and selling.** The merchant asks an item's worth
   for a consumable and twice its worth for gear, and pays an eighth of its
   worth for anything, rounded down, so nothing can be bought and sold back
-  at a profit. Worn gear can be sold too.
+  at a profit. Worn gear can be sold too. Every keeper asks a Goblin 15%
+  more than these prices (section 4.6), and pays them the same.
 - **(proposed)** **Buying back.** What the player sells is kept apart from
   the keeper's own goods, the latest first, and can be bought back for
   exactly what was paid for it until the player leaves [Town]. It is so at
@@ -1876,8 +1886,9 @@ once, and leaves the character stronger for some minutes after.
   | Finding a secret room | 15 |
 
   Each is worth 20% more for every floor further down, so double by the
-  sixth floor. A secret room pays when its door is found, by hand or by a
-  sight elixir. **(proposed)** Scholar worn (section 4.5) makes all of it
+  sixth floor. A secret room pays when its door is found, by hand, by a
+  sight elixir or by an Elf's eyes. A Human earns 10% more of all of it.
+  **(proposed)** Scholar worn (section 4.5) makes all of it
   worth its share more, in whole points.
 - **Levels**: going from level L to the next takes 100 x L^1.5 experience
   (100, 283, 520, 800, ...); what is left over carries on. With everything
@@ -1932,7 +1943,8 @@ once, and leaves the character stronger for some minutes after.
 
 - **(proposed)** **A number is taken apart by where it comes from.** Its
   parts are listed in the order they are applied, each by the name of its
-  source: what everyone has, the class, points spent, each piece of gear,
+  source: what everyone has, the class, the race, points spent,
+  each piece of gear,
   an attribute at its total, a perk, a worn modifier, the class's passive,
   the trait, an enchant, a rest. A Barbarian's 219 health with Thick Hide is "Everyone
   50", "Vitality 14 +140", "Thick Hide +15%". What quickens a blow is told
@@ -1951,7 +1963,8 @@ once, and leaves the character stronger for some minutes after.
   any (75%); pace the walking and the running speed.
 - **(proposed)** **The bonuses** are everything the character has that moves
   a number or does something in a fight, in this order: a rest's buff with
-  its time left, the run's trait with its costs and its count, the class's
+  its time left, the run's trait with its costs and its count, the race's
+  gift with its cost and what the dungeon makes of it, the class's
   passive, the perks and skills trained, each piece of gear worn, and each
   modifier and enchant worn, once, at its total over all that carries it (and if more is
   worn than counts, both figures). Each says where it comes from ("Perk",
@@ -1959,8 +1972,8 @@ once, and leaves the character stronger for some minutes after.
   left") and what it gives. What it works on is found by reckoning the
   character again without it: every figure that comes out different is
   told as it is and as it would be ("Health  219, 190 without"). The
-  class's passive cannot be taken away, so it is told by its parts in the
-  numbers.
+  race and the class's passive cannot be taken away, so they are told by
+  their parts in the numbers.
 - **(proposed)** **A bonus that counts for nothing as the character stands
   is idle, and says why**: "Needs a staff or a wand in hand" for a perk on
   spells with a sword in hand, "Needs bare hands: there is a weapon in
@@ -1971,13 +1984,53 @@ once, and leaves the character stronger for some minutes after.
   number to the fight's figure, for every class and every trait.
 - **Classes**: the player picks a class at the start of a run. A class sets
   the character's base attributes and has its own perks and skills, twelve perks and two skills each.
-- **The class screen** comes up whenever a new character is to set out:
+- **Races**: the player picks a race too, and any race may be any class. It
+  is all passive, with no key of its own: what it adds to the class's
+  attributes and takes off them, which comes to nothing, a gift, what the
+  gift costs, and one way the dungeon or the town treats it otherwise.
+
+  | Race | STR | VIT | AGI | DEX | INT | WIS | Gift | Cost | The dungeon |
+  |---|---|---|---|---|---|---|---|---|---|
+  | Human | 0 | 0 | 0 | 0 | 0 | 0 | **Grit**: Falling below 30% health wards you for 10% of it, once a minute. 10% more experience | Nothing | The trainer asks 10% less |
+  | Elf | -2 | 0 | +1 | +2 | 0 | -1 | **Light Foot**: Enemies notice you from 30% nearer. The unaware take 25% more from you | 8% less maximum health | Secret doors within 1.5 tiles show themselves |
+  | Skeleton | -1 | -1 | 0 | +1 | +1 | 0 | **Put Back Together**: A killing blow leaves you at 1 health with a ward of 15% of it all, once every 3 minutes. A blow that kills mends 2% of your health, once a second at most | Health potions, and health's own return, are worth half | The dead notice you from half as far |
+  | Gnome | -2 | -1 | 0 | 0 | +2 | +1 | **Tinker's Mind**: Skills are ready 8% sooner. Using one quickens you by 15% for 3 seconds | 12 less maximum stamina | Too light to spring the plate of a trap |
+  | Goblin | -1 | 0 | +2 | +1 | 0 | -2 | **Dirty Fighter**: Blows from behind deal 20% more | Every keeper in town asks 15% more | 25% more coin found in it |
+  | Orc | +2 | +1 | 0 | 0 | -1 | -2 | **Blood Up**: Falling below 30% health staggers everyone within 2.5 tiles and quickens you by 25% for 6 seconds, once every 45 seconds | Skills take 10% longer to be ready | Loud: enemies notice you from 25% further |
+
+  - A gift is made of what perks are made of (below), so its shares add
+    with theirs and its wards and quickening are the same states. Last
+    Stand answers a killing blow before a Skeleton's gift does.
+  - The dead are skeletons, ghouls, bloats, wights, the tomb guardian and
+    the bone abbot. How near an enemy hears the player, and how far an
+    alarm carries (section 4.4), go by the race as what it sees does.
+  - **(proposed)** No race is to stand more than about a tenth from a
+    Human. Over the first two layers, for a character of any class who
+    keeps up, a race deals from 8% less to 4% more a second with light
+    blows, shots or casts, and takes from 10% fewer to 10% more of a
+    skeleton's blows to fell. What the gifts do in the fight itself is on
+    top of that.
+- **The race screen** comes up whenever a new character is to set out:
   from New character on the characters screen (section 4.7), when the game
-  opens with nothing saved, and after a death, with the class of the fallen
-  picked. Down its left is every class, by emblem and name, and beside them
+  opens with nothing saved, and after a death, with the name and the race of
+  the fallen. Down its left are the character's name in a box, a plate that
+  draws one at random, and every race; beside them one page on the race
+  picked, each part in the same place for every race: its emblem, name and
+  what it is known for, its attributes, its gift, its cost and the dungeon.
+  - A name is up to 16 letters, figures, marks and spaces, with none at
+    either end. Until one is typed or drawn the box shows one of the
+    race's own faintly, and that is the name taken.
+  - A click on the box or Tab begins typing in it, and Enter, Tab, Escape or
+    a click elsewhere ends it. Until then no key does anything else.
+    Otherwise Up and Down go from race to race and 1 to 6 pick one outright,
+    R draws a name, Enter (or E) goes on to the classes, and Escape goes
+    back to the characters.
+- **The class screen** comes after it, and after a death has the class of the
+  fallen picked. Down its left is every class, by emblem and name, and beside them
   one page on the class picked: its emblem, name and a line on what it is;
   health and mana; its starting attributes as bars, the two it leans on
-  picked out; what it sets out with (its weapon, a chest piece, its potions
+  picked out, all of these as one of the race picked has them;
+  what it sets out with (its weapon, a chest piece, its potions
   and a torch); its first four perks by name with their levels; its two
   skills, each with its key, its level, what it costs and what it does; its
   traits, "No trait" and each of the class's own, one of them picked, with
@@ -1988,7 +2041,7 @@ once, and leaves the character stronger for some minutes after.
     notes, headings and hints in the small. Every part of the page has the
     same place whichever class it is on, with the room that the class with
     the most to say needs, so going through the classes compares them. A
-    full bar is the most any class starts with (15).
+    full bar is the most anyone starts with, of any class and race (17).
   - **(proposed)** The Apprentice's page has its *specialty* beside its
     passive: the weapons it may specialise in, the first picked to begin
     with. What it sets out with, in the icons and the words, is the weapon
@@ -1997,7 +2050,7 @@ once, and leaves the character stronger for some minutes after.
     gives way to the first it does, and is back when the trait is put down.
   - Up and Down go from class to class and 1 to 8 pick one outright, Left
     and Right choose its trait, Space the next weapon to specialise in,
-    Enter (or E) begins, Escape goes back to the characters. The mouse only
+    Enter (or E) begins, Escape goes back to the races. The mouse only
     lights what it passes over; a click picks a class, a trait or a weapon.
     Nothing sets out but Enter and the Begin plate: clicking a class again
     does not. Each class keeps what was picked for it while the screen is
@@ -2024,7 +2077,8 @@ once, and leaves the character stronger for some minutes after.
   attributes give (the limits on damage, speed, movement and stamina above
   are the attributes' own), and each has a **rule** besides: something it
   does when something happens. The price rises with the level a perk needs:
-  150 coin at level 2, 550 at 4, 1,100 at 6 and 2,800 at 9. A cleared first
+  150 coin at level 2, 550 at 4, 1,100 at 6 and 2,800 at 9, and a Human is
+  asked 10% less for this and all the trainer teaches. A cleared first
   layer reaches about level 6 and pays for the first three; a cleared
   second about level 10 and the fourth. The class's two skills (below) are
   learned from the same list, between the perks.
@@ -2418,7 +2472,8 @@ once, and leaves the character stronger for some minutes after.
   player, inventory, depth.
 - **Each character has a save of its own**, so several runs wait alongside
   each other. A new character gets one the moment it sets out.
-- **What is kept**: the run's seed and depth; the character, with level,
+- **What is kept**: the run's seed and depth; the character, with name, race,
+  level,
   experience, attributes, the trait and what it has counted up, what is
   trained, coin and everything worn and carried; which floor and which
   layer they last rested in, and the time each rest's buff has left
@@ -2442,23 +2497,23 @@ once, and leaves the character stronger for some minutes after.
   and when the game closes, however it closes.
 - **The characters screen** is what the game opens on when anything is
   saved. It lists the saved characters by class, in the order the class
-  screen has them, and within a class the one played last first: name, level, where they
-  wait, coin, enemies slain and how long ago they were played, and after
+  screen has them, and within a class the one played last first: name, level and
+  race, where they wait, coin, enemies slain and how long ago they were played, and after
   the name of one made without permadeath "No permadeath", small and dim.
   The one played last of all is picked to begin with, and on coming back
   from a run whoever was just played. Up and Down choose, round from the last
   to the first, Enter carries the character on, Delete or X deletes it after
-  asking, and under the list are New character (to the class screen, section
+  asking, and under the list are New character (to the race screen, section
   4.6), Settings (section 4.9) and Quit. With the mouse a click takes one of
   those three; a click picks a character and a second click carries them on.
   The small X at the end of a row asks, and deletes on a second click half a
   second later or more, so a double click deletes nobody. The wheel scrolls
-  the list. With nothing saved the game opens on the class screen instead.
+  the list. With nothing saved the game opens on the race screen instead.
   Main menu on the pause screen (section 4.9) comes back here.
 - The game's version ("V0.7.0") is written small at the foot of the
-  characters screen's and the class screen's panel, where word of a newer
-  one goes instead when there is one (section 4.11), and beside the seed on
-  the pause screen. Neither screen takes a click in its first 0.3 s, so that
+  characters screen's, the race screen's and the class screen's panel,
+  where word of a newer one goes instead when there is one (section 4.11), and beside the seed on
+  the pause screen. None of these screens takes a click in its first 0.3 s, so that
   a double click on the screen before it chooses nothing on it.
 - **(proposed)** A character is played in one copy of the game at a time.
   Another copy still lists them, but will not carry them on or delete them,
@@ -2524,7 +2579,10 @@ once, and leaves the character stronger for some minutes after.
   save word of their own, kept apart from the name the screens show, so a
   name can change without a save noticing. **(proposed)** The Apprentice's
   pick has a line of its own (`specialty = sword`); a save without one
-  reads as the first kind its trait allows. The rests have a line of their
+  reads as the first kind its trait allows. A race has a line of its own
+  (`race = orc`), but a Human has none: a save without one, as every save
+  from before races is, reads as a Human's, and the version is unchanged. A
+  build of the game from before races drops the line. The rests have a line of their
   own once one has been taken (`rests = 8 2 123.5 456.25`): the floor of the
   last short rest and the layer of the last long one, 0 for none, then the
   seconds Rested and Well Rested have left. A save without one, as every
@@ -2535,10 +2593,10 @@ once, and leaves the character stronger for some minutes after.
   version is unchanged. Whether a floor is still made as it was is judged by
   its gates, levers, barred doors and traps too.
 - On the command line, asking for a class, a place to start or something
-  to start with (`--class`, `--trait`, `--specialty`, `--depth`, `--pos`,
+  to start with (`--name`, `--race`, `--class`, `--trait`, `--specialty`, `--depth`, `--pos`,
   `--town`, `--xp`, `--skills`, `--perks`, `--use-skill`, `--meet`, `--rested`,
   `--coins`, `--loot`, `--waystone`, `--light`, `--explored`, `--reveal`,
-  `--open-doors`) skips both screens and begins that run at once as a new
+  `--open-doors`) skips all these screens and begins that run at once as a new
   character, saved like any other.
 
 ### 4.8 Presentation
@@ -2621,6 +2679,11 @@ once, and leaves the character stronger for some minutes after.
   little higher. Plate and mail on the chest shift at every step and leather
   at every other, all louder in a dodge. Below 30% health the heart beats,
   every 1.15 s falling to 0.65 s near death, until health is back.
+- **The player's voice is their race's**: the cry of being hurt and of dying,
+  a War Cry and the breaths drawn. A Gnome's is 35% higher than a Human's, a
+  Goblin's 25% and an Elf's 10%, and an Orc's 22% lower. A Skeleton has no
+  throat to cry out with: hurt or slain, they rattle as the dungeon's
+  skeletons do, but lower than any of those.
 - **(proposed)** **Things handled, and finds.** A thing taken, put on, let
   fall or traded is heard as what it is made of: plate, mail, leather,
   cloth, a blade, wood, a jewel or glass. The pack opens and shuts with a
@@ -2995,18 +3058,19 @@ once, and leaves the character stronger for some minutes after.
   brass ("+12") and coin just spent dimmer ("-40"), fading as the
   experience gain does. In [Town] the floor depth reads "Town".
   Screens: inventory, character, pause, death, and in [Town] the
-  merchant's and the trainer's; before a run, the characters screen and the
-  class screen (sections 4.7 and 4.6), which have the picture to themselves
+  merchant's and the trainer's; before a run, the characters screen, the
+  race screen and the class screen (sections 4.7 and 4.6), which have the picture to themselves
   but for the card that tells of a newer release (section 4.11).
-  In a window under 1280 x 720 the inventory, character and class screens
-  are shrunk to fit it. Everything else over the view is shrunk only in a
+  In a window under 1280 x 720 the inventory, character, race and
+  class screens are shrunk to fit it. Everything else over the view is shrunk only in a
   window under the least it is laid out at: 760 x 520 for the HUD, the map
   and the death screen, 800 x 400 for the characters screen, 640 x 348 for
   the trainer's, the panel for the pause screen, and 906 x 542, 790 x 600
   or 674 x 658 for the merchant's, whichever shrinks it least.
   The death
-  screen says the level reached and the coin that passes on, and Enter on
-  it leads to the class screen. Over a character made without permadeath
+  screen says the level reached, the race and the class ("Level 4 Orc
+  Barbarian") and the coin that passes on, and Enter on
+  it leads to the race screen. Over a character made without permadeath
   (section 4.1a) it says "You fell" in place of "You died" and the coin lost
   in place of the coin that passes on, and Enter on it wakes them in
   [Town]. The screens letter their text as the HUD
@@ -3069,7 +3133,7 @@ once, and leaves the character stronger for some minutes after.
     where its count stands.
   - **Bonuses**: a row each, with a mark, its name, and
     where it comes from at the right. The mark is the sigil of a trait, a
-    passive, a perk or a skill, the picture of a piece of gear, a glint for
+    race, a passive, a perk or a skill, the picture of a piece of gear, a glint for
     an enchant, and the fire or the moon for a rest. A piece's name is in
     its rarity's colour. One that is idle is dimmed, its mark a dark shape,
     and says so. The list scrolls, by the wheel or its two buttons. On the
@@ -3086,7 +3150,7 @@ once, and leaves the character stronger for some minutes after.
     scrolls the bonuses, three rows a notch; a touchpad's scrolling counts
     as parts of a notch.
   - `--character` with `--screenshot` pictures it, on the page `--page` names.
-- **Sigils.** Every perk, every skill, every trait and the Mage's passive
+- **Sigils.** Every perk, every skill, every trait, every race and the Mage's passive
   has a small picture of its own, sixteen pixels square (a stretched hide
   for Thick Hide, a winged boot for Fleet Foot, a ring bursting outward
   for Nova, a stroke of lightning for Powersurge). The trainer's rows and the
@@ -3094,7 +3158,8 @@ once, and leaves the character stronger for some minutes after.
   the perk can be had, a dim silhouette while it is locked. The character
   screen lists only what is trained, and there the silhouette is for what is
   idle. A skill's is
-  the picture in its well on the HUD as well.
+  the picture in its well on the HUD as well, and a race's is its emblem on
+  the race screen.
 - The window carries the game's own mark in its title bar and on the
   taskbar: a torch burning in the dark, framed in brass. The program file
   carries the same mark, for Explorer and shortcuts: `icon/soulink.ico`, by
@@ -3229,8 +3294,8 @@ once, and leaves the character stronger for some minutes after.
   One is built in (`presence::APP_ID`); `discord_app_id` in the player's
   settings file is used in its place.
 - Two lines and a clock:
-  - The first says where: "Choosing a character" or "Choosing a class" at
-    the screens before a run; "In Town"; "Trading with the merchant",
+  - The first says where: "Choosing a character" or, at the race and the
+    class screen alike, "Choosing a class" before a run; "In Town"; "Trading with the merchant",
     "Learning from the trainer" or "Trading with the jeweller" while their
     screen is up; "Layer 2, floor
     3 of 5" on a floor, with "(sub-boss floor)" or "(boss floor)" after it
@@ -3241,7 +3306,7 @@ once, and leaves the character stronger for some minutes after.
   - The clock counts from when the game was opened and does not start
     again with a floor, a run or a death.
 - Nothing else is sent, and nothing that says who the player is: no
-  character or save name, no seed, no path. Discord's answers are read and
+  character or save name, no race, no seed, no path. Discord's answers are read and
   thrown away.
 - Told once when the game opens and again whenever either line changes.
   Discord takes five changes in twenty seconds, so one that comes within 4
@@ -3265,8 +3330,8 @@ once, and leaves the character stronger for some minutes after.
 ### 4.11 Updates
 - A released game looks, once as it starts and on a thread of its own, at
   whether the latest release on GitHub is newer than it is. If so a card says
-  so in the middle of the characters screen or the class screen, whichever is
-  up, with Install (U, or a click) and Later (Escape, or a click). With no
+  so in the middle of the characters screen, the race screen or the class
+  screen, whichever is up, with Install (U, or a click) and Later (Escape, or a click). With no
   answer, or nothing newer, nothing is said.
 - Nothing is fetched or replaced unless the player asks. The card takes no key
   or click in its first half second, Enter does nothing on it, and while it is
@@ -3296,7 +3361,7 @@ once, and leaves the character stronger for some minutes after.
   game never uses the network at all.
 - Only a build made by `release/package.ps1` does any of this: one made with
   cargo never looks, nor do the headless runs or the tests. `--update out`,
-  `getting` or `failed`, with `--class-select` or `--saves` in a
+  `getting` or `failed`, with `--race-select`, `--class-select` or `--saves` in a
   `--screenshot`, pictures the card, made up.
 - Making a release: `release/package.ps1`, then `release/sign.ps1`, which asks
   for the key's password. The zip, `Soulink.exe` and `Soulink.exe.minisig` go
@@ -3358,6 +3423,7 @@ to hold every one, in the order they are declared. All of it is in
 |---|---|---|
 | Enemy | `bestiary.rs`, `EnemyKind::def` | A kind and its row: stats, charge, sidestep, the burst it goes off in when slain, its feats if it has any (a slam, a spell, a summons), the one trick of an ordinary kind that has one (a shield, a skirmish, a lob, a hook), the trophies a boss leaves, whether it takes up weapons, rank (ordinary, sub-boss, boss), share of its rank's spawns in each stratum, the size of its pack if it comes in one (what a kill of it is worth follows from that, `EnemyKind::kill_share`), experience, pay, loot luck, rig, what it sheds when struck and voice. Then the art the row asks for: a rig in `models` (model, joints, body, elite gear), a skin as a row of the texture layers, its sounds. And its arm in each pose in `anim.rs`, which the compiler lists. |
 | Class | `classes.rs`, `Class::def` | A kind and its row: name, save word, what it is known for, starting attributes and the two it leans on, the attribute its damage comes from, its weapon, off-hand piece and back pieces, what its bare hands add, the base its starting chest piece is made as, its potions, whether it spends mana, its passive, its emblem in strokes, and the perk numbers of saves from before keys (none for a new class). Then its weapons (a row's `class`), its traits, its perk list in `training.rs` and the enchants that do not suit it, each in its own table. The class screen's list has room for eleven classes, and the number keys reach the first nine. |
+| Race | `races.rs`, `Race::def` | A kind and its row: name, save word, what it is known for, what it adds to the attributes and takes off them (which must come to nothing), its gift, its cost and the dungeon in words, sigil, effects and rules as a trained perk has them, how far off it is noticed, what mending, experience, coin and prices are worth to it, whether it finds secret doors or passes over plates, how high its eyes are, its voice and eight names. A row names only what is not plain. Then the sigil's picture. A test holds it to about a tenth of a Human of each class. |
 | Weapon | `weapons.rs`, `WeaponKind::def` | A kind and its row: name, save word, attack, handedness, whether it is a one-handed blade, class, name words, damage per second, how it handles in the player's hand and in an enemy's, how often an enemy carries it, model, icon, grip, sound and how it moves in the player's hands. Then a model, an icon and its moves (`moves/`): a set for one that is swung, in `one_handed.rs` or `two_handed.rs`, or its ways of shooting, in `shooting.rs`. `--hold <name> --moves <file.png>` pictures them all. A new grip or sound family only if none fits. |
 | Weapon form | `forms.rs`, `Form::def` | A kind and its row: name, the kind of weapon it is, how often it is made, its share of the kind's damage, the attribute it favours. Then its model, in `models/arsenal/`, about the size of the kind's others, with what a better one has by the rule in `models/finery.rs` (its fittings of `Art::fitting`, a stone, inlay): it is built once for each rarity. Its picture and its place in the hand follow from that. |
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. The colour of its light (`light`), its sound, if it makes one (`enchant_cue`), how it shows at its work (`particles/hooks/magic.rs`, `tell`) and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
