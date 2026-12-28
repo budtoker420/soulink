@@ -13,7 +13,7 @@
 //!
 //! The arrows move within a side and cross to the other at its edge; Space
 //! crosses too, and Tab goes to the other tab. Enter buys the selected goods
-//! or sells the selected thing of the player's. A click picks something; a second click on it, or a
+//! or sells the selected thing of the player's. The wheel scrolls the goods. A click picks something; a second click on it, or a
 //! right click, buys or sells it. What is worn is not sold here.
 //!
 //! The frame both town screens share ([`TownFrame`]: the panel, the header
@@ -460,6 +460,34 @@ pub fn max_scroll(len: usize, visible: usize) -> usize {
     len.saturating_sub(visible.max(1))
 }
 
+/// How many rows of a list a notch of the mouse wheel goes.
+const WHEEL_ROWS: f32 = 3.0;
+
+/// Scrolls a list `len` long with `visible` rows by `notches` of the wheel;
+/// whether it moved. `part` keeps the part of a row turned and not yet gone.
+pub(crate) fn wheel_scroll(
+    scroll: &mut usize,
+    part: &mut f32,
+    notches: f32,
+    visible: usize,
+    len: usize,
+) -> bool {
+    if notches == 0.0 {
+        return false;
+    }
+    *part -= notches * WHEEL_ROWS;
+    let rows = part.trunc();
+    *part -= rows;
+    let end = max_scroll(len, visible) as f32;
+    let to = *scroll as f32 + rows;
+    if to < 0.0 || to > end {
+        // Turned past an end, none of it is kept for the way back.
+        *part = 0.0;
+    }
+    let to = to.clamp(0.0, end) as usize;
+    std::mem::replace(scroll, to) != to
+}
+
 /// A line in the status bar for a while, as the inventory screen's.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Notice {
@@ -869,6 +897,8 @@ pub struct ShopScreen {
     own: Place,
     /// The first of the open tab's rows on show.
     scroll: usize,
+    /// The part of a row the wheel has turned and the list not yet gone.
+    wheel: f32,
     notice: Notice,
     /// What is under the mouse, while the mouse is the latest thing used.
     hovered: Option<ShopFocus>,
@@ -905,6 +935,7 @@ impl ShopScreen {
             goods: 0,
             own: Place::Backpack(0),
             scroll: 0,
+            wheel: 0.0,
             notice: Notice::default(),
             hovered: None,
             clicked: None,
@@ -926,7 +957,7 @@ impl ShopScreen {
     fn open_tab(&mut self, shelf: Shelf) {
         if self.shelf != shelf {
             self.shelf = shelf;
-            (self.goods, self.scroll) = (0, 0);
+            (self.goods, self.scroll, self.wheel) = (0, 0, 0.0);
             self.hovered = None;
             self.clicked = None;
         }
@@ -1092,6 +1123,7 @@ impl ShopScreen {
         // The mouse: hovering picks the status bar's subject; a click picks,
         // a second click or a right click trades.
         let visible = layout.list.visible();
+        let turned = wheel_scroll(&mut self.scroll, &mut self.wheel, input.wheel, visible, len);
         let mouse = input.cursor.map(|c| c / shrunk);
         let under = mouse.and_then(|c| layout.hit(c, self.scroll, len));
         let shelf = self.shelf;
@@ -1100,7 +1132,7 @@ impl ShopScreen {
             Some(ShopHit::Own(p)) => Some(ShopFocus::Own(p)),
             _ => None,
         };
-        if input.cursor != self.cursor {
+        if input.cursor != self.cursor || turned {
             self.hovered = focus_of(under);
             self.mouse_used |= self.hovered.is_some() || self.cursor.is_some();
         }
@@ -2222,6 +2254,36 @@ mod tests {
             s.opened();
             assert_eq!(s.focus(), ShopFocus::Goods(0));
         }
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_open_tab_under_the_mouse() {
+        let l = ShopLayout::new(1280, 720);
+        let mut ch = shopper(0);
+        let mut stock = stock_of(20, Class::Ranger);
+        let mut s = ShopScreen::new();
+        let row = l.list.rows[1].center();
+        let mut turn = |s: &mut ShopScreen, notches: f32| {
+            let input = press(|i| {
+                i.cursor = Some(row);
+                i.wheel = notches;
+            });
+            s.update(&mut ch, &mut stock, &input, 0.016);
+        };
+        turn(&mut s, 0.0);
+        assert_eq!(s.status_focus(), ShopFocus::Goods(1));
+        turn(&mut s, -1.0);
+        assert_eq!(s.scroll(), 3);
+        assert_eq!(
+            s.status_focus(),
+            ShopFocus::Goods(4),
+            "what is under it now"
+        );
+        assert_eq!(s.focus(), ShopFocus::Goods(0), "the selection stays");
+        turn(&mut s, -100.0);
+        assert_eq!(s.scroll(), 20 - l.list.visible());
+        turn(&mut s, 100.0);
+        assert_eq!(s.scroll(), 0);
     }
 
     #[test]

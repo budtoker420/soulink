@@ -579,6 +579,9 @@ pub struct ScreenInput {
     pub shift: bool,
     /// The trade screen: over to its other tab.
     pub tab: bool,
+    /// Notches the mouse wheel was turned, above 0 towards the top of a
+    /// list.
+    pub wheel: f32,
 }
 
 impl ScreenInput {
@@ -600,6 +603,7 @@ impl ScreenInput {
             right_click: input.mouse_pressed(MouseButton::Right),
             shift: input.is_held(KeyCode::ShiftLeft) || input.is_held(KeyCode::ShiftRight),
             tab: any(&[KeyCode::Tab]),
+            wheel: input.wheel(),
         }
     }
 }

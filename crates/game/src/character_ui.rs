@@ -32,15 +32,12 @@ use crate::{
     pixel_art::{self, Inks},
     rest,
     sheet::{Bonus, Gift, Group, Line, Origin, Part, Reach, Sheet, Tone},
-    shop_ui::{max_scroll, scroll_to_show},
+    shop_ui::{max_scroll, scroll_to_show, wheel_scroll},
     sigils, trim,
 };
 
 /// Opens and closes the screen. Escape closes it too.
 pub const TOGGLE_KEY: KeyCode = KeyCode::KeyC;
-
-/// How many rows of the bonuses a notch of the mouse wheel goes.
-const WHEEL_ROWS: f32 = 3.0;
 
 /// What the keys and the mouse do, along the bottom.
 const HINTS: &str = "Arrows or mouse look through   Left/right change list   \
@@ -484,7 +481,7 @@ impl CharacterScreen {
 
         // The wheel turns the bonuses under the mouse, and what comes to
         // lie there is chosen; a bonus chosen elsewhere stays on show.
-        let turned = self.turn(input.wheel, visible, len);
+        let turned = wheel_scroll(&mut self.scroll, &mut self.wheel, input.wheel, visible, len);
         if turned && let Some(Pick::Bonus(i)) = self.pick {
             let end = (self.scroll + visible).min(len) - 1;
             self.pick = Some(Pick::Bonus(i.clamp(self.scroll, end)));
@@ -531,24 +528,6 @@ impl CharacterScreen {
     /// Keeps the list within its ends, and the bonus chosen on show.
     fn show_pick(&mut self, visible: usize, len: usize) {
         self.scroll = shown_from(self.scroll, self.pick, visible, len);
-    }
-
-    /// Scrolls the bonuses by `notches` of the wheel; whether they moved.
-    fn turn(&mut self, notches: f32, visible: usize, len: usize) -> bool {
-        if notches == 0.0 {
-            return false;
-        }
-        self.wheel -= notches * WHEEL_ROWS;
-        let rows = self.wheel.trunc();
-        self.wheel -= rows;
-        let end = max_scroll(len, visible);
-        let to = self.scroll as f32 + rows;
-        if to < 0.0 || to > end as f32 {
-            // Turned past an end, none of it is kept for the way back.
-            self.wheel = 0.0;
-        }
-        let to = to.clamp(0.0, end as f32) as usize;
-        std::mem::replace(&mut self.scroll, to) != to
     }
 
     /// Draws the whole screen over whatever is already in `ui`.
