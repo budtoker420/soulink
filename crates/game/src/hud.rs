@@ -857,8 +857,8 @@ const PURSE_BELOW_MINIMAP: f32 = 8.0;
 const COIN_GAINED: Color = TEXT_ELITE;
 const COIN_SPENT: Color = TEXT_DIM;
 
-/// Where the purse goes on a `w` x `h` screen: top right, under the
-/// minimap and right-aligned with it, a small heap of coins before the
+/// Where the purse goes: under the map at the top right, the minimap or the
+/// side map, and right-aligned with it, a small heap of coins before the
 /// amount, and under them the coin just gained or spent.
 pub(crate) struct PurseLayout {
     /// The right end of the lines.
@@ -870,14 +870,20 @@ pub(crate) struct PurseLayout {
 }
 
 impl PurseLayout {
+    /// The layout under the minimap of a `w` x `h` screen.
+    #[cfg(test)]
     pub(crate) fn new(w: u32, h: u32) -> Self {
-        let scale = scale_for(w, h);
-        let k = scale as f32;
         let minimap = crate::map_ui::MinimapLayout::new(w, h).frame;
+        Self::under(minimap, scale_for(w, h))
+    }
+
+    /// The layout under a map that is at `map`.
+    pub(crate) fn under(map: Rect, scale: u32) -> Self {
+        let k = scale as f32;
         // Below the minimap's soft shadow, by a little air.
-        let amount_y = minimap.bottom() + k + PURSE_BELOW_MINIMAP * k;
+        let amount_y = map.bottom() + k + PURSE_BELOW_MINIMAP * k;
         Self {
-            right: minimap.right(),
+            right: map.right(),
             amount_y,
             feed_y: amount_y + (GLYPH_HEIGHT as f32 + 5.0) * k,
             scale,
@@ -1396,11 +1402,11 @@ pub fn draw_perk_lights(ui: &mut Ui, lights: &PerkLights) {
 }
 
 /// The character's purse on the HUD: the coin they hold, and from `feed`
-/// what was just gained or spent.
-pub fn draw_purse(ui: &mut Ui, currency: u64, feed: &crate::purse::CoinFeed) {
+/// what was just gained or spent, under the map that is at `map`.
+pub fn draw_purse(ui: &mut Ui, currency: u64, feed: &crate::purse::CoinFeed, map: Rect) {
     let s = scale(ui);
     let k = s as f32;
-    let l = PurseLayout::new(ui.width(), ui.height());
+    let l = PurseLayout::under(map, s);
     let text = purse_text(currency);
     let r = l.amount_rect(&text);
     ui.text_spaced(r.x, r.y, s, s, TEXT_DIM, &text);
@@ -2507,6 +2513,36 @@ pub(crate) fn banner_bounds(w: u32, h: u32, label: &str) -> Rect {
     Rect::new(title.x, y, title.w, bottom - y)
 }
 
+/// What the HUD draws down the right of the screen and in the row at its
+/// foot, with the side map up at `map`: all that map has to clear.
+#[cfg(test)]
+pub(crate) fn beside_the_side_map(w: u32, h: u32, map: Rect) -> Vec<(&'static str, Rect)> {
+    let k = scale_for(w, h) as f32;
+    let purse = PurseLayout::under(map, scale_for(w, h));
+    let amount = purse_text(9_999_999);
+    let mut out = vec![
+        ("purse", purse.amount_rect(&amount)),
+        ("purse's coins", purse.icon_rect(&amount)),
+        (
+            "coin gained",
+            purse.feed_rect(&coin_change_text(-9_999_999)),
+        ),
+        ("level-up", level_up_bounds(w, h, 999)),
+    ];
+    let skills = SkillsLayout::new(w, h, SLOTS);
+    out.extend(skills.bounds(k).map(|r| ("skill wells", r)));
+    for &frame in &skills.frames {
+        let effects = skills.effect_rects(frame, "GATHERED", "10:00");
+        out.extend(effects.map(|r| ("skill's effect", r)));
+    }
+    out.extend(perk_light_rects(w, h).map(|r| ("lit sigils", r)));
+    out.extend(RestLayout::new(w, h).parts());
+    // The purse goes under the map: it has to clear what is below it.
+    let buff = RestLayout::new(w, h).parts()[1].1;
+    assert!(purse.feed_rect("-1").bottom() < buff.y, "{w}x{h}");
+    out
+}
+
 /// Everything the level-up moment may draw on at `level`.
 #[cfg(test)]
 pub(crate) fn level_up_bounds(w: u32, h: u32, level: u32) -> Rect {
@@ -3086,7 +3122,7 @@ mod tests {
             for currency in [0, 37, 9_999_999, u64::MAX] {
                 for feed in &feeds {
                     let mut ui = Ui::new(w, h);
-                    draw_purse(&mut ui, currency, feed);
+                    draw_purse(&mut ui, currency, feed, Rect::ZERO);
                     assert!(!ui.is_empty(), "the purse always shows");
                 }
             }
@@ -3094,7 +3130,7 @@ mod tests {
         // The change shows only while it is up, gained or spent.
         let count = |feed: &CoinFeed| {
             let mut ui = Ui::new(1280, 720);
-            draw_purse(&mut ui, 37, feed);
+            draw_purse(&mut ui, 37, feed, Rect::ZERO);
             ui.quad_count()
         };
         let quiet = count(&feeds[0]);

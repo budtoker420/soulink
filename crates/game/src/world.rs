@@ -20,7 +20,8 @@ use crate::{
     hud, interact,
     inventory_ui::{self, InventoryScreen, ScreenInput},
     items::{self, Character, Item, ItemId, ItemIds},
-    loot, map_ui,
+    loot,
+    map_ui::{self, MapUp},
     particles::Particles,
     player::{EYE_HEIGHT, MoveIntent, Player},
     rng::Rng,
@@ -197,8 +198,8 @@ pub struct World {
     pub ground: Ground,
     /// What the player has seen of this floor: all the map may show.
     pub explored: Explored,
-    /// Whether the full map is up.
-    pub map_open: bool,
+    /// Which map is up, besides the minimap.
+    pub map_up: MapUp,
     /// The game's sound. Silent until opened; tests never open it.
     pub sfx: crate::sound::Sfx,
     /// The player's settings, and where they are kept. In memory only
@@ -351,7 +352,7 @@ impl World {
             effects: crate::potions::Effects::default(),
             ground: Ground::new(),
             explored,
-            map_open: false,
+            map_up: MapUp::Off,
             sfx: crate::sound::Sfx::default(),
             prefs: crate::settings::Prefs::default(),
             pause: crate::settings_ui::PauseMenu::default(),
@@ -665,24 +666,24 @@ impl World {
         }
     }
 
-    /// Puts the inventory up, in place of the character screen or the map
-    /// if either is.
+    /// Puts the inventory up, in place of the character screen or the full
+    /// map if either is. The side map waits under it.
     fn open_inventory(&mut self) {
         self.inventory_open = true;
         self.screen.opened();
         self.character_open = false;
-        self.map_open = false;
+        self.close_full_map();
         self.player.prev_pos = self.player.pos;
     }
 
-    /// Puts the character screen up, in place of the inventory or the map
-    /// if either is. An item picked up in the inventory never left its
+    /// Puts the character screen up, in place of the inventory or the full
+    /// map if either is. An item picked up in the inventory never left its
     /// cell, and is let go there.
     fn open_character(&mut self) {
         self.character_open = true;
         self.character_screen.opened();
         self.inventory_open = false;
-        self.map_open = false;
+        self.close_full_map();
         self.hold_still();
         self.bring_vitals_in_line();
     }
@@ -1435,14 +1436,31 @@ impl World {
         self.town.as_ref().map_or(self.run.depth, |t| t.leads_to)
     }
 
-    /// Whether the full map is on show: open, and the player alive to read it.
+    /// Whether the side map or the full map is on show: up, and the player
+    /// alive to read it.
     pub fn map_showing(&self) -> bool {
-        self.map_open && !matches!(self.phase, Phase::Dead { .. })
+        self.map_up != MapUp::Off && !matches!(self.phase, Phase::Dead { .. })
     }
 
-    /// The map key opens and closes the full map, and Escape closes it. Not
-    /// for the dead, over the inventory or the character screen, or with the
-    /// eyes shut on a rest. Play goes on under it.
+    /// Puts the full map up, in place of whatever of the player's own is.
+    pub fn open_full_map(&mut self) {
+        self.inventory_open = false;
+        self.character_open = false;
+        self.map_up = MapUp::Full;
+    }
+
+    /// Takes the full map down for a screen that takes its place. The side
+    /// map stays, to be there still when that is closed.
+    pub(crate) fn close_full_map(&mut self) {
+        if self.map_up == MapUp::Full {
+            self.map_up = MapUp::Off;
+        }
+    }
+
+    /// The map key steps from no map to the side map, the full map and back
+    /// to none, and Escape closes either. Not for the dead, over the
+    /// inventory or the character screen, or with the eyes shut on a rest.
+    /// Play goes on under both.
     fn toggle_map(&mut self, input: &InputState) {
         if self.inventory_open
             || self.character_open
@@ -1451,9 +1469,9 @@ impl World {
             return;
         }
         if input.was_pressed(map_ui::MAP_KEY) {
-            self.map_open = !self.map_open;
+            self.map_up = self.map_up.next();
         } else if input.was_pressed(KeyCode::Escape) {
-            self.map_open = false;
+            self.map_up = MapUp::Off;
         }
     }
 
@@ -1684,10 +1702,17 @@ impl World {
     /// What lies over the view in play: the HUD and the map.
     fn draw_hud(&self, ui: &mut Ui) {
         hud::draw_floor_label(ui, &self.floor_label());
+        let screen_up = self.inventory_open || self.character_open || self.dealing.is_some();
+        let map = match self.map_up {
+            _ if !self.map_showing() => MapUp::Off,
+            // Under a screen it would show through at the edges.
+            MapUp::Side if screen_up => MapUp::Off,
+            up => up,
+        };
 
         // The full map covers where the banner goes.
         let banner = self.banner_alpha();
-        if banner > 0.0 && !self.map_showing() {
+        if banner > 0.0 && map != MapUp::Full {
             let (label, kind) = (self.floor_label(), self.floor_kind_label());
             let calm = matches!(
                 self.floor.kind,
@@ -1729,17 +1754,26 @@ impl World {
         hud::draw_skills(ui, fighter);
         hud::draw_perk_lights(ui, &self.perk_lights);
         hud::draw_experience(ui, &self.character, fighter, &self.xp_feed);
-        hud::draw_purse(ui, self.character.currency, &self.coin_feed);
+        let (w, h) = ui.size();
+        let (fw, fh) = crate::grid::TileGrid::size(&self.floor);
+        let under = if map == MapUp::Side {
+            map_ui::FullMapLayout::side(w, h, fw, fh).view
+        } else {
+            map_ui::MinimapLayout::new(w, h).frame
+        };
+        hud::draw_purse(ui, self.character.currency, &self.coin_feed, under);
         if let Some(gauge) = crate::traits::gauge(&self.character) {
             hud::draw_trait(ui, &gauge);
         }
         hud::draw_enchants(ui, &self.character, fighter);
 
-        // The map: the minimap top right, or the full map over the middle.
-        if self.map_showing() {
-            map_ui::draw_full_map(ui, &self.map_view());
-        } else {
-            map_ui::draw_minimap(ui, &self.map_view());
+        // The map: the minimap top right, the side map in its place, or the
+        // full map over the middle.
+        let view = self.map_view();
+        match map {
+            MapUp::Off => map_ui::draw_minimap(ui, &view),
+            MapUp::Side => map_ui::draw_side_map(ui, &view),
+            MapUp::Full => map_ui::draw_full_map(ui, &view),
         }
 
         // A blood wash when hurt.

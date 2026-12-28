@@ -629,13 +629,17 @@ impl Sitting {
         });
         self.world.character_open = false;
         self.world.inventory_open = false;
-        self.tap(crate::map_ui::MAP_KEY);
-        assert!(self.world.map_showing(), "{}", self.what);
-        self.window = WINDOWS[1];
-        self.frame(true);
-        self.window = WINDOWS[0];
-        self.frame(true);
-        self.world.map_open = false;
+        // The side map, then the full one: neither up, whatever was pawed.
+        self.world.map_up = crate::map_ui::MapUp::Off;
+        for _ in 0..2 {
+            self.tap(crate::map_ui::MAP_KEY);
+            assert!(self.world.map_showing(), "{}", self.what);
+            self.window = WINDOWS[1];
+            self.frame(true);
+            self.window = WINDOWS[0];
+            self.frame(true);
+        }
+        self.world.map_up = crate::map_ui::MapUp::Off;
     }
 
     /// At the pause screen, last of all: one of its rows leaves the run.

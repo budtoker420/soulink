@@ -582,7 +582,12 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
             // One screen at a time, as in play.
             world.character_open = opts.character;
             world.inventory_open = opts.inventory && !opts.character;
-            world.map_open = opts.map_screen;
+            if opts.map_side {
+                world.map_up = map_ui::MapUp::Side;
+            }
+            if opts.map_screen {
+                world.open_full_map();
+            }
             if opts.settings {
                 world.open_pause();
             }

@@ -599,7 +599,7 @@ impl World {
         self.trainer.opened();
         self.inventory_open = false;
         self.character_open = false;
-        self.map_open = false;
+        self.close_full_map();
         self.player.prev_pos = self.player.pos;
         if fresh && let Some(cue) = at.and_then(|at| sound::greet_cue(role, at)) {
             self.sfx.play(cue, me, false);

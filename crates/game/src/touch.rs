@@ -10,6 +10,7 @@ use engine::{InputState, MouseButton};
 use crate::{
     character_ui, inventory_ui,
     items::{Class, WeaponKind},
+    map_ui::MapUp,
     menu::Menu,
     saves_ui, settings_ui, shop_ui,
     sound::{Cue, SoundId},
@@ -65,7 +66,8 @@ pub(crate) struct Touch {
     /// and is not itself the choice.
     chosen: Option<On>,
     pointed: Option<On>,
-    /// Its switch, if it has one: death for good, or a deletion asked about.
+    /// Its switch, if it has one: death for good, or a deletion asked about;
+    /// with no screen up, the side map.
     switch: bool,
 }
 
@@ -88,7 +90,9 @@ fn cue(before: &Touch, after: &Touch, clicked: bool) -> Option<Cue> {
             _ => press,
         };
     }
-    after.screen?;
+    if after.screen.is_none() {
+        return press.filter(|_| after.switch != before.switch);
+    }
     // A screen that has only now settled on a first choice was not touched.
     let chose = before.chosen.is_some() && after.chosen != before.chosen;
     if after.switch != before.switch || (clicked && chose) {
@@ -167,10 +171,14 @@ impl World {
             let line = self.character_screen.chosen().map(On::Line);
             return on(Screen::Sheet, line, None);
         }
-        if self.map_open {
-            return on(Screen::Map, None, None);
+        match self.map_up {
+            MapUp::Full => on(Screen::Map, None, None),
+            // No screen, as the hands have none of it: a switch.
+            up => Touch {
+                switch: up == MapUp::Side,
+                ..Touch::default()
+            },
         }
-        Touch::default()
     }
 
     /// The sound of what the hands did in the tick that began with the
@@ -245,6 +253,9 @@ mod tests {
         // Its cell is empty now, and there is nothing to put on.
         assert_eq!(press(&mut world, KeyCode::Enter), Some(Deny));
         assert_eq!(press(&mut world, character_ui::TOGGLE_KEY), Some(UiPress));
+        assert_eq!(press(&mut world, KeyCode::Escape), Some(PackClose));
+        assert_eq!(press(&mut world, crate::map_ui::MAP_KEY), Some(UiPress));
+        assert_eq!(press(&mut world, inventory_ui::TOGGLE_KEY), Some(PackOpen));
         assert_eq!(press(&mut world, KeyCode::Escape), Some(PackClose));
         assert_eq!(press(&mut world, crate::map_ui::MAP_KEY), Some(PackOpen));
         assert_eq!(press(&mut world, crate::map_ui::MAP_KEY), Some(PackClose));

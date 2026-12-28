@@ -1655,14 +1655,14 @@ mod tests {
         run_ticks(&mut world, &[KeyCode::Escape], 1);
         assert!(!world.pause.open);
         run_ticks(&mut world, &[crate::map_ui::MAP_KEY], 1);
-        assert!(world.map_open);
+        assert!(world.map_showing());
         run_ticks(&mut world, &[KeyCode::Escape], 1);
-        assert!(!world.map_open && !world.pause.open);
+        assert!(!world.map_showing() && !world.pause.open);
         run_ticks(&mut world, &[KeyCode::Escape], 1);
         assert!(world.pause.open);
         // The dead can pause too, map or no map.
         let mut world = calm(2);
-        world.map_open = true;
+        world.map_up = crate::map_ui::MapUp::Full;
         world.phase = Phase::Dead { t: 0.0 };
         run_ticks(&mut world, &[KeyCode::Escape], 1);
         assert!(world.pause.open);
@@ -1693,7 +1693,7 @@ mod tests {
         let mut world = calm(2);
         run_ticks(&mut world, &[crate::map_ui::MAP_KEY], 1);
         world.focus_lost();
-        assert!(world.pause.open && world.map_open);
+        assert!(world.pause.open && world.map_showing());
         // Up already, it is left as it is.
         run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
         let row = world.pause.selected();

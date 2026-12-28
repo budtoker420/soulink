@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--settings] [--lines <n>] [--class-select] [--saves] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--map-side] [--settings] [--lines <n>] [--class-select] [--saves] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -119,6 +119,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --explored            start with the floor already explored, so the map
                         is filled in
   --map-screen          with --screenshot: picture the full map open
+  --map-side            with --screenshot: picture the side map up, laid over
+                        the right of the view
   --settings            with --screenshot: picture the pause screen and its
                         settings open (at their defaults; the player's own
                         settings file is never read or written headless)
@@ -266,6 +268,8 @@ pub struct Options {
     pub use_skill: Option<usize>,
     pub explored: bool,
     pub map_screen: bool,
+    /// Picture the side map up.
+    pub map_side: bool,
     pub settings: bool,
     /// The screen lines to picture the world in, if asked for: `Some(None)`
     /// is native, the picture's own size.
@@ -367,6 +371,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--valuables" => opts.valuables = true,
             "--explored" => opts.explored = true,
             "--map-screen" => opts.map_screen = true,
+            "--map-side" => opts.map_side = true,
             "--settings" => opts.settings = true,
             "--lines" => {
                 let v = value("--lines")?;
@@ -558,6 +563,8 @@ mod tests {
             !p(&["--map"]).unwrap().map_screen,
             "--map prints the floor as text"
         );
+        assert!(p(&["--map-side"]).unwrap().map_side && !o.map_side);
+        assert!(USAGE.contains("\n  --map-side ") && USAGE.contains("[--map-side]"));
         assert!(USAGE.contains("\n  --explored ") && USAGE.contains("\n  --map-screen "));
         assert_eq!(p(&["--xp", "383"]).unwrap().xp, Some(383));
         assert_eq!(p(&[]).unwrap().xp, None);

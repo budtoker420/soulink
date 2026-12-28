@@ -2739,7 +2739,7 @@ once, and leaves the character stronger for some minutes after.
   the dungeon going nearly black, and the view sinks as the player sits
   down (0.38 of a tile); both come back over the last 0.6 s, and "Resting"
   or "Sleeping" stands in the middle of the dark, coming and going with
-  the eyes. The full map cannot be opened meanwhile. Six sounds, all the
+  the eyes. Neither map can be opened meanwhile. Six sounds, all the
   player's own and none from anywhere in the world: sitting down to a
   short rest is cloth, a creaking belt, a seat taken on stone, a buckle
   knocking twice and one long breath let out (1.9 s); lying down to a long
@@ -2975,7 +2975,7 @@ once, and leaves the character stronger for some minutes after.
   figures under it end with what the rest adds ("15 +3"); the character
   screen has the same line in its header, and every number the rest has
   moved in the buff's colour. The coin held
-  shows small under the minimap; coin just gained shows under it in old
+  shows small under the minimap, or the side map when that is up; coin just gained shows under it in old
   brass ("+12") and coin just spent dimmer ("-40"), fading as the
   experience gain does. In [Town] the floor depth reads "Town".
   Screens: inventory, character, pause, death, and in [Town] the
@@ -3080,8 +3080,15 @@ once, and leaves the character stronger for some minutes after.
   way of `icon/soulink.res`, which is made ahead. If the picture changes,
   make the `.ico` again, then the `.res`, with
   `rc.exe /fo soulink.res soulink.rc` in `icon/`.
-- Map: a minimap on the HUD and a full map on M, both showing only what the
-  player has explored. An open portal shows as a ring and each of the
+- Map: a minimap on the HUD, and on M a side map, then a full map, then
+  neither; Escape closes either. All show only what the player has explored.
+  The side map is the whole floor laid over the right of the view in the
+  minimap's place, see-through (its floors and walls less than half solid,
+  its marks more, the player's mark wholly), with no frame. It takes a quarter of the screen's width at
+  most, clear of the middle and of the rest of the HUD, and the purse goes
+  under it. It stays up from floor to floor and comes back when a screen
+  that took its place closes; the full map does not. A rest
+  or a death closes either. An open portal shows as a ring and each of the
   townsfolk as a dot. **(proposed)** A gate or a barred door still shut is
   marked in rust, redder and darker than the bronze of a door that is open;
   a lever is a dot of worn iron against its wall, dull once it is pulled;
@@ -3091,7 +3098,7 @@ once, and leaves the character stronger for some minutes after.
 
 ### 4.9 Pause and settings
 - Escape puts up the pause screen, unless it is closing the inventory, the
-  character screen or the full map. Escape again, or Resume, takes it down;
+  character screen or a map. Escape again, or Resume, takes it down;
   Main menu leaves the run for the list of characters; Quit ends the game.
   Both save the run on the way out, and a small line under the rows says so.
   The run's seed is written small in the top left corner while the screen
@@ -3102,7 +3109,7 @@ once, and leaves the character stronger for some minutes after.
 - **Going to another window pauses.** When the game's window loses the focus
   (Alt+Tab, a click on another window or monitor, minimising it), or opens
   without it, the pause screen goes up over a run being played: in the
-  dungeon or [Town], under the full map, on a rest, and in the fade between
+  dungeon or [Town], under a map, on a rest, and in the fade between
   floors. A screen that has stopped the dungeon already (the inventory, the
   character screen, one of the townsfolk's, or the pause screen itself), the
   menus before a run and the death screen stay as they are. Coming back does

@@ -415,7 +415,7 @@ impl World {
             return false;
         }
         self.phase = Phase::Resting { t: 0.0, kind };
-        self.map_open = false;
+        self.map_up = crate::map_ui::MapUp::Off;
         self.hold_still();
         if let Some(cue) = sound::rest_cue(kind) {
             self.sfx.play(cue, Listener::of(&self.player), false);

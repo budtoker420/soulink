@@ -1,8 +1,9 @@
 //! The map: a small minimap on the HUD, top right under the floor label, and
-//! the full map over the middle of the screen on [`MAP_KEY`]. Both are drawn
-//! north up and show only what the player has explored ([`Explored`]): an
-//! unseen tile draws nothing, so the dark backing shows through. That is the
-//! fog of war.
+//! on [`MAP_KEY`] first the side map, the whole floor laid see-through over
+//! the right of the view in the minimap's place, then the full map over the
+//! middle of the screen. All are drawn north up and show only what the
+//! player has explored ([`Explored`]): an unseen tile draws nothing, so what
+//! is behind shows through. That is the fog of war.
 //!
 //! A seen tile reads as open floor, wall, door or the stairs down; chests on
 //! seen tiles show too, a shut one bright and an opened one dim, and so do
@@ -25,8 +26,32 @@ use crate::{
     inventory_ui::Rect,
 };
 
-/// Opens and closes the full map. Escape closes it too.
+/// Steps through the maps: the side map, the full map, neither. Escape
+/// closes either.
 pub const MAP_KEY: KeyCode = KeyCode::KeyM;
+
+/// Which map is up, besides the minimap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MapUp {
+    /// Neither: the minimap alone.
+    #[default]
+    Off,
+    /// The side map, in the minimap's place.
+    Side,
+    /// The full map, over the middle of the screen.
+    Full,
+}
+
+impl MapUp {
+    /// What [`MAP_KEY`] turns it to.
+    pub fn next(self) -> Self {
+        match self {
+            MapUp::Off => MapUp::Side,
+            MapUp::Side => MapUp::Full,
+            MapUp::Full => MapUp::Off,
+        }
+    }
+}
 
 // The palette (docs/ART.md 2.3): muted earth and stone for the floor and its
 // walls, tarnished bronze for doors, the warm glow of the way down, old gold
@@ -63,6 +88,18 @@ const TRAP: Color = Color::rgb8(168, 58, 44);
 /// the dungeon through.
 const BACKING: Color = Color::rgba8(16, 15, 13, 214);
 
+/// How solid the side map's floors and walls are over the view, 0 to 1: this
+/// is what makes it see-through.
+const SIDE_ALPHA: f32 = 0.4;
+/// The same of what is marked on them (doors, stairs, chests and the rest),
+/// to be found at a glance. The player's mark is solid.
+const SIDE_MARK_ALPHA: f32 = 0.85;
+/// The side map's floors and walls: further apart than the other maps', which
+/// have a dark backing of their own, as one of the two must stand off whatever
+/// is behind them, an unlit hall or a wall by a torch.
+const SIDE_FLOOR: Color = Color::rgb8(140, 128, 100);
+const SIDE_WALL: Color = Color::rgb8(24, 23, 21);
+
 /// What the map draws on one seen tile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
@@ -95,6 +132,15 @@ impl Mark {
             Mark::Door => DOOR,
             Mark::Stairs => STAIRS,
             Mark::Shut => SHUT,
+        }
+    }
+
+    /// Its colour on the side map, with the view behind showing through.
+    fn side_color(self) -> Color {
+        match self {
+            Mark::Floor => SIDE_FLOOR.with_alpha(SIDE_ALPHA),
+            Mark::Wall => SIDE_WALL.with_alpha(SIDE_ALPHA),
+            _ => self.color().with_alpha(SIDE_MARK_ALPHA),
         }
     }
 }
@@ -190,6 +236,27 @@ const FULL_HINT: &str = "M  CLOSE";
 /// Height kept under the map for that line, at the design size.
 const FULL_HINT_H: f32 = GLYPH_HEIGHT as f32 + 4.0;
 
+/// Most of the screen's width the side map takes: clear of the middle, where
+/// the fight is, and of the enemy bar.
+const SIDE_SHARE: f32 = 0.25;
+/// The side map stays above this far from the bottom of the screen, at the
+/// design size: clear of the notice line, with room under it for the purse.
+const SIDE_BOTTOM: f32 = 200.0;
+/// Fewest pixels a tile takes on the side map, at the design size: a floor
+/// too big for that shows a window of it.
+const SIDE_MIN_TILE: f32 = 3.0;
+
+/// The tile, and the columns and rows of it, that a floor of `floor` tiles
+/// takes in `room` pixels: the largest whole tile that fits it all, kept
+/// within `least` and `most`.
+fn fit(room: (u32, u32), floor: (u32, u32), least: f32, most: f32) -> (f32, u32, u32) {
+    let tile = (room.0 / floor.0)
+        .min(room.1 / floor.1)
+        .clamp(least as u32, most as u32);
+    let shown = |n: u32, room: u32| n.min((room / tile).max(1));
+    (tile as f32, shown(floor.0, room.0), shown(floor.1, room.1))
+}
+
 /// Where the full map goes on a `w` x `h` screen for a `floor_w` x
 /// `floor_h` floor: a panel in the middle, clear of the HUD round it, with
 /// the floor fitted in at the largest whole number of pixels a tile that
@@ -223,12 +290,7 @@ impl FullMapLayout {
         let room_w = (w as f32 - 2.0 * (FULL_SIDE + edge) * k).max(1.0) as u32;
         let room_h =
             (h as f32 - (FULL_TOP + FULL_BOTTOM + 2.0 * edge + FULL_HINT_H) * k).max(1.0) as u32;
-        let tile = (room_w / fw)
-            .min(room_h / fh)
-            .clamp(1, (FULL_MAX_TILE * k) as u32);
-        let cols = fw.min((room_w / tile).max(1));
-        let rows = fh.min((room_h / tile).max(1));
-        let tile = tile as f32;
+        let (tile, cols, rows) = fit((room_w, room_h), (fw, fh), 1.0, FULL_MAX_TILE * k);
         let (view_w, view_h) = (cols as f32 * tile, rows as f32 * tile);
         let hint_w = hud::label_w(FULL_HINT, s);
         let panel_w = view_w.max(hint_w) + 2.0 * edge * k;
@@ -255,6 +317,33 @@ impl FullMapLayout {
             rows,
             hint_y: view.bottom() + 6.0 * k,
             mark: k.max((tile / 4.0).round()),
+            floor: (floor_w, floor_h),
+        }
+    }
+
+    /// The side map's instead: at the right edge under the floor label, where
+    /// the minimap goes otherwise, with no panel round it and no line under
+    /// it.
+    pub fn side(w: u32, h: u32, floor_w: u32, floor_h: u32) -> Self {
+        let k = hud::scale_for(w, h) as f32;
+        let floor = (floor_w.max(1), floor_h.max(1));
+        let room_w = (w as f32 * SIDE_SHARE).max(1.0) as u32;
+        let room_h = (h as f32 - (MINIMAP_TOP + SIDE_BOTTOM) * k).max(1.0) as u32;
+        let most = FULL_MAX_TILE * k;
+        let (tile, cols, rows) = fit((room_w, room_h), floor, SIDE_MIN_TILE * k, most);
+        let view_w = cols as f32 * tile;
+        let right = w as f32 - MARGIN * k;
+        let view = Rect::new(right - view_w, MINIMAP_TOP * k, view_w, rows as f32 * tile);
+        Self {
+            panel: view,
+            view,
+            tile,
+            cols,
+            rows,
+            hint_y: view.bottom(),
+            // Bigger for its tiles than the full map's, with no frame to
+            // lead the eye to it.
+            mark: (2.0 * k).max((tile / 4.0).round()),
             floor: (floor_w, floor_h),
         }
     }
@@ -302,9 +391,17 @@ fn clip(r: Rect, clip: Rect) -> Option<Rect> {
 }
 
 /// Draws the seen tiles of `view`'s floor that fall inside `area`, the
-/// floor's (0, 0) corner at `origin` and each tile `tile` pixels square.
-/// Each run of the same mark along a row is one rectangle.
-fn draw_tiles<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: Vec2, tile: f32) {
+/// floor's (0, 0) corner at `origin` and each tile `tile` pixels square, in
+/// the colours `color` gives. Each run of the same mark along a row is one
+/// rectangle, and no two lie over one another.
+fn draw_tiles<G: TileGrid>(
+    ui: &mut Ui,
+    view: &MapView<G>,
+    area: Rect,
+    origin: Vec2,
+    tile: f32,
+    color: fn(Mark) -> Color,
+) {
     let (fw, fh) = view.grid.size();
     let range = |lo: f32, hi: f32, o: f32, n: u32| {
         let a = ((lo - o) / tile).floor().max(0.0) as i32;
@@ -328,7 +425,7 @@ fn draw_tiles<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: V
                     tile,
                 );
                 if let Some(r) = clip(r, area) {
-                    ui.rect(r.x, r.y, r.w, r.h, mark.color());
+                    ui.rect(r.x, r.y, r.w, r.h, color(mark));
                 }
             }
             run = here.map(|m| (x, m));
@@ -336,8 +433,15 @@ fn draw_tiles<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: V
     }
 }
 
-/// Draws the chests standing on seen tiles inside `area`.
-fn draw_chests<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: Vec2, tile: f32) {
+/// Draws the chests standing on seen tiles inside `area`, as solid as `alpha`.
+fn draw_chests<G: TileGrid>(
+    ui: &mut Ui,
+    view: &MapView<G>,
+    area: Rect,
+    origin: Vec2,
+    tile: f32,
+    alpha: f32,
+) {
     let size = (tile * 0.75).round().max(2.0);
     let inset = ((tile - size) / 2.0).round();
     for chest in view.chests {
@@ -353,7 +457,7 @@ fn draw_chests<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: 
         );
         let color = if chest.is_open() { CHEST_OPENED } else { CHEST };
         if let Some(r) = clip(r, area) {
-            ui.rect(r.x, r.y, r.w, r.h, color);
+            ui.rect(r.x, r.y, r.w, r.h, color.with_alpha(alpha));
         }
     }
 }
@@ -362,8 +466,15 @@ fn draw_chests<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: 
 /// townsfolk on seen tiles inside `area`: a lever a dot against its wall,
 /// each trap's plate a small cross where its slab lies, so that the side it
 /// leaves clear shows, the portal a ring the size of a tile, each of the
-/// townsfolk a dot.
-fn draw_marks<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: Vec2, tile: f32) {
+/// townsfolk a dot. All are as solid as `alpha`.
+fn draw_marks<G: TileGrid>(
+    ui: &mut Ui,
+    view: &MapView<G>,
+    area: Rect,
+    origin: Vec2,
+    tile: f32,
+    alpha: f32,
+) {
     let seen = |p: Vec2| {
         p.is_finite()
             && view
@@ -383,7 +494,7 @@ fn draw_marks<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: V
         let r = square(middle + 0.25 * to_wall, (tile * 0.5).round().max(2.0));
         let color = if lever.pulled { LEVER_PULLED } else { LEVER };
         if let Some(r) = clip(r, area) {
-            ui.rect(r.x, r.y, r.w, r.h, color);
+            ui.rect(r.x, r.y, r.w, r.h, color.with_alpha(alpha));
         }
     }
     let known = view.traps.iter().filter(|t| t.known);
@@ -408,14 +519,14 @@ fn draw_marks<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: V
         ];
         for bar in bars {
             if let Some(r) = clip(bar, area).filter(|r| r.w > 0.0 && r.h > 0.0) {
-                ui.rect(r.x, r.y, r.w, r.h, TRAP);
+                ui.rect(r.x, r.y, r.w, r.h, TRAP.with_alpha(alpha));
             }
         }
     }
     for person in view.people.iter().filter(|n| seen(n.pos)) {
         let r = square(person.pos, (tile * 0.6).round().max(2.0));
         if let Some(r) = clip(r, area) {
-            ui.rect(r.x, r.y, r.w, r.h, PERSON);
+            ui.rect(r.x, r.y, r.w, r.h, PERSON.with_alpha(alpha));
         }
     }
     if let Some(portal) = view.portal.filter(|&p| seen(p)) {
@@ -431,7 +542,7 @@ fn draw_marks<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, area: Rect, origin: V
         ];
         for side in sides {
             if let Some(r) = clip(side, area).filter(|r| r.w > 0.0 && r.h > 0.0) {
-                ui.rect(r.x, r.y, r.w, r.h, PORTAL);
+                ui.rect(r.x, r.y, r.w, r.h, PORTAL.with_alpha(alpha));
             }
         }
     }
@@ -519,10 +630,28 @@ pub fn draw_minimap<G: TileGrid>(ui: &mut Ui, view: &MapView<G>) {
     };
     let centre = v.center().round();
     let origin = (centre - pos * l.tile).round();
-    draw_tiles(ui, view, v, origin, l.tile);
-    draw_chests(ui, view, v, origin, l.tile);
-    draw_marks(ui, view, v, origin, l.tile);
+    draw_tiles(ui, view, v, origin, l.tile, Mark::color);
+    draw_chests(ui, view, v, origin, l.tile, 1.0);
+    draw_marks(ui, view, v, origin, l.tile, 1.0);
     draw_player(ui, v, centre, view.forward, l.mark);
+}
+
+/// The side map, down the right of the view with no frame or backing: the
+/// whole floor as far as it has been seen, see-through, so that what comes
+/// from that side shows.
+pub fn draw_side_map<G: TileGrid>(ui: &mut Ui, view: &MapView<G>) {
+    let (fw, fh) = view.grid.size();
+    let l = FullMapLayout::side(ui.width(), ui.height(), fw, fh);
+    let pos = if view.pos.is_finite() {
+        view.pos
+    } else {
+        Vec2::ZERO
+    };
+    let origin = l.origin(pos);
+    draw_tiles(ui, view, l.view, origin, l.tile, Mark::side_color);
+    draw_chests(ui, view, l.view, origin, l.tile, SIDE_MARK_ALPHA);
+    draw_marks(ui, view, l.view, origin, l.tile, SIDE_MARK_ALPHA);
+    draw_player(ui, l.view, origin + pos * l.tile, view.forward, l.mark);
 }
 
 /// The full map over the middle of the screen: the whole floor as far as
@@ -542,9 +671,9 @@ pub fn draw_full_map<G: TileGrid>(ui: &mut Ui, view: &MapView<G>) {
         Vec2::ZERO
     };
     let origin = l.origin(pos);
-    draw_tiles(ui, view, l.view, origin, l.tile);
-    draw_chests(ui, view, l.view, origin, l.tile);
-    draw_marks(ui, view, l.view, origin, l.tile);
+    draw_tiles(ui, view, l.view, origin, l.tile, Mark::color);
+    draw_chests(ui, view, l.view, origin, l.tile, 1.0);
+    draw_marks(ui, view, l.view, origin, l.tile, 1.0);
     draw_player(ui, l.view, origin + pos * l.tile, view.forward, l.mark);
     let cx = (p.x + p.w / 2.0).round();
     let spacing = LABEL_SPACING * s;
@@ -564,6 +693,16 @@ mod tests {
         world::{Phase, World},
     };
     use engine::InputState;
+
+    fn draw_any<G: TileGrid>(ui: &mut Ui, view: &MapView<G>, map: MapUp) {
+        match map {
+            MapUp::Off => draw_minimap(ui, view),
+            MapUp::Side => draw_side_map(ui, view),
+            MapUp::Full => draw_full_map(ui, view),
+        }
+    }
+
+    const MAPS: [MapUp; 3] = [MapUp::Off, MapUp::Side, MapUp::Full];
 
     /// A small floor with a room, a corridor, a door, a secret door into a
     /// side room and the stairs.
@@ -762,18 +901,13 @@ mod tests {
         let me = Vec2::new(3.5, 2.5);
         let chests = [Chest::new((9, 6), 1)];
         for size in HUD_SIZES {
-            let draw = |grid: &AsciiGrid, full: bool| {
+            let draw = |grid: &AsciiGrid, map: MapUp| {
                 let mut ui = Ui::new(size.0, size.1);
-                let v = view(grid, &explored, me, &chests);
-                if full {
-                    draw_full_map(&mut ui, &v);
-                } else {
-                    draw_minimap(&mut ui, &v);
-                }
+                draw_any(&mut ui, &view(grid, &explored, me, &chests), map);
                 ui
             };
-            for full in [false, true] {
-                let (ua, ub) = (draw(&a, full), draw(&b, full));
+            for map in MAPS {
+                let (ua, ub) = (draw(&a, map), draw(&b, map));
                 assert_eq!(ua.quad_count(), ub.quad_count());
                 assert_eq!(format!("{ua:?}"), format!("{ub:?}"), "{size:?}");
             }
@@ -793,19 +927,14 @@ mod tests {
         explored.reveal_all();
         let me = Vec2::new(7.5, 3.5);
         for size in HUD_SIZES {
-            let draw = |grid: &AsciiGrid, full: bool| {
+            let draw = |grid: &AsciiGrid, map: MapUp| {
                 let mut ui = Ui::new(size.0, size.1);
-                let v = view(grid, &explored, me, &[]);
-                if full {
-                    draw_full_map(&mut ui, &v);
-                } else {
-                    draw_minimap(&mut ui, &v);
-                }
+                draw_any(&mut ui, &view(grid, &explored, me, &[]), map);
                 format!("{ui:?}")
             };
-            for full in [false, true] {
-                assert_eq!(draw(&secret, full), draw(&wall, full), "{size:?}");
-                assert_ne!(draw(&door, full), draw(&wall, full), "{size:?}");
+            for map in MAPS {
+                assert_eq!(draw(&secret, map), draw(&wall, map), "{size:?}");
+                assert_ne!(draw(&door, map), draw(&wall, map), "{size:?}");
             }
         }
         assert_eq!(Mark::of(Tile::SecretDoor), Mark::of(Tile::Wall));
@@ -969,6 +1098,76 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_side_map_clears_the_hud_and_the_middle_of_the_view() {
+        let long = "Taken: Greater Health Potion of the Deep Halls, and more";
+        let label = "Layer 12  Floor 5/5";
+        for (w, h) in HUD_SIZES {
+            for (fw, fh) in [(64, 64), (12, 12), (100, 40), (40, 100), (512, 512), (0, 0)] {
+                let k = scale_for(w, h) as f32;
+                let l = FullMapLayout::side(w, h, fw, fh);
+                let at = format!("{w}x{h}, {fw}x{fh}: {:?}", l.view);
+                let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+                assert!(screen.encloses(&l.view), "{at}");
+                assert_eq!(
+                    (l.tile, l.view.x),
+                    (l.tile.round(), l.view.x.round()),
+                    "{at}"
+                );
+                // In the minimap's place, and never over the middle.
+                let minimap = MinimapLayout::new(w, h).frame;
+                assert_eq!((l.view.right(), l.view.y), (minimap.right(), minimap.y));
+                assert!(l.view.x >= w as f32 * 0.7, "{at}");
+                let mut others = vec![
+                    ("floor label", floor_label_rect(w, h, label)),
+                    ("enemy bar", enemy_bar_bounds(w, h)),
+                    ("vitals", VitalsLayout::new(w, h).bounds(k)),
+                    ("belt", BeltLayout::new(w, h).bounds(k)),
+                    ("prompt", prompt_rect(w, h, long)),
+                    ("notice", notice_rect(w, h, long)),
+                ];
+                others.extend(hud::beside_the_side_map(w, h, l.view));
+                // On a small screen only the banner's rules run under it.
+                if w >= 1280 {
+                    others.push(("banner", banner_bounds(w, h, label)));
+                }
+                for (name, r) in others {
+                    assert!(!l.view.overlaps(&r), "{at} covers the {name}: {r:?}");
+                }
+            }
+        }
+        // The whole of a dungeon's floor fits from the design size up.
+        for size in [(1280, 720), (1920, 1080), (2560, 1440)] {
+            assert!(FullMapLayout::side(size.0, size.1, 64, 64).fits());
+        }
+    }
+
+    #[test]
+    fn the_side_map_is_see_through_and_its_marks_less_so() {
+        let grid = AsciiGrid::new(&ROOMS);
+        let mut explored = Explored::for_grid(&grid);
+        explored.reveal_all();
+        let me = Vec2::new(3.5, 2.5);
+        let chests = [Chest::new((2, 2), 1)];
+        let mut ui = Ui::new(1280, 720);
+        draw_side_map(&mut ui, &view(&grid, &explored, me, &chests));
+        let drawn = format!("{ui:?}");
+        let inked = |c: Color| drawn.contains(&format!("{:?}", [c.r, c.g, c.b, c.a]));
+        for c in [SIDE_FLOOR, SIDE_WALL] {
+            assert!(inked(c.with_alpha(SIDE_ALPHA)) && !inked(c), "{c:?}");
+        }
+        for c in [STAIRS, DOOR, CHEST] {
+            assert!(inked(c.with_alpha(SIDE_MARK_ALPHA)) && !inked(c), "{c:?}");
+        }
+        assert!(inked(PLAYER), "the player's mark is solid");
+        // Neither unseen nor solid, and nothing at all behind the unseen.
+        const { assert!(SIDE_ALPHA > 0.2 && SIDE_ALPHA < SIDE_MARK_ALPHA && SIDE_MARK_ALPHA < 1.0) };
+        let dark = Explored::for_grid(&grid);
+        let mut ui = Ui::new(1280, 720);
+        draw_side_map(&mut ui, &view(&grid, &dark, me, &chests));
+        assert_eq!(ui.quad_count(), 4, "the player's mark alone");
     }
 
     #[test]
@@ -1193,21 +1392,53 @@ mod tests {
     }
 
     #[test]
-    fn the_map_key_opens_and_closes_the_map_and_escape_closes_it() {
+    fn the_map_key_steps_through_the_maps_and_escape_closes_either() {
         let mut world = calm(3);
-        assert!(!world.map_open);
-        // Held down, it stays open: only a fresh press toggles.
-        run_ticks(&mut world, &[MAP_KEY], 30);
-        assert!(world.map_open);
-        run_ticks(&mut world, &[MAP_KEY], 1);
-        assert!(!world.map_open);
-        run_ticks(&mut world, &[MAP_KEY], 1);
-        assert!(world.map_open);
+        assert_eq!(world.map_up, MapUp::Off);
+        // Held down, it takes one step: only a fresh press takes another.
+        for up in [MapUp::Side, MapUp::Full, MapUp::Off, MapUp::Side] {
+            run_ticks(&mut world, &[MAP_KEY], 30);
+            assert_eq!(world.map_up, up);
+        }
+        for up in [MapUp::Side, MapUp::Full] {
+            world.map_up = up;
+            run_ticks(&mut world, &[KeyCode::Escape], 1);
+            assert!(world.map_up == MapUp::Off && !world.pause.open, "{up:?}");
+        }
+        // Escape with no map up does nothing to it.
         run_ticks(&mut world, &[KeyCode::Escape], 1);
-        assert!(!world.map_open);
-        // Escape with the map shut does nothing to it.
-        run_ticks(&mut world, &[KeyCode::Escape], 1);
-        assert!(!world.map_open);
+        assert_eq!(world.map_up, MapUp::Off);
+    }
+
+    #[test]
+    fn the_side_map_stays_up_from_floor_to_floor() {
+        let mut world = calm(3);
+        run_ticks(&mut world, &[MAP_KEY], 1);
+        let (x, y) = world.floor.stairs;
+        world.player.pos = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+        run_ticks(&mut world, &[crate::world::USE_KEY], 1);
+        run_ticks(&mut world, &[], 60);
+        assert_eq!(world.run.depth, 2);
+        assert_eq!(world.map_up, MapUp::Side);
+        world.enter_town(3);
+        run_ticks(&mut world, &[], 5);
+        assert_eq!(world.map_up, MapUp::Side);
+        assert!(world.map_showing());
+    }
+
+    #[test]
+    fn a_rest_closes_the_side_map_and_the_dead_have_none() {
+        let mut world = calm(3);
+        world.map_up = MapUp::Side;
+        assert!(world.begin_rest(crate::rest::Kind::Short));
+        assert_eq!(world.map_up, MapUp::Off);
+        let mut world = calm(3);
+        world.character.permadeath = false;
+        world.map_up = MapUp::Side;
+        world.die();
+        assert!(!world.map_showing());
+        world.wake_in_town();
+        assert_eq!(world.map_up, MapUp::Off, "nor when they wake");
     }
 
     #[test]
@@ -1217,7 +1448,7 @@ mod tests {
             let mut shut = calm(seed);
             run_ticks(&mut open, &[MAP_KEY], 1);
             run_ticks(&mut shut, &[], 1);
-            assert!(open.map_open);
+            assert_eq!(open.map_up, MapUp::Side);
             let start = open.player.pos;
             for keys in [[KeyCode::KeyW], [KeyCode::KeyS], [KeyCode::KeyA]] {
                 run_ticks(&mut open, &keys, 30);
@@ -1229,7 +1460,12 @@ mod tests {
             );
             assert_eq!(open.player.pos, shut.player.pos, "the map changed play");
             assert_eq!(open.on_floor_for, shut.on_floor_for);
-            assert!(open.map_open);
+            assert_eq!(open.map_up, MapUp::Side);
+            open.open_full_map();
+            run_ticks(&mut open, &[KeyCode::KeyD], 30);
+            run_ticks(&mut shut, &[KeyCode::KeyD], 30);
+            assert_eq!(open.player.pos, shut.player.pos, "the map changed play");
+            assert_eq!(open.map_up, MapUp::Full);
         }
     }
 
@@ -1238,47 +1474,54 @@ mod tests {
         let mut world = calm(2);
         world.phase = Phase::Dead { t: 0.0 };
         run_ticks(&mut world, &[MAP_KEY], 1);
-        assert!(!world.map_open, "opened for the dead");
+        assert_eq!(world.map_up, MapUp::Off, "opened for the dead");
 
         let mut world = calm(2);
         run_ticks(&mut world, &[crate::inventory_ui::TOGGLE_KEY], 1);
         assert!(world.inventory_open);
         run_ticks(&mut world, &[MAP_KEY], 1);
-        assert!(!world.map_open, "opened over the inventory");
-
-        // Opening the inventory closes the map.
-        let mut world = calm(2);
-        run_ticks(&mut world, &[MAP_KEY], 1);
-        assert!(world.map_open);
-        run_ticks(&mut world, &[crate::inventory_ui::TOGGLE_KEY], 1);
-        assert!(world.inventory_open && !world.map_open);
-        // And closing it again leaves the map shut.
-        run_ticks(&mut world, &[crate::inventory_ui::TOGGLE_KEY], 1);
-        assert!(!world.inventory_open && !world.map_open);
+        assert_eq!(world.map_up, MapUp::Off, "opened over the inventory");
     }
 
     #[test]
-    fn the_map_and_the_character_screen_are_never_up_together() {
-        use crate::character_ui::TOGGLE_KEY;
+    fn a_screen_shuts_the_full_map_and_the_side_map_waits_under_it() {
+        use crate::{character_ui, inventory_ui};
+        let up = |w: &World| w.inventory_open || w.character_open;
+        let count = |world: &World| {
+            let mut ui = Ui::new(1280, 720);
+            world.draw_ui(&mut ui);
+            ui.quad_count()
+        };
+        for key in [inventory_ui::TOGGLE_KEY, character_ui::TOGGLE_KEY] {
+            for (map, after) in [(MapUp::Full, MapUp::Off), (MapUp::Side, MapUp::Side)] {
+                let mut world = calm(2);
+                world.explore_everything();
+                world.map_up = map;
+                run_ticks(&mut world, &[key], 1);
+                assert!(up(&world) && world.map_up == after, "{map:?}");
+                // Nothing of the side map shows under the screen.
+                let with = count(&world);
+                let was = std::mem::take(&mut world.map_up);
+                assert_eq!(count(&world), with, "{map:?}");
+                world.map_up = was;
+                run_ticks(&mut world, &[KeyCode::Escape], 1);
+                assert!(!up(&world) && world.map_up == after, "{map:?}");
+            }
+        }
+        // The full map can be put up from either, in its place.
         let mut world = calm(2);
-        run_ticks(&mut world, &[MAP_KEY], 1);
-        assert!(world.map_open);
-        run_ticks(&mut world, &[TOGGLE_KEY], 1);
-        assert!(world.character_open && !world.map_open);
-        run_ticks(&mut world, &[MAP_KEY], 1);
-        assert!(world.character_open && !world.map_open, "opened over it");
-        // Closing it again leaves the map shut.
-        run_ticks(&mut world, &[TOGGLE_KEY], 1);
-        assert!(!world.character_open && !world.map_open);
+        world.character_open = true;
+        world.open_full_map();
+        assert!(!up(&world) && world.map_up == MapUp::Full);
     }
 
     #[test]
     fn escape_closes_the_map_before_it_pauses() {
         let mut world = calm(2);
-        run_ticks(&mut world, &[MAP_KEY], 1);
+        world.map_up = MapUp::Full;
         run_ticks(&mut world, &[KeyCode::Escape], 1);
         assert!(
-            !world.map_open && !world.pause.open,
+            world.map_up == MapUp::Off && !world.pause.open,
             "Escape closes the map first"
         );
         run_ticks(&mut world, &[KeyCode::Escape], 1);
@@ -1288,14 +1531,14 @@ mod tests {
         run_ticks(&mut world, &[MAP_KEY], 1);
         world.phase = Phase::Dead { t: 0.0 };
         run_ticks(&mut world, &[KeyCode::Escape], 1);
-        assert!(world.map_open && world.pause.open);
+        assert!(world.map_up == MapUp::Side && world.pause.open);
     }
 
     #[test]
     fn the_banner_gives_way_to_the_full_map() {
         let mut world = calm(4);
         assert_eq!(world.banner_alpha(), 1.0);
-        world.map_open = true;
+        world.map_up = MapUp::Full;
         let mut with_banner_due = Ui::new(1280, 720);
         world.draw_ui(&mut with_banner_due);
         world.on_floor_for = crate::world::BANNER_TIME;
@@ -1303,6 +1546,14 @@ mod tests {
         let mut without = Ui::new(1280, 720);
         world.draw_ui(&mut without);
         assert_eq!(with_banner_due.quad_count(), without.quad_count());
+        // The side map leaves room for it.
+        world.map_up = MapUp::Side;
+        without.reset(1280, 720);
+        world.draw_ui(&mut without);
+        world.on_floor_for = 0.0;
+        with_banner_due.reset(1280, 720);
+        world.draw_ui(&mut with_banner_due);
+        assert!(with_banner_due.quad_count() > without.quad_count());
     }
 
     #[test]
@@ -1315,8 +1566,10 @@ mod tests {
             ui.quad_count()
         };
         let shut = count(&world);
-        world.map_open = true;
-        assert!(count(&world) > shut);
+        for up in [MapUp::Side, MapUp::Full] {
+            world.map_up = up;
+            assert!(count(&world) > shut, "{up:?}");
+        }
         // The minimap is part of the HUD: drawing it alone costs less than
         // the whole HUD.
         let mut ui = Ui::new(1280, 720);

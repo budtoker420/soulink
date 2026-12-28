@@ -186,7 +186,7 @@ impl World {
         let lost = std::mem::take(&mut self.character.currency);
         self.inventory_open = false;
         self.character_open = false;
-        self.map_open = false;
+        self.map_up = crate::map_ui::MapUp::Off;
         self.dealing = None;
         self.rest_hold = None;
         self.travel = Travel::default();
