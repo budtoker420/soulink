@@ -38,6 +38,18 @@ figures quoted are the ones in force when that day's work landed; the spec
   Swashbuckler, who has neither, seldom sees it.
 - A Nova's kills count as magic for Powersurge.
 
+#### Shops
+
+- **What you sell can be bought back** for what you were paid, until you leave
+  town. Every keeper has a Buyback tab beside what is for sale; the Tab key or
+  a click goes between them.
+- **Stalls get bigger and better with depth**: the merchant goes from 12 pieces
+  of gear to 20 by the fifth layer and the jeweller from 9 to 15, with epics
+  and legendaries among them.
+- The black market grows with them. Its unidentified pieces get better odds the
+  deeper you are, and cost what those odds are worth.
+- The mouse wheel scrolls the goods.
+
 #### Easier on the ears
 
 - **Cave dirt no longer grates underfoot.** Its loose stones rang high and
