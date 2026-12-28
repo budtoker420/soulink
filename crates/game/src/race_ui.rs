@@ -9,8 +9,7 @@
 //! Down the left the character's name in a box to type in, a plate that
 //! draws one at random, and every race there is, the one picked framed in
 //! brass. Beside them one page, all of it about that race: its emblem, name
-//! and what it is known for; its figure, the small ones drawn smaller; what
-//! it adds to the class's attributes or takes off them; its gift and what
+//! and what it is known for; what it adds to the class's attributes or takes off them; its gift and what
 //! that gives; what it costs; and how the dungeon treats it. Every part has
 //! the same place on every race's page. Under it Next, and over it the way
 //! back.
@@ -39,7 +38,6 @@ use crate::{
         FOOT_H, FOOT_Y, GAP_WORDS, HEAD_H, LEAST, PICK_KEYS, PITCH, Piece, ROW_EMBLEM, ROW_GAP,
         SIDE, UP_KEYS, WHO_Y, Words,
     },
-    doll,
     inventory_ui::{
         self as inv, BLOOD_BRIGHT, BONE, BRONZE_DK, CELL_EDGE, DIM_TEXT, FAINT, GOLD, GOOD, Rect,
         SELECT, SHEEN, leather_plate,
@@ -139,38 +137,20 @@ const TEXT_X: f32 = PAGE_X + 16.0;
 const TEXT_W: f32 = PAGE_W - 32.0;
 /// The rule under who it is.
 const WHO_RULE: f32 = 130.0;
-/// The figure's well, and how far over its foot the figure stands.
-const WELL_Y: f32 = 142.0;
-const WELL_W: f32 = 360.0;
-const WELL_H: f32 = 470.0;
-const GROUND: f32 = 10.0;
-/// Right of it the column of what the race is and does, and the tops of its
-/// parts: the same for every race, each with room for the one with the most
-/// to say there.
-const COLUMN_X: f32 = TEXT_X + WELL_W + 24.0;
-const COLUMN_W: f32 = TEXT_X + TEXT_W - COLUMN_X;
-const ATTRIBUTES_Y: f32 = 142.0;
-const GIFT_Y: f32 = 236.0;
-const COST_Y: f32 = 384.0;
-const DUNGEON_Y: f32 = 468.0;
+/// Under it what the race is and does, and the tops of its parts: the same
+/// for every race, each with room for the one with the most to say there.
+const ATTRIBUTES_Y: f32 = 146.0;
+const GIFT_Y: f32 = 268.0;
+const COST_Y: f32 = 400.0;
+const DUNGEON_Y: f32 = 500.0;
 /// The thin rules between them.
-const RULES: [f32; 3] = [224.0, 372.0, 456.0];
-/// An attribute's cell, and between two.
-const CELL_W: f32 = 82.0;
-const CELL_H: f32 = 52.0;
+const RULES: [f32; 3] = [250.0, 382.0, 482.0];
+/// An attribute's cell, and between two: six across the page.
+const CELL_W: f32 = (TEXT_W - 5.0 * CELL_GAP) / 6.0;
+const CELL_H: f32 = 64.0;
 const CELL_GAP: f32 = 8.0;
 /// The gift's name, after its heading.
-const GIFT_NAME_X: f32 = COLUMN_X + 48.0;
-
-/// How big the race's figure is drawn, as a share of the well's width: the
-/// small ones stand smaller beside the rest.
-fn stature(race: Race) -> f32 {
-    match race {
-        Race::Gnome => 0.72,
-        Race::Goblin => 0.78,
-        _ => 1.0,
-    }
-}
+const GIFT_NAME_X: f32 = TEXT_X + 48.0;
 
 /// Where everything on the race screen goes, for one screen size.
 #[derive(Debug, Clone, PartialEq)]
@@ -182,8 +162,6 @@ struct RaceLayout {
     random: Rect,
     /// Every race, in the order of [`Race::ALL`].
     races: [Rect; RACES],
-    /// The well the figure stands in.
-    well: Rect,
 }
 
 /// What the mouse is over on the race screen.
@@ -210,24 +188,14 @@ impl RaceLayout {
             races: std::array::from_fn(|i| {
                 l.d(SIDE, LIST_Y + i as f32 * (row + ROW_GAP), LIST_W, row)
             }),
-            well: l.d(TEXT_X, WELL_Y, WELL_W, WELL_H),
             base: l,
         }
     }
 
     /// The cell of the attribute at `n` ([`Attribute::index`]).
     fn cell(&self, n: usize) -> Rect {
-        let x = COLUMN_X + n as f32 * (CELL_W + CELL_GAP);
+        let x = TEXT_X + n as f32 * (CELL_W + CELL_GAP);
         self.base.d(x, ATTRIBUTES_Y + HEAD_H + 3.0, CELL_W, CELL_H)
-    }
-
-    /// The square the figure of `race` is drawn in: on the ground, in the
-    /// middle of the well.
-    fn figure(&self, race: Race) -> Rect {
-        let side = (self.well.w * stature(race)).round();
-        let x = (self.well.center().x - side / 2.0).round();
-        let y = self.well.bottom() - GROUND * self.base.k() - side;
-        Rect::new(x, y, side, side)
     }
 
     /// The mark of where the next letter goes, after a name `wide` pixels
@@ -509,8 +477,8 @@ impl RaceScreen {
         t.at(x, WHO_Y + 34.0, body, DIM_TEXT, def.identity);
 
         // What it adds to the class's attributes and takes off them.
-        let right = COLUMN_X + COLUMN_W;
-        t.at(COLUMN_X, ATTRIBUTES_Y, label, GOLD, ATTRIBUTES_HEAD);
+        let right = TEXT_X + TEXT_W;
+        t.at(TEXT_X, ATTRIBUTES_Y, label, GOLD, ATTRIBUTES_HEAD);
         t.right(right, ATTRIBUTES_Y, label, DIM_TEXT, ATTRIBUTES_NOTE);
         for a in Attribute::ALL {
             let points = def.attributes.get(a);
@@ -527,18 +495,18 @@ impl RaceScreen {
         }
 
         // Its gift, what it costs and how the dungeon treats it.
-        t.at(COLUMN_X, GIFT_Y + 5.0, label, GOLD, GIFT_HEAD);
+        t.at(TEXT_X, GIFT_Y + 5.0, label, GOLD, GIFT_HEAD);
         t.at(GIFT_NAME_X, GIFT_Y, body, GOLD, def.gift);
-        let below = |y: f32| (COLUMN_X, y);
-        t.lines(below(GIFT_Y + PITCH + 4.0), COLUMN_W, GOOD, def.gives);
-        t.at(COLUMN_X, COST_Y, label, GOLD, COST_HEAD);
+        let below = |y: f32| (TEXT_X, y);
+        t.lines(below(GIFT_Y + PITCH + 4.0), TEXT_W, GOOD, def.gives);
+        t.at(TEXT_X, COST_Y, label, GOLD, COST_HEAD);
         let (costs, color) = match def.costs {
             Some(costs) => (costs, BLOOD_BRIGHT),
             None => (NO_COST, DIM_TEXT),
         };
-        t.lines(below(COST_Y + HEAD_H + 4.0), COLUMN_W, color, costs);
-        t.at(COLUMN_X, DUNGEON_Y, label, GOLD, DUNGEON_HEAD);
-        t.lines(below(DUNGEON_Y + HEAD_H + 4.0), COLUMN_W, BONE, def.dungeon);
+        t.lines(below(COST_Y + HEAD_H + 4.0), TEXT_W, color, costs);
+        t.at(TEXT_X, DUNGEON_Y, label, GOLD, DUNGEON_HEAD);
+        t.lines(below(DUNGEON_Y + HEAD_H + 4.0), TEXT_W, BONE, def.dungeon);
 
         t.centered(base.begin, body, SHEEN, NEXT);
         let hints = hint_line(self.typing);
@@ -581,7 +549,7 @@ impl RaceScreen {
         }
 
         leather_plate(ui, base.page, k);
-        let rules = RULES.map(|y| (COLUMN_X, y, COLUMN_W));
+        let rules = RULES.map(|y| (TEXT_X, y, TEXT_W));
         for (x, y, w) in rules.into_iter().chain([(TEXT_X, WHO_RULE, TEXT_W)]) {
             let r = base.d(x, y, w, 1.0);
             ui.rect(r.x, r.y, r.w, r.h, BRONZE_DK);
@@ -592,7 +560,6 @@ impl RaceScreen {
             let at = emblem.center() - Vec2::splat(sigils::GRID * u / 2.0);
             sigils::draw(ui, race.def().sigil, at.x, at.y, u, Style::Full);
         });
-        inv::portrait(ui, l.well, k, |ui| doll::draw(ui, race, l.figure(race)));
         for a in Attribute::ALL {
             trim::slot(ui, l.cell(a.index()), k, CELL_EDGE);
         }
@@ -679,19 +646,11 @@ mod tests {
                     assert!(others.iter().all(|o| !framed.overlaps(o)), "{w}x{h}: {i}");
                 }
             }
-            let mut inside = vec![l.well, l.base.d(TEXT_X, WHO_Y, EMBLEM, EMBLEM)];
+            let mut inside = vec![l.base.d(TEXT_X, WHO_Y, EMBLEM, EMBLEM)];
             inside.extend((0..6).map(|n| l.cell(n)));
             for (i, r) in inside.iter().enumerate() {
                 assert!(l.base.page.inset(8.0 * k).encloses(r), "{w}x{h}");
                 assert!(inside[i + 1..].iter().all(|o| !r.overlaps(o)), "{w}x{h}");
-            }
-            for race in Race::ALL {
-                assert!(l.well.encloses(&l.figure(race)), "{race:?} {w}x{h}");
-            }
-            let tall = l.figure(Race::Human);
-            for small in [Race::Gnome, Race::Goblin].map(|r| l.figure(r)) {
-                assert!(small.h < 0.85 * tall.h);
-                assert_eq!(small.bottom(), tall.bottom(), "on the same ground");
             }
         }
     }
@@ -711,7 +670,7 @@ mod tests {
                 let mut boxes: Vec<Rect> = l.hits().map(|(_, r)| r).collect();
                 boxes.push(base.page);
                 boxes.extend((0..6).map(|n| l.cell(n)));
-                let pictures = [l.well, base.d(TEXT_X, WHO_Y, EMBLEM, EMBLEM)];
+                let emblem = base.d(TEXT_X, WHO_Y, EMBLEM, EMBLEM);
                 for (i, r) in covered.iter().enumerate() {
                     let text = &words[i].text;
                     assert!(!text.contains(".."), "{text:?}, {what}");
@@ -720,8 +679,8 @@ mod tests {
                         let other = &words[j].text;
                         assert!(!r.overlaps(o), "{text:?} on {other:?}, {what}");
                     }
-                    assert!(pictures.iter().all(|o| !r.overlaps(o)), "{text:?}, {what}");
-                    let rules = RULES.map(|y| base.d(COLUMN_X, y, COLUMN_W, 1.0));
+                    assert!(!r.overlaps(&emblem), "{text:?}, {what}");
+                    let rules = RULES.map(|y| base.d(TEXT_X, y, TEXT_W, 1.0));
                     assert!(rules.iter().all(|o| !r.overlaps(o)), "{text:?}, {what}");
                     // Words that touch a box are inside it, with a little
                     // room at either end.
@@ -967,7 +926,7 @@ mod tests {
             assert_eq!(s.handle(&click(l.name.center() * k)), None);
             assert!(s.typing());
             s.handle(&typed("Bo"));
-            assert_eq!(s.handle(&click(l.well.center() * k)), None);
+            assert_eq!(s.handle(&click(l.cell(0).center() * k)), None);
             assert_eq!((s.name(), s.typing()), ("Bo", false));
             s.handle(&click(l.name.center() * k));
             assert_eq!(s.handle(&click(l.random.center() * k)), None);

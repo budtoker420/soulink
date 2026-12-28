@@ -9,7 +9,7 @@
 
 use engine::{Color, Image, Ui, glam::Vec2};
 
-use crate::{inventory_ui::Rect, races::Race, textures::SIZE, trim};
+use crate::{inventory_ui::Rect, textures::SIZE, trim};
 
 /// How many texture layers it fills: two across and two down.
 pub const LAYERS: u32 = 4;
@@ -324,8 +324,8 @@ fn layer(shapes: &[(Vec<Vec2>, Cloth)], col: u32, row: u32) -> Image {
     })
 }
 
-/// The doll of `race` over `r`, which should be square.
-pub fn draw(ui: &mut Ui, _race: Race, r: Rect) {
+/// The doll over `r`, which should be square.
+pub fn draw(ui: &mut Ui, r: Rect) {
     let (w, h) = (r.w / 2.0, r.h / 2.0);
     let (lo, hi) = (
         SHARED as f32 / SIZE as f32,

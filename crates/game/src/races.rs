@@ -8,8 +8,7 @@
 //! what neither can say is a field here, asked about where it counts.
 //!
 //! To add a race: add its variant to [`Race`] and to [`Race::ALL`], write
-//! its row in [`Race::def`], and draw its sigil and its figure
-//! ([`crate::doll`]).
+//! its row in [`Race::def`], and draw its sigil ([`crate::sigils`]).
 
 use crate::{
     combat::rules::{By, Does, If, Rule, When, on},
@@ -33,7 +32,6 @@ pub enum Race {
 /// Everything about one race. A share or a multiple that changes nothing is
 /// as [`PLAIN`] has it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[allow(dead_code)] // Until the screens and the sounds read it all.
 pub struct RaceDef {
     /// What it is called on the screens: "Orc".
     pub name: &'static str,

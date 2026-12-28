@@ -41,7 +41,6 @@ use crate::{
         Place, Rarity, Slot, WeaponKind,
     },
     modifiers::{self, Modification, Modifier},
-    races::Race,
     sigils::{self, Sigil},
     skills::KEY_NAMES,
     sound::{Cue, Handling, SoundId, handle_cue, refused_cue},
@@ -1217,7 +1216,7 @@ impl InventoryScreen {
         draw_kit(ui, &l, ch, self.hovered_kit);
         tabs::draw(ui, &l, Tab::Inventory, self.pointer());
 
-        draw_doll(ui, &l, ch.race);
+        draw_doll(ui, &l);
         draw_cell_labels(ui, &l, ch);
         for (place, rect) in l.cells() {
             let ghost = self.held == Some(place);
@@ -2199,9 +2198,9 @@ pub(crate) fn enchant_mark_rect(cell: Rect, k: f32) -> Rect {
 
 /// The paper doll on its leather, for the equipment cells to lie over. The
 /// cell chosen has a frame of its own, so nothing is marked here.
-fn draw_doll(ui: &mut Ui, l: &Layout, race: Race) {
+fn draw_doll(ui: &mut Ui, l: &Layout) {
     plate(ui, l, l.doll);
-    doll::draw(ui, race, l.r(DOLL_PICTURE));
+    doll::draw(ui, l.r(DOLL_PICTURE));
 }
 
 /// How much of the well of an empty equipment cell there is on the doll:
