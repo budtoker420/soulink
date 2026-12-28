@@ -6,6 +6,66 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
+## Unreleased
+
+### 28 December 2026
+
+#### Blood that stays
+
+- **Blood stains the floor and the walls**, and runs down flat stone. It stays
+  until you leave the floor, where it used to be gone in 8 seconds. Only past
+  900 marks do the oldest go.
+- **The slain lie in a pool** as big as they were, and a bleeding enemy leaves a
+  trail. Your own blood stains too.
+- A blow draws more than twice the blood it did, and a kill more still.
+- Bloats and spiders leave olive ichor. Bone, stone, wisps and char leave
+  nothing.
+- Stains are not saved, and are gone when you come back to a floor.
+
+#### A map to walk by
+
+- **M lays a see-through map down the right of the view**, in place of the
+  minimap, and it stays from floor to floor. A second M opens the full map and a
+  third puts it away; Escape closes either.
+- M opens the full map straight from the inventory and the character screen.
+
+#### Inventory and character
+
+- **Inventory, Stats, Perks and Bonuses have a tab each**, gone between with the
+  Tab key or a click. I opens the inventory, and C the last of the other three.
+- Perks are grouped by what you have, what you can train now, what comes later
+  and what is closed to you.
+- On those pages a click chooses, and the mouse passing over only previews.
+- **Dragging works as it should**: an item goes down where you let go of the
+  button, or back where it was if it does not fit. It used to stay in hand until
+  another click.
+- Escape with an item in hand puts it back first, and closes the screen on the
+  next press.
+
+#### The screens before the game
+
+- **The class screen is a list and one big page**, with attributes as bars and
+  what every skill costs, how long it takes to come back and what it does.
+- Up and Down now pick the class and Left and Right the trait, the other way
+  round from before. Only Begin, Enter or E starts a run: a second click on a
+  class no longer does.
+- **Settings can be opened from the characters screen**, the mouse wheel scrolls
+  the list, and New character, Settings and Quit take one click.
+- The game's version is on the characters, class and pause screens.
+- A click leaves the death screen, after a second.
+
+#### Fixed
+
+- The view no longer shakes when you walk into an enemy, a chest, a barrel or
+  anything else that stands in the way.
+- The inventory's close button closes it.
+- A double click on a character's X no longer deletes the character: the second
+  click has to come half a second later.
+- The characters screen opens on the character last played.
+- The pause screen opens on Resume, not on whatever row lies under the mouse,
+  and no longer says a run is saved when permadeath has ended it.
+- The mouse wheel scrolls the trainer's list.
+
 ## 0.7.0, pre-alpha (28 December 2026)
 
 The ninth release, and still a pre-alpha. It is about what your character does
