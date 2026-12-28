@@ -877,6 +877,11 @@ impl InventoryScreen {
             self.mouse_used |= clicked || on_cell || self.cursor.is_some();
         }
         self.cursor = input.cursor;
+        if input.left_click && at.is_some_and(|c| layout.close.contains(c)) {
+            self.held = None;
+            out.close = true;
+            return out;
+        }
         // Shift and a right click drop what is held, wherever the cursor
         // is, or else what is in the cell under it.
         let drop_click = input.right_click && input.shift;
@@ -3415,12 +3420,12 @@ pub(crate) fn status_detail_lettering(l: &Layout, detail: &str, room: f32) -> Le
     }
 }
 
-/// The close button filling `r` (28 x 28 at the design size): a check mark
+/// The close button filling `r` (28 x 28 at the design size): a cross
 /// on bronze, at pixel scale `k`.
 pub(crate) fn close_button(ui: &mut Ui, r: Rect, k: f32) {
     trim::button(ui, r, k, false);
     let c = r.center();
-    trim::at(ui, panels::CHECK, c.x, c.y, k, BONE);
+    trim::at(ui, panels::CROSS, c.x, c.y, k, BONE);
 }
 
 #[cfg(test)]
@@ -4343,6 +4348,15 @@ mod tests {
         let out = s.update(&mut ch, &press(|i| i.close = true), 0.016);
         assert!(out.close);
         assert!(s.held().is_none(), "closing lets go");
+        // So does its button, to a click and not to the mouse alone.
+        let l = Layout::new(DESIGN_W, DESIGN_H);
+        let on = press(|i| i.cursor = Some(l.close.center()));
+        assert!(!s.update(&mut ch, &on, 0.016).close);
+        let click = ScreenInput {
+            left_click: true,
+            ..on
+        };
+        assert!(s.update(&mut ch, &click, 0.016).close);
 
         type Check = fn(&ScreenInput) -> bool;
         let cases: [(KeyCode, Check); 10] = [

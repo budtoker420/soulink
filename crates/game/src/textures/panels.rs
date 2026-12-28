@@ -49,8 +49,8 @@ pub const POOL: Piece = piece(136, 136, 64, 64, 0);
 pub const STUD: Piece = piece(200, 52, 16, 16, 0);
 /// The knob of a slider.
 pub const KNOB: Piece = piece(220, 52, 28, 28, 0);
-/// A check mark and a plus, in white.
-pub const CHECK: Piece = piece(204, 84, 40, 40, 0);
+/// A cross and a plus, in white.
+pub const CROSS: Piece = piece(204, 84, 40, 40, 0);
 pub const PLUS: Piece = piece(204, 128, 40, 40, 0);
 /// A rule that thins away to both ends from a lozenge, in white.
 pub const RULE: Piece = piece(0, 204, 128, 16, 0);
@@ -60,7 +60,7 @@ pub const BAR: Piece = piece(136, 208, 16, 32, 0);
 pub const CHOSEN: Piece = piece(204, 172, 48, 48, 20);
 
 const PIECES: [Piece; 14] = [
-    FRAME, PLATE, WELL, RIM, BUTTON, SHADOW, POOL, STUD, KNOB, CHECK, PLUS, RULE, BAR, CHOSEN,
+    FRAME, PLATE, WELL, RIM, BUTTON, SHADOW, POOL, STUD, KNOB, CROSS, PLUS, RULE, BAR, CHOSEN,
 ];
 
 const IRON: [f32; 3] = [0.27, 0.26, 0.25];
@@ -385,13 +385,12 @@ fn ink(p: Piece, x: f32, y: f32) -> Ink {
             ),
             cup,
         )
-    } else if p == CHECK {
-        // A pen's check: a short stroke down, a long one thinning upward.
-        let short = mark(x, y, 2.5, &[((9.0, 21.0), (16.0, 29.0))]);
-        let t = ((x - 16.0) / 16.0).clamp(0.0, 1.0);
-        over(
-            mark(x, y, 2.7 - 1.2 * t, &[((16.0, 29.0), (32.0, 9.0))]),
-            short,
+    } else if p == CROSS {
+        mark(
+            x,
+            y,
+            2.6,
+            &[((11.0, 11.0), (29.0, 29.0)), ((29.0, 11.0), (11.0, 29.0))],
         )
     } else if p == PLUS {
         mark(
