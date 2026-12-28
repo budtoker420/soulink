@@ -1,17 +1,16 @@
-//! The character screen: a full-screen modal over the dimmed 3D view, opened
-//! with [`TOGGLE_KEY`]. It says what the character's numbers are, what each
-//! is made up of, what bonuses the character has and from where, and what
-//! each works on in the kit as it stands ([`crate::sheet`]).
+//! The character's pages: three full-screen modals over the dimmed 3D view,
+//! each on one thing, beside the inventory's in one strip of tabs
+//! ([`crate::tabs`]). [`TOGGLE_KEY`] opens the one last looked at.
 //!
-//! Three columns under a short header. On the left every number, under its
-//! group's heading; in the middle every bonus, with a mark for where it
-//! comes from, in a list that scrolls; on the right all there is to say of
-//! the one that is chosen. One thing is chosen at a time, in either list,
-//! and what goes with it in the other is lit: the bonuses that feed a
-//! number, the numbers a bonus feeds.
+//! Stats has every number, Perks what is learned and what can be, Bonuses
+//! what adds to the numbers and from where ([`crate::sheet`]). All three are
+//! made alike: a list on the left, and on the right all there is to say of
+//! one entry of it. A click or the arrows choose that entry; the mouse only
+//! has to rest on another to read it, and the choice is there again when it
+//! goes.
 //!
-//! It is made of the inventory screen's pieces, in its colours and its
-//! lettering, and is designed at the same size ([`Layout`]). What goes where
+//! They are made of the inventory screen's pieces, in its colours and its
+//! lettering, and are designed at the same size ([`Layout`]). What goes where
 //! is worked out first ([`page`]) and drawn after, so that it is tested
 //! without a window; so is the input ([`CharacterScreen::update`] over a
 //! [`SheetInput`]).
@@ -24,32 +23,39 @@ use crate::{
     hud::{self, Lettering},
     inventory_icons::{self as icons, Style},
     inventory_ui::{
-        self, BAD, BONE, BRONZE, BRONZE_DK, CELL_SHADE, DESIGN_H, DESIGN_W, DIM, DIM_TEXT, ENCHANT,
-        FAINT, GHOST, GOLD, GOOD, GiftText, LEATHER, Layout, Rect, SELECT, board_panel,
-        close_button, draw_glint, leather_plate, mix, portrait, rarity_color, wrap_text,
+        self, BAD, BLOOD_BRIGHT, BONE, BRONZE_DK, DESIGN_H, DESIGN_W, DIM, DIM_TEXT, ENCHANT,
+        Entry, FAINT, GHOST, GOLD, GOOD, GiftText, LEATHER, Layout, ROW_MARK, Rect, SELECT, best,
+        board_panel, capital, close_button, draw_glint, gift_entry, gifts, leather_plate, middle,
+        mix, perk_entry, rarity_color, row_words, word, word_right, wrap_text,
     },
-    items::{Character, Item},
+    items::{Character, Item, PerkState},
     pixel_art::{self, Inks},
     rest,
     sheet::{Bonus, Gift, Group, Line, Origin, Part, Reach, Sheet, Tone},
-    shop_ui::{max_scroll, scroll_to_show, wheel_scroll},
-    sigils, trim,
+    shop_ui::{ListLayout, max_scroll, scroll_to_show, wheel_scroll},
+    sigils,
+    skills::KEY_NAMES,
+    tabs::{self, Tab},
+    trainer_ui::{draw_perk_mark, skill_facts, skill_wait},
+    training, trim,
 };
 
-/// Opens and closes the screen. Escape closes it too.
+/// Opens and closes the pages. Escape closes them too.
 pub const TOGGLE_KEY: KeyCode = KeyCode::KeyC;
 
 /// What the keys and the mouse do, along the bottom.
-const HINTS: &str = "Arrows or mouse look through   Left/right change list   \
-                     Wheel scroll bonuses   I inventory   C or Esc close";
+const HINTS: &str = "Arrows or a click choose   Wheel scroll   Tab next page   \
+                     I inventory   M map   C or Esc close";
 
-/// One tick's input for the screen.
+/// One tick's input for the pages.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct SheetInput {
     pub up: bool,
     pub down: bool,
     pub left: bool,
     pub right: bool,
+    /// On to the next tab.
+    pub tab: bool,
     /// [`TOGGLE_KEY`] or Escape.
     pub close: bool,
     /// The inventory's key: the game puts that screen up in this one's
@@ -71,6 +77,7 @@ impl SheetInput {
             down: any(&[KeyCode::ArrowDown, KeyCode::KeyS]),
             left: any(&[KeyCode::ArrowLeft, KeyCode::KeyA]),
             right: any(&[KeyCode::ArrowRight, KeyCode::KeyD]),
+            tab: any(&[KeyCode::Tab]),
             close: any(&[TOGGLE_KEY, KeyCode::Escape]),
             inventory: any(&[inventory_ui::TOGGLE_KEY]),
             cursor: input.cursor_pos(),
@@ -80,7 +87,7 @@ impl SheetInput {
     }
 }
 
-/// What a tick of the screen produced for the game.
+/// What a tick of the pages produced for the game.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SheetOutcome {
     /// The player closed the screen.
@@ -89,10 +96,16 @@ pub struct SheetOutcome {
     pub inventory: bool,
 }
 
-/// What is chosen: an entry of one of the sheet's two lists, by index.
+/// An entry of a page's list, by its index in what it comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pick {
+    /// Of [`Sheet::lines`].
     Line(usize),
+    /// Of [`Character::perks`].
+    Perk(usize),
+    /// Of [`gifts`]: the trait and the passive.
+    Gift(usize),
+    /// Of [`Sheet::bonuses`].
     Bonus(usize),
 }
 
@@ -100,88 +113,103 @@ pub enum Pick {
 // Layout
 // ---------------------------------------------------------------------------
 
-/// The columns at the design size: where each starts and how wide it is.
-const NUMBERS_X: f32 = 32.0;
-const NUMBERS_W: f32 = 330.0;
-const BONUSES_X: f32 = 374.0;
-const BONUSES_W: f32 = 380.0;
-const DETAIL_X: f32 = 766.0;
-const DETAIL_W: f32 = 482.0;
-/// The top of the columns' headings, and their plates, at the design size.
-const HEADS_Y: f32 = 96.0;
-const PLATES_Y: f32 = 120.0;
-const PLATES_H: f32 = 528.0;
-/// Air inside a list's plate, and inside the detail's, at the design size.
+/// Air inside the list's plate, and inside the detail's, at the design size.
 const LIST_PAD: f32 = 8.0;
-const DETAIL_PAD: f32 = 14.0;
+const DETAIL_PAD: f32 = 16.0;
 /// Air at either end of a row, at the design size.
 const ROW_PAD: f32 = 8.0;
 /// Between two things on one line, at the design size, at the least.
 const GAP: f32 = 10.0;
+/// Between the two columns of a list, at the design size.
+const COLUMN_GAP: f32 = 16.0;
+/// A group's heading and a row under it, at the design size.
+const HEAD_H: f32 = 30.0;
+const ROW_H: f32 = 34.0;
+/// A bonus's row, and from one to the next, at the design size.
+const BONUS_H: f32 = 38.0;
+const BONUS_STEP: f32 = 40.0;
+/// The mark beside the name in the detail, at the design size.
+const BIG_MARK: f32 = 48.0;
 
-/// A number's row at the design size, at its most and at its least, and the
-/// room a group's heading takes over its first.
-const NUMBER_MAX: f32 = 24.0;
-const NUMBER_MIN: f32 = 18.0;
-const GROUP_H: f32 = 22.0;
-/// The same in the small lettering, for more numbers than there are.
-const NUMBER_MIN_TIGHT: f32 = 10.0;
-const GROUP_H_TIGHT: f32 = 14.0;
-
-/// A bonus's row at the design size, and the mark at its left end.
-const BONUS_H: f32 = 34.0;
-const MARK: f32 = 28.0;
-/// The mark beside a bonus's name in the detail, at the design size.
-const BIG_MARK: f32 = 40.0;
-/// What the scroll mark takes of the bonuses' plate, and how thick it is,
-/// at the design size.
-const SCROLL_ROOM: f32 = 10.0;
-const SCROLL_W: f32 = 3.0;
-/// The tick a lit bonus has on the scroll track, at the design size: it
-/// stands out to the left of it, or it would be lost on the scroll mark.
-const TICK_OUT: f32 = 4.0;
-const TICK_H: f32 = 3.0;
-
-/// Where the screen's parts go, for one screen size.
+/// Where a page's parts go, for one screen size.
 #[derive(Debug, Clone, PartialEq)]
 struct SheetLayout {
     /// The inventory screen's layout at the same size: its scale, its
     /// lettering, its panel and its close button.
     kit: Layout,
-    portrait: Rect,
-    /// The header's words: who the character is at the left, and the trait
-    /// and a rest's buff at the right.
+    /// The name, the level and the class, level with the tabs.
     who: Rect,
-    gifts: Rect,
-    /// The plates of the three columns.
-    numbers: Rect,
-    bonuses: Rect,
+    /// The plates of the list and of the detail.
+    list: Rect,
     detail: Rect,
     status: Rect,
 }
 
-/// Where the numbers go in their plate.
-#[derive(Debug, Clone, PartialEq)]
-struct Numbers {
-    /// The groups that have a number, with the top of each heading.
-    heads: Vec<(Group, f32)>,
-    /// Every number's index in the sheet and its row, from the top down.
-    rows: Vec<(usize, Rect)>,
-    /// What the rows are lettered in.
-    lettering: Lettering,
+/// What a page lists, placed: its groups' headings, and every entry on show,
+/// from the top of the first column to the foot of the last.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Listed {
+    heads: Vec<(&'static str, Rect)>,
+    rows: Vec<(Pick, Rect)>,
+}
+
+/// A group's heading and its entries.
+type Heading = (&'static str, Vec<Pick>);
+
+/// The groups of a page's list, by column: each one's heading and entries.
+/// None of the bonuses, which are one long list.
+fn columns(page: Tab, ch: &Character, sheet: &Sheet) -> [Vec<Heading>; 2] {
+    let lines = |g: Group| -> Heading {
+        let all = sheet.lines.iter().enumerate();
+        let own = all.filter(|(_, l)| l.group == g);
+        (g.name(), own.map(|(i, _)| Pick::Line(i)).collect())
+    };
+    // A skill is under its own heading however it stands.
+    let is_skill = |i: usize| training::def_of(ch, i).is_some_and(|d| d.skill.is_some());
+    let perks = |heading, of: fn(PerkState) -> bool| -> Heading {
+        let own = (0..ch.perks.len()).filter(|&i| !is_skill(i) && of(ch.perks[i].state));
+        (heading, own.map(Pick::Perk).collect())
+    };
+    let mut columns = match page {
+        Tab::Stats => [
+            vec![lines(Group::Attributes), lines(Group::Vitals)],
+            vec![
+                lines(Group::Offence),
+                lines(Group::Defence),
+                lines(Group::Fortune),
+            ],
+        ],
+        Tab::Perks => {
+            let skills = (0..ch.perks.len()).filter(|&i| is_skill(i));
+            let given = (0..gifts(ch).len()).map(Pick::Gift);
+            [
+                vec![
+                    ("Skills", skills.map(Pick::Perk).collect()),
+                    perks("Learned", |s| s == PerkState::Trained),
+                    ("Trait and passive", given.collect()),
+                ],
+                vec![
+                    perks("Ready to train", |s| s == PerkState::Trainable),
+                    perks("Later", |s| matches!(s, PerkState::Locked(_))),
+                    perks("Closed", |s| s == PerkState::Closed),
+                ],
+            ]
+        }
+        Tab::Inventory | Tab::Bonuses => [vec![], vec![]],
+    };
+    for column in &mut columns {
+        column.retain(|(_, picks)| !picks.is_empty());
+    }
+    columns
 }
 
 impl SheetLayout {
     fn new(w: u32, h: u32) -> Self {
         let kit = Layout::new(w, h);
-        let column = |x: f32, w: f32| kit.d(x, PLATES_Y, w, PLATES_H);
         Self {
-            portrait: kit.d(32.0, 26.0, 56.0, 56.0),
-            who: kit.d(104.0, 28.0, 520.0, 54.0),
-            gifts: kit.d(640.0, 28.0, 556.0, 54.0),
-            numbers: column(NUMBERS_X, NUMBERS_W),
-            bonuses: column(BONUSES_X, BONUSES_W),
-            detail: column(DETAIL_X, DETAIL_W),
+            who: kit.d(700.0, 22.0, 508.0, 28.0),
+            list: kit.d(32.0, 62.0, 704.0, 586.0),
+            detail: kit.d(748.0, 62.0, 500.0, 586.0),
             status: kit.d(32.0, 660.0, 1216.0, 28.0),
             kit,
         }
@@ -191,95 +219,36 @@ impl SheetLayout {
         self.kit.k()
     }
 
-    /// Where each of `sheet`'s numbers goes: group by group, the rows as
-    /// tall as leaves room for them all.
-    fn numbers(&self, sheet: &Sheet) -> Numbers {
+    /// The bonuses' one long list.
+    fn bonuses(&self) -> ListLayout {
+        ListLayout::new(self.list, BONUS_H, BONUS_STEP, self.k())
+    }
+
+    /// Where everything `page` lists goes, the bonuses scrolled by `scroll`.
+    fn listed(&self, page: Tab, ch: &Character, sheet: &Sheet, scroll: usize) -> Listed {
+        let mut out = Listed::default();
+        if page == Tab::Bonuses {
+            let list = self.bonuses();
+            let shown = (scroll..sheet.bonuses.len()).zip(list.rows);
+            out.rows = shown.map(|(i, r)| (Pick::Bonus(i), r)).collect();
+            return out;
+        }
         let k = self.k();
-        let area = self.numbers.inset(LIST_PAD * k);
-        let groups: Vec<Group> = Group::ALL
-            .into_iter()
-            .filter(|&g| sheet.group(g).next().is_some())
-            .collect();
-        let pitch = |head: f32| {
-            let room = area.h / k - head * groups.len() as f32;
-            (room / sheet.lines.len().max(1) as f32).floor()
-        };
-        let (head, row, lettering) = if pitch(GROUP_H) >= NUMBER_MIN {
-            let row = pitch(GROUP_H).min(NUMBER_MAX);
-            (GROUP_H, row, self.kit.body())
-        } else {
-            let row = pitch(GROUP_H_TIGHT).max(NUMBER_MIN_TIGHT).min(NUMBER_MIN);
-            (GROUP_H_TIGHT, row, self.kit.small())
-        };
-        let mut out = Numbers {
-            heads: Vec::new(),
-            rows: Vec::new(),
-            lettering,
-        };
-        let mut y = area.y;
-        for g in groups {
-            let lines = sheet.lines.iter().enumerate();
-            let mut headed = false;
-            for (i, _) in lines.filter(|(_, l)| l.group == g) {
-                let top = if headed { y } else { y + head * k };
-                let r = Rect::new(area.x, top, area.w, row * k);
-                if !area.encloses(&r) {
-                    return out;
+        let area = self.list.inset(LIST_PAD * k);
+        let w = ((area.w - COLUMN_GAP * k) / 2.0).floor();
+        for (c, groups) in columns(page, ch, sheet).into_iter().enumerate() {
+            let x = area.x + c as f32 * (w + COLUMN_GAP * k);
+            let mut y = area.y;
+            for (heading, picks) in groups {
+                out.heads.push((heading, Rect::new(x, y, w, HEAD_H * k)));
+                y += HEAD_H * k;
+                for pick in picks {
+                    out.rows.push((pick, Rect::new(x, y, w, ROW_H * k)));
+                    y += ROW_H * k;
                 }
-                if !headed {
-                    out.heads.push((g, y));
-                    headed = true;
-                }
-                out.rows.push((i, r));
-                y = r.bottom();
             }
         }
         out
-    }
-
-    /// How many bonuses show at once.
-    fn visible(&self) -> usize {
-        let room = self.bonuses.h / self.k() - 2.0 * LIST_PAD;
-        (room / BONUS_H).floor().max(1.0) as usize
-    }
-
-    /// The row of bonus `i` of `len`, with the list scrolled by `scroll`,
-    /// if it is on show.
-    fn bonus_row(&self, i: usize, scroll: usize, len: usize) -> Option<Rect> {
-        let at = i.checked_sub(scroll).filter(|&at| at < self.visible())?;
-        let k = self.k();
-        let area = self.bonuses.inset(LIST_PAD * k);
-        let y = area.y + at as f32 * BONUS_H * k;
-        let r = Rect::new(area.x, y, area.w - SCROLL_ROOM * k, BONUS_H * k);
-        (i < len).then_some(r)
-    }
-
-    /// The scroll mark's track, down the right of the bonuses.
-    fn track(&self) -> Rect {
-        let k = self.k();
-        let area = self.bonuses.inset(LIST_PAD * k);
-        let w = SCROLL_W * k;
-        Rect::new(area.right() - w, area.y, w, area.h)
-    }
-
-    /// The entry under `pos`, with the bonuses scrolled by `scroll`.
-    fn hit(&self, sheet: &Sheet, scroll: usize, pos: Vec2) -> Option<Pick> {
-        let line = self
-            .numbers(sheet)
-            .rows
-            .into_iter()
-            .find(|(_, r)| r.contains(pos))
-            .map(|(i, _)| Pick::Line(i));
-        line.or_else(|| {
-            let len = sheet.bonuses.len();
-            (scroll..len)
-                .take(self.visible())
-                .find(|&i| {
-                    self.bonus_row(i, scroll, len)
-                        .is_some_and(|r| r.contains(pos))
-                })
-                .map(Pick::Bonus)
-        })
     }
 }
 
@@ -292,120 +261,50 @@ enum Go {
     Right,
 }
 
-/// What `go` leads to from `from`: up and down to the next in the same
-/// list, stopping at its ends; left and right to what lies nearest level
-/// with it in the other, among what is on show there.
-fn moved(l: &SheetLayout, sheet: &Sheet, scroll: usize, from: Pick, go: Go) -> Pick {
-    let rows = l.numbers(sheet).rows;
-    let len = sheet.bonuses.len();
-    let nearest = |to: Vec<(Pick, Rect)>, level: f32| {
-        let off = |r: &Rect| (r.center().y - level).abs();
-        to.into_iter()
-            .min_by(|(_, a), (_, b)| off(a).total_cmp(&off(b)))
-            .map_or(from, |(p, _)| p)
+/// What `go` leads to from `from`: up and down to the next entry of the
+/// list, from the foot of one column to the top of the other, stopping at its
+/// ends; left and right to what lies nearest level with it in the other
+/// column.
+fn moved(rows: &[(Pick, Rect)], from: Pick, go: Go) -> Pick {
+    let Some(at) = rows.iter().position(|&(p, _)| p == from) else {
+        return from;
     };
-    match (from, go) {
-        (Pick::Line(i), Go::Up | Go::Down) => {
-            let Some(at) = rows.iter().position(|&(j, _)| j == i) else {
-                return rows.last().map_or(from, |&(j, _)| Pick::Line(j));
-            };
-            let to = if go == Go::Up {
-                at.saturating_sub(1)
-            } else {
-                (at + 1).min(rows.len() - 1)
-            };
-            Pick::Line(rows[to].0)
+    let here = rows[at].1;
+    let to = match go {
+        Go::Up => at.saturating_sub(1),
+        Go::Down => (at + 1).min(rows.len() - 1),
+        Go::Left | Go::Right => {
+            let off = |r: &Rect| (r.y - here.y).abs();
+            let beside = rows.iter().enumerate().filter(|(_, (_, r))| match go {
+                Go::Left => r.x < here.x,
+                _ => r.x > here.x,
+            });
+            beside
+                .min_by(|(_, (_, a)), (_, (_, b))| off(a).total_cmp(&off(b)))
+                .map_or(at, |(i, _)| i)
         }
-        (Pick::Bonus(i), Go::Up) => Pick::Bonus(i.saturating_sub(1)),
-        (Pick::Bonus(i), Go::Down) => Pick::Bonus((i + 1).min(len.saturating_sub(1))),
-        (Pick::Line(i), Go::Right) => {
-            let Some((_, r)) = rows.into_iter().find(|&(j, _)| j == i) else {
-                return from;
-            };
-            let shown = (0..len)
-                .filter_map(|b| Some((Pick::Bonus(b), l.bonus_row(b, scroll, len)?)))
-                .collect();
-            nearest(shown, r.center().y)
-        }
-        (Pick::Bonus(i), Go::Left) => {
-            let Some(r) = l.bonus_row(i, scroll, len) else {
-                return from;
-            };
-            let lines = rows.into_iter().map(|(j, r)| (Pick::Line(j), r)).collect();
-            nearest(lines, r.center().y)
-        }
-        (Pick::Line(_), Go::Left) | (Pick::Bonus(_), Go::Right) => from,
-    }
-}
-
-/// `pick` if `sheet` still has it, else what is nearest to it: the last of
-/// its list, or the first of the other if its own is empty. With nothing
-/// chosen, the first number. None only of an empty sheet.
-fn settled(pick: Option<Pick>, sheet: &Sheet) -> Option<Pick> {
-    let first_line = || {
-        Group::ALL
-            .into_iter()
-            .find_map(|g| sheet.lines.iter().position(|l| l.group == g))
-            .map(Pick::Line)
     };
-    let last = |len: usize| len.checked_sub(1);
-    let first_bonus = (!sheet.bonuses.is_empty()).then_some(Pick::Bonus(0));
-    match pick {
-        None => first_line().or(first_bonus),
-        Some(Pick::Line(i)) => last(sheet.lines.len())
-            .map(|end| Pick::Line(i.min(end)))
-            .or(first_bonus),
-        Some(Pick::Bonus(i)) => last(sheet.bonuses.len())
-            .map(|end| Pick::Bonus(i.min(end)))
-            .or_else(first_line),
-    }
-}
-
-/// The numbers to light, by index, with `pick` chosen: those a bonus feeds.
-fn lit_lines(sheet: &Sheet, pick: Option<Pick>) -> Vec<usize> {
-    let Some(Pick::Bonus(b)) = pick else {
-        return Vec::new();
-    };
-    let feeds = sheet.bonuses.get(b).map_or(&[][..], |b| &b.stats);
-    let lines = sheet.lines.iter().enumerate();
-    lines
-        .filter(|(_, l)| feeds.contains(&l.stat))
-        .map(|(i, _)| i)
-        .collect()
-}
-
-/// The bonuses to light, by index and in order, with `pick` chosen: those
-/// that are a part of a number.
-fn lit_bonuses(sheet: &Sheet, pick: Option<Pick>) -> Vec<usize> {
-    let Some(Pick::Line(i)) = pick else {
-        return Vec::new();
-    };
-    let parts = sheet.lines.get(i).map_or(&[][..], |l| &l.parts);
-    let mut out: Vec<usize> = parts
-        .iter()
-        .filter_map(|p| p.bonus)
-        .filter(|&b| b < sheet.bonuses.len())
-        .collect();
-    out.sort_unstable();
-    out.dedup();
-    out
+    rows[to].0
 }
 
 // ---------------------------------------------------------------------------
 // State and input
 // ---------------------------------------------------------------------------
 
-/// The screen's state between ticks.
+/// The pages' state between ticks.
 #[derive(Debug, Clone)]
 pub struct CharacterScreen {
-    /// What is chosen; none until the first tick, which chooses the first
-    /// number.
-    pick: Option<Pick>,
+    /// The page that is up, or was last. Never the inventory.
+    page: Tab,
+    /// What is chosen on each page, by its place in [`Tab::ALL`]; none until
+    /// its first tick, which chooses the first entry.
+    picks: [Option<Pick>; Tab::ALL.len()],
     /// The first bonus on show.
     scroll: usize,
     /// The part of a row the wheel has turned and the list not yet gone.
     wheel: f32,
-    /// What is under the mouse, while the mouse is the latest thing used.
+    /// What is under the mouse, while the mouse is the latest thing used:
+    /// the detail speaks of it instead of what is chosen.
     hovered: Option<Pick>,
     /// The mouse, not the keyboard, is the latest thing used. Where it
     /// happens to be when the screen opens is not a use of it.
@@ -418,7 +317,8 @@ pub struct CharacterScreen {
 impl Default for CharacterScreen {
     fn default() -> Self {
         Self {
-            pick: None,
+            page: Tab::Stats,
+            picks: [None; Tab::ALL.len()],
             scroll: 0,
             wheel: 0.0,
             hovered: None,
@@ -434,24 +334,41 @@ impl CharacterScreen {
         Self::default()
     }
 
-    /// What is chosen, by the keys or the mouse.
+    /// The page that is up.
+    pub fn page(&self) -> Tab {
+        self.page
+    }
+
+    /// What is chosen on it.
     pub fn chosen(&self) -> Option<Pick> {
-        self.pick
+        self.picks[self.page as usize]
     }
 
-    /// The screen has just been put up: it starts as it would the first
-    /// time, whatever the mouse was on when it was last closed.
+    /// What the mouse is on, while it is the latest thing used.
+    pub fn hovered(&self) -> Option<Pick> {
+        self.hovered
+    }
+
+    /// The screen has just been put up: on the page and the entry it was left
+    /// on, whatever the mouse is over.
     pub fn opened(&mut self) {
-        *self = Self {
-            screen_size: Cell::new(self.screen_size.get()),
-            ..Self::default()
-        };
+        self.hovered = None;
+        self.mouse_used = false;
+        self.cursor = None;
+        self.wheel = 0.0;
     }
 
-    /// One tick of the screen over `sheet`, the character's as they stand.
-    pub fn update(&mut self, sheet: &Sheet, input: &SheetInput, dt: f32) -> SheetOutcome {
-        // Nothing on the screen moves by itself.
-        let _ = dt;
+    /// Turns to `page`, one of the three.
+    pub fn turn_to(&mut self, page: Tab) {
+        if page != Tab::Inventory {
+            self.page = page;
+            self.hovered = None;
+        }
+    }
+
+    /// One tick of the page over `ch` and `sheet`, their numbers as they
+    /// stand.
+    pub fn update(&mut self, ch: &Character, sheet: &Sheet, input: &SheetInput) -> SheetOutcome {
         if input.close || input.inventory {
             return SheetOutcome {
                 close: input.close,
@@ -460,77 +377,78 @@ impl CharacterScreen {
         }
         let ((w, h), at) = inventory_ui::laid_out(self.screen_size.get(), input.cursor);
         let l = SheetLayout::new(w, h);
-        let (len, visible) = (sheet.bonuses.len(), l.visible());
-        self.pick = settled(self.pick, sheet);
-        self.show_pick(visible, len);
+        let click = at.filter(|_| input.left_click);
+        if click.is_some_and(|c| l.kit.close.contains(c)) {
+            return SheetOutcome {
+                close: true,
+                inventory: false,
+            };
+        }
+        let turned_to = click
+            .and_then(|c| Tab::at(&l.kit, c))
+            .or(input.tab.then_some(self.page.next()));
+        if turned_to == Some(Tab::Inventory) {
+            return SheetOutcome {
+                close: false,
+                inventory: true,
+            };
+        }
+        if let Some(page) = turned_to {
+            self.turn_to(page);
+        }
 
+        let list = l.bonuses();
+        let (len, visible) = (sheet.bonuses.len(), list.visible());
+        self.scroll = self.scroll.min(max_scroll(len, visible));
+        let mut pick = settled(self.chosen(), &everything(&l, self.page, ch, sheet));
         for (pressed, go) in [
             (input.up, Go::Up),
             (input.down, Go::Down),
             (input.left, Go::Left),
             (input.right, Go::Right),
         ] {
-            if let Some(from) = self.pick.filter(|_| pressed) {
-                let to = moved(&l, sheet, self.scroll, from, go);
-                self.choose(sheet, visible, to);
+            if let Some(from) = pick.filter(|_| pressed) {
+                let to = moved(&everything(&l, self.page, ch, sheet), from, go);
+                pick = Some(to);
+                if let Pick::Bonus(i) = to {
+                    self.scroll = scroll_to_show(self.scroll, i, visible, len);
+                }
                 // The keyboard takes over from the mouse, wherever that is.
                 self.mouse_used = false;
                 self.hovered = None;
             }
         }
 
-        // The wheel turns the bonuses under the mouse, and what comes to
-        // lie there is chosen; a bonus chosen elsewhere stays on show.
-        let turned = wheel_scroll(&mut self.scroll, &mut self.wheel, input.wheel, visible, len);
-        if turned && let Some(Pick::Bonus(i)) = self.pick {
-            let end = (self.scroll + visible).min(len) - 1;
-            self.pick = Some(Pick::Bonus(i.clamp(self.scroll, end)));
-        }
+        // The wheel and the two buttons scroll the bonuses, whatever is
+        // chosen of them.
+        let on = |r: Rect| click.is_some_and(|c| r.contains(c));
+        let notches = match self.page {
+            Tab::Bonuses if on(list.up) => 1.0,
+            Tab::Bonuses if on(list.down) => -1.0,
+            Tab::Bonuses => input.wheel,
+            _ => 0.0,
+        };
+        let turned = wheel_scroll(&mut self.scroll, &mut self.wheel, notches, visible, len);
 
-        // The mouse: moving it onto a row chooses that row. At rest it
-        // leaves the choice to the arrows.
-        let under = at.and_then(|c| l.hit(sheet, self.scroll, c));
+        // The mouse: what it rests on is shown, and a click chooses it.
+        let rows = l.listed(self.page, ch, sheet, self.scroll).rows;
+        let under = at.and_then(|c| rows.iter().find(|(_, r)| r.contains(c)));
+        let under = under.map(|&(p, _)| p);
         // (Coming from nowhere, as when the screen opens, is not moving.)
         let moved = input.cursor != self.cursor && self.cursor.is_some();
-        let slid = self.mouse_used && under != self.hovered;
-        if input.left_click || turned || moved || slid {
-            self.mouse_used = true;
+        self.mouse_used |= input.left_click || turned || moved;
+        if self.mouse_used {
             self.hovered = under;
-            if let Some(to) = under {
-                self.choose(sheet, visible, to);
+            if input.left_click && under.is_some() {
+                pick = under;
             }
         }
         self.cursor = input.cursor;
-        let on_close = at.is_some_and(|c| l.kit.close.contains(c));
-        SheetOutcome {
-            close: input.left_click && on_close,
-            inventory: false,
-        }
+        self.picks[self.page as usize] = pick;
+        SheetOutcome::default()
     }
 
-    /// Chooses `to`. Choosing a bonus brings it on show; choosing another
-    /// number brings on show the first bonus that feeds it, unless one of
-    /// those is there already.
-    fn choose(&mut self, sheet: &Sheet, visible: usize, to: Pick) {
-        if self.pick == Some(to) {
-            return;
-        }
-        self.pick = Some(to);
-        let len = sheet.bonuses.len();
-        self.show_pick(visible, len);
-        let lit = lit_bonuses(sheet, self.pick);
-        let shown = |b: &usize| (self.scroll..self.scroll + visible).contains(b);
-        if let Some(&first) = lit.first().filter(|_| !lit.iter().any(shown)) {
-            self.scroll = scroll_to_show(self.scroll, first, visible, len);
-        }
-    }
-
-    /// Keeps the list within its ends, and the bonus chosen on show.
-    fn show_pick(&mut self, visible: usize, len: usize) {
-        self.scroll = shown_from(self.scroll, self.pick, visible, len);
-    }
-
-    /// Draws the whole screen over whatever is already in `ui`.
+    /// Draws the whole page over whatever is already in `ui`.
     pub fn draw(&self, ui: &mut Ui, ch: &Character, sheet: &Sheet) {
         self.screen_size.set(ui.size());
         ui.at_least((DESIGN_W, DESIGN_H), |ui| self.draw_whole(ui, ch, sheet));
@@ -540,19 +458,33 @@ impl CharacterScreen {
     fn draw_whole(&self, ui: &mut Ui, ch: &Character, sheet: &Sheet) {
         let l = SheetLayout::new(ui.width(), ui.height());
         // The sheet may not be the one of the last tick.
-        let pick = settled(self.pick, sheet);
-        let scroll = shown_from(self.scroll, pick, l.visible(), sheet.bonuses.len());
-        draw_page(ui, &l, ch, sheet, &page(&l, ch, sheet, pick, scroll));
+        let all = everything(&l, self.page, ch, sheet);
+        let pick = settled(self.chosen(), &all);
+        let on = self.hovered.filter(|h| all.iter().any(|(p, _)| p == h));
+        let end = max_scroll(sheet.bonuses.len(), l.bonuses().visible());
+        let scroll = self.scroll.min(end);
+        let page = page(&l, self.page, ch, sheet, (pick, on), scroll);
+        draw_page(ui, &l, self.page, ch, sheet, &page);
+        let cursor = self.cursor.filter(|_| self.mouse_used);
+        let (_, at) = inventory_ui::laid_out(self.screen_size.get(), cursor);
+        tabs::draw(ui, &l.kit, self.page, at);
     }
 }
 
-/// The first bonus on show in a list `len` long with `visible` rows, moved
-/// from `scroll` as little as keeps it within its ends and `pick` in it.
-fn shown_from(scroll: usize, pick: Option<Pick>, visible: usize, len: usize) -> usize {
-    match pick {
-        Some(Pick::Bonus(i)) => scroll_to_show(scroll, i, visible, len),
-        _ => scroll.min(max_scroll(len, visible)),
+/// Every entry of `page`, in the arrows' order, on show or not; the rows of
+/// the bonuses, one under the other from the first, are only an order.
+fn everything(l: &SheetLayout, page: Tab, ch: &Character, sheet: &Sheet) -> Vec<(Pick, Rect)> {
+    if page == Tab::Bonuses {
+        let all = 0..sheet.bonuses.len();
+        return all.map(|i| (Pick::Bonus(i), l.list)).collect();
     }
+    l.listed(page, ch, sheet, 0).rows
+}
+
+/// `pick` if it is one of `rows` still, else the first of them.
+fn settled(pick: Option<Pick>, rows: &[(Pick, Rect)]) -> Option<Pick> {
+    pick.filter(|p| rows.iter().any(|(q, _)| p == q))
+        .or(rows.first().map(|&(p, _)| p))
 }
 
 // ---------------------------------------------------------------------------
@@ -596,244 +528,125 @@ fn dimmed(color: Color) -> Color {
     mix(color, LEATHER, 0.5)
 }
 
-/// `text` with its top-left at (`x`, `y`).
-fn word(lettering: Lettering, color: Color, x: f32, y: f32, text: impl Into<String>) -> GiftText {
-    let text = text.into();
-    GiftText {
-        rect: Rect::new(x, y, lettering.width(&text), lettering.height()),
-        text,
-        lettering,
-        color,
-    }
-}
-
-/// As [`word`], ending at `right`.
-fn word_right(
-    lettering: Lettering,
-    color: Color,
-    right: f32,
-    y: f32,
-    text: impl Into<String>,
-) -> GiftText {
-    let mut w = word(lettering, color, right, y, text);
-    w.rect.x -= w.rect.w;
-    w
-}
-
-/// Height of a capital in `lt`: the rows of the font under it are for
-/// tails, which capitals have none of.
-fn capital(lt: Lettering) -> f32 {
-    lt.height() * 7.0 / 9.0
-}
-
-/// The top of a line in `lt` whose capitals stand in the middle of `r`.
-fn middle(lt: Lettering, r: Rect) -> f32 {
-    (r.y + (r.h - capital(lt)) / 2.0).floor()
-}
-
-/// The first of `lts` that `text` fits `room` in, else the last with the
-/// text cut to fit.
-fn best(lts: &[Lettering], text: &str, room: f32) -> (Lettering, String) {
-    let fits = lts.iter().find(|lt| lt.width(text) <= room);
-    let lt = *fits.unwrap_or(&lts[lts.len() - 1]);
-    (lt, lt.fit(text, room))
-}
-
-/// Everything on the screen but what fills it: every word placed, and where
+/// Everything on the page but what fills it: every word placed, and where
 /// the marks and the rules go.
 #[derive(Debug, Clone, PartialEq)]
 struct Page {
-    header: Vec<GiftText>,
-    /// The headings of the columns, over their plates.
-    titles: Vec<GiftText>,
-    /// The groups' headings in the numbers' plate, and the rule that runs
-    /// on from each.
+    who: [GiftText; 2],
+    /// The groups' headings, and the rule that runs on from each.
     heads: Vec<(GiftText, Rect)>,
-    numbers: Vec<Row>,
-    bonuses: Vec<Row>,
-    /// What the numbers' and the bonuses' plates say when they are empty.
-    empty: Vec<GiftText>,
-    /// The part of the scroll track on show, and the bonuses lit, down the
-    /// track, if there is more than shows.
-    scroll: Option<(Rect, Vec<Rect>)>,
+    rows: Vec<Row>,
+    /// What the list says when it is empty.
+    empty: Option<GiftText>,
+    /// How far the bonuses are scrolled.
+    scroll: usize,
     detail: Detail,
     hints: GiftText,
 }
 
-/// One entry of a list.
+/// One entry of the list.
 #[derive(Debug, Clone, PartialEq)]
 struct Row {
-    /// Its index in the sheet.
-    index: usize,
+    pick: Pick,
     rect: Rect,
-    /// Where a bonus's mark goes.
+    /// Where its mark goes; a number has none.
     mark: Option<Rect>,
     texts: Vec<GiftText>,
     chosen: bool,
-    /// Whether it goes with what is chosen in the other list.
-    lit: bool,
+    hovered: bool,
 }
 
-/// The right column: all there is to say of what is chosen.
+/// The right side: all there is to say of one entry.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Detail {
-    mark: Option<Rect>,
+    /// What it is of, and where its mark goes.
+    mark: Option<(Pick, Rect)>,
     texts: Vec<GiftText>,
     rules: Vec<Rect>,
     /// How many entries of its lists there was no room for.
     cut: usize,
 }
 
-/// Lays the whole screen out, with `pick` chosen and the bonuses scrolled
-/// by `scroll`.
-fn page(l: &SheetLayout, ch: &Character, sheet: &Sheet, pick: Option<Pick>, scroll: usize) -> Page {
-    let k = l.k();
-    let kit = &l.kit;
-    let len = sheet.bonuses.len();
-    let numbers = l.numbers(sheet);
-    let lit = lit_lines(sheet, pick);
-    let number_rows = numbers.rows.iter().map(|&(i, r)| Row {
-        index: i,
-        rect: r,
-        mark: None,
-        texts: number_texts(l, &sheet.lines[i], r, numbers.lettering),
-        chosen: pick == Some(Pick::Line(i)),
-        lit: lit.contains(&i),
-    });
-    let lit = lit_bonuses(sheet, pick);
-    let bonus_rows = sheet.bonuses.iter().enumerate().filter_map(|(i, b)| {
-        let r = l.bonus_row(i, scroll, len)?;
-        let mark = Rect::new(r.x + 4.0 * k, r.y + 3.0 * k, MARK * k, MARK * k);
-        Some(Row {
-            index: i,
-            rect: r,
-            mark: Some(mark),
-            texts: bonus_texts(l, b, r, mark),
-            chosen: pick == Some(Pick::Bonus(i)),
-            lit: lit.contains(&i),
-        })
-    });
-
-    let label = kit.label();
-    let inner = l.numbers.inset(LIST_PAD * k);
-    let heads = numbers.heads.iter().map(|&(g, y)| {
-        let text = word(label, GOLD, inner.x + 2.0 * k, y + 8.0 * k, g.name());
-        // In the small lettering there is less over it.
-        let text = if numbers.lettering == kit.body() {
-            text
-        } else {
-            word(label, GOLD, text.rect.x, y + 4.0 * k, g.name())
-        };
-        let x = text.rect.right() + 8.0 * k;
-        let rule = Rect::new(
-            x,
-            text.rect.y + 3.0 * k,
-            inner.right() - 2.0 * k - x,
-            1.0 * k,
-        );
-        (text, rule)
-    });
-
-    let quiet = |plate: Rect, text: &str| {
-        let lt = kit.body();
-        let text = lt.fit(text, plate.w - 2.0 * DETAIL_PAD * k);
-        let x = (plate.center().x - lt.width(&text) / 2.0).floor();
-        word(lt, FAINT, x, middle(lt, plate), text)
-    };
-    let mut empty = Vec::new();
-    if sheet.lines.is_empty() {
-        empty.push(quiet(l.numbers, "No numbers"));
-    }
-    if sheet.bonuses.is_empty() {
-        empty.push(quiet(l.bonuses, "No bonuses yet"));
-    }
-
-    let title = kit.title();
-    let y = kit.p(0.0, HEADS_Y).y;
-    let mut titles = vec![
-        word(title, GOLD, l.numbers.x, y, "Numbers"),
-        word(title, GOLD, l.bonuses.x, y, "Bonuses"),
-        word(title, GOLD, l.detail.x, y, "In detail"),
-    ];
-    if len > 0 {
-        let idle = sheet.bonuses.iter().filter(|b| b.idle.is_some()).count();
-        let count = match idle {
-            0 => format!("{len} in all"),
-            _ => format!("{len} in all, {idle} idle"),
-        };
-        titles.push(word_right(
-            label,
-            DIM_TEXT,
-            l.bonuses.right() - 8.0 * k,
-            y + 5.0 * k,
-            count,
-        ));
-    }
-
-    let detail = match pick {
-        Some(Pick::Line(i)) => sheet.lines.get(i).map(|line| line_detail(l, line)),
-        Some(Pick::Bonus(i)) => sheet.bonuses.get(i).map(|b| bonus_detail(l, sheet, b)),
-        None => None,
-    };
-    let hints = label.fit(HINTS, l.status.w - 24.0 * k);
-    Page {
-        header: header_texts(l, ch),
-        titles,
-        heads: heads.collect(),
-        numbers: number_rows.collect(),
-        bonuses: bonus_rows.collect(),
-        empty,
-        scroll: scroll_mark(l, scroll, len, &lit),
-        detail: detail.unwrap_or_default(),
-        hints: word(
-            label,
-            DIM_TEXT,
-            l.status.x + 12.0 * k,
-            middle(label, l.status),
-            hints,
-        ),
-    }
-}
-
-/// The name, the level and class; and at the right the run's trait and the
-/// rest's buff that counts, if there are any.
-fn header_texts(l: &SheetLayout, ch: &Character) -> Vec<GiftText> {
+/// Lays `tab`'s whole page out, with `pick` chosen, the mouse on `on`, and
+/// the bonuses scrolled by `scroll`.
+fn page(
+    l: &SheetLayout,
+    tab: Tab,
+    ch: &Character,
+    sheet: &Sheet,
+    (pick, on): (Option<Pick>, Option<Pick>),
+    scroll: usize,
+) -> Page {
     let k = l.k();
     let (title, body, label) = (l.kit.title(), l.kit.body(), l.kit.label());
-    let (who, gifts) = (l.who, l.gifts);
-    let (y1, y2) = (who.y + 4.0 * k, who.y + 32.0 * k);
-    let level = format!("Level {} {}", ch.level, ch.class.name());
-    let mut out = vec![
-        word(title, BONE, who.x, y1, title.fit(&ch.name, who.w)),
-        word(body, GOLD, who.x, y2, body.fit(&level, who.w)),
-    ];
-    if let Some(t) = ch.run_trait {
-        let text = body.fit(&format!("Trait: {}", t.name()), gifts.w);
-        out.push(word_right(body, DIM_TEXT, gifts.right(), y1, text));
-    }
-    if let Some((kind, left)) = ch.rests.buff() {
-        // From the right: how long it lasts, its share, its name.
-        let def = kind.def();
-        let y = y2 + 5.0 * k;
-        let mut right = gifts.right();
-        for (text, color) in [
-            (format!("{} left", hud::rest_time(left)), BONE),
-            (format!("+{}% attributes", def.percent), DIM_TEXT),
-            (def.buff.to_string(), hud::rest_color(kind)),
-        ] {
-            let text = word_right(label, color, right, y, text);
-            right = text.rect.x - 12.0 * k;
-            out.push(text);
+    let listed = l.listed(tab, ch, sheet, scroll);
+    let given = gifts(ch);
+    let rows = listed.rows.into_iter().map(|(p, r)| {
+        let (mark, texts) = match p {
+            Pick::Line(i) => (None, number_texts(l, &sheet.lines[i], r)),
+            Pick::Perk(i) => two_lines(l, r, &perk_entry(ch, i)),
+            Pick::Gift(i) => two_lines(l, r, &gift_entry(&given[i])),
+            Pick::Bonus(i) => {
+                let (mark, texts) = row_words(&l.kit, r, &bonus_entry(&sheet.bonuses[i]));
+                (Some(mark), texts.to_vec())
+            }
+        };
+        Row {
+            pick: p,
+            rect: r,
+            mark,
+            texts,
+            chosen: pick == Some(p),
+            hovered: on == Some(p),
         }
+    });
+    let rows: Vec<Row> = rows.collect();
+
+    let heads = listed.heads.into_iter().map(|(name, r)| {
+        let low = Rect::new(r.x, r.y + 4.0 * k, r.w, r.h - 4.0 * k);
+        let text = word(body, GOLD, r.x + 2.0 * k, middle(body, low), name);
+        let x = text.rect.right() + 8.0 * k;
+        let y = low.center().y.floor();
+        (text, Rect::new(x, y, r.right() - 2.0 * k - x, k))
+    });
+
+    let empty = rows.is_empty().then(|| {
+        let none = format!("No {} yet", tab.name().to_lowercase());
+        let x = (l.list.center().x - body.width(&none) / 2.0).floor();
+        word(body, FAINT, x, middle(body, l.list), none)
+    });
+
+    // The name, and at the right the level and class.
+    let level = format!("Level {} {}", ch.level, ch.class.name());
+    let level = word_right(body, GOLD, l.who.right(), middle(body, l.who), level);
+    let room = level.rect.x - l.who.x - 2.0 * GAP * k;
+    let y = middle(title, l.who);
+    let name = word(title, BONE, l.who.x, y, title.fit(&ch.name, room));
+
+    let detail = on.or(pick).map(|p| match p {
+        Pick::Line(i) => line_detail(l, &sheet.lines[i]),
+        Pick::Perk(i) => perk_detail(l, ch, sheet, i),
+        Pick::Gift(i) => gift_detail(l, sheet, &given[i], p),
+        Pick::Bonus(i) => bonus_detail(l, sheet, &sheet.bonuses[i], p),
+    });
+    let hints = label.fit(HINTS, l.status.w - 24.0 * k);
+    let x = l.status.x + 12.0 * k;
+    Page {
+        who: [name, level],
+        heads: heads.collect(),
+        rows,
+        empty,
+        scroll,
+        detail: detail.unwrap_or_default(),
+        hints: word(label, DIM_TEXT, x, middle(label, l.status), hints),
     }
-    out
 }
 
 /// A number's row: its label, and at the right its value, with the note
 /// after that if there is room for all of it. The detail has it anyway.
-fn number_texts(l: &SheetLayout, line: &Line, r: Rect, lt: Lettering) -> Vec<GiftText> {
+fn number_texts(l: &SheetLayout, line: &Line, r: Rect) -> Vec<GiftText> {
     let k = l.k();
-    let small = l.kit.small();
+    let (lt, small) = (l.kit.body(), l.kit.label());
     let (x, right) = (r.x + ROW_PAD * k, r.right() - ROW_PAD * k);
     let (room, gap) = (right - x, GAP * k);
     let (vlt, value) = best(&[lt, small], &line.value, room * 0.6);
@@ -843,7 +656,7 @@ fn number_texts(l: &SheetLayout, line: &Line, r: Rect, lt: Lettering) -> Vec<Gif
     let spare = room - value_w - label_w - 2.0 * gap;
     let note = line.note.as_ref().filter(|n| small.width(n) <= spare);
     let mut value_right = right;
-    let mut out = vec![word(lt, GOLD, x, middle(lt, r), label)];
+    let mut out = vec![word(lt, BONE, x, middle(lt, r), label)];
     if let Some(note) = note {
         let note = word_right(small, DIM_TEXT, right, middle(small, r), note.as_str());
         value_right = note.rect.x - gap;
@@ -854,54 +667,54 @@ fn number_texts(l: &SheetLayout, line: &Line, r: Rect, lt: Lettering) -> Vec<Gif
     out
 }
 
-/// A bonus's row: its name, "Idle" at the right if it counts for nothing
-/// now, and where it comes from under the name.
-fn bonus_texts(l: &SheetLayout, bonus: &Bonus, r: Rect, mark: Rect) -> Vec<GiftText> {
+/// A row in a narrow column: the mark, the name, and under it the note.
+fn two_lines(l: &SheetLayout, r: Rect, entry: &Entry) -> (Option<Rect>, Vec<GiftText>) {
     let k = l.k();
-    let (body, small, label) = (l.kit.body(), l.kit.small(), l.kit.label());
-    let idle = bonus.idle.is_some();
-    let ink = |c: Color| if idle { dimmed(c) } else { c };
+    let (body, label) = (l.kit.body(), l.kit.label());
+    let side = ROW_MARK * k;
+    let mark = Rect::new(
+        r.x + 4.0 * k,
+        r.y + ((r.h - side) / 2.0).round(),
+        side,
+        side,
+    );
     let x = mark.right() + 8.0 * k;
-    let right = r.right() - ROW_PAD * k;
-    let mut out = Vec::new();
-    let mut name_right = right;
-    if idle {
-        let tag = word_right(label, mix(BAD, LEATHER, 0.25), right, r.y + 7.0 * k, "Idle");
-        name_right = tag.rect.x - GAP * k;
-        out.push(tag);
+    let room = r.right() - 4.0 * k - x;
+    let alone = entry.note.is_empty();
+    let y = if alone {
+        middle(body, r)
+    } else {
+        r.y + 3.0 * k
+    };
+    let mut out = vec![word(body, entry.color, x, y, body.fit(&entry.name, room))];
+    if !alone {
+        let (lt, note) = best(&[label, l.kit.small()], &entry.note, room);
+        out.push(word(lt, entry.ink, x, r.y + 22.0 * k, note));
     }
-    let name = body.fit(&bonus.name, name_right - x);
-    let color = ink(origin_color(bonus.origin));
-    out.push(word(body, color, x, r.y + 3.0 * k, name));
-    let from = small.fit(&bonus.from, right - x);
-    out.push(word(small, ink(DIM_TEXT), x, r.y + 23.0 * k, from));
-    out
+    (Some(mark), out)
 }
 
-/// The scroll mark for a list `len` long scrolled by `scroll`: the part of
-/// the track on show, and a tick for each of the `lit` bonuses. None while
-/// they all show.
-fn scroll_mark(
-    l: &SheetLayout,
-    scroll: usize,
-    len: usize,
-    lit: &[usize],
-) -> Option<(Rect, Vec<Rect>)> {
-    let visible = l.visible();
-    if len <= visible {
-        return None;
+/// A bonus's row: its name, and where it comes from, or that it counts for
+/// nothing now.
+fn bonus_entry(bonus: &Bonus) -> Entry {
+    let idle = bonus.idle.is_some();
+    let color = origin_color(bonus.origin);
+    Entry {
+        sigil: bonus.sigil,
+        state: PerkState::Trained,
+        name: bonus.name.clone(),
+        color: if idle { dimmed(color) } else { color },
+        note: if idle {
+            format!("{}, idle", bonus.from)
+        } else {
+            bonus.from.clone()
+        },
+        ink: if idle {
+            mix(BAD, LEATHER, 0.25)
+        } else {
+            DIM_TEXT
+        },
     }
-    let (t, k) = (l.track(), l.k());
-    let down = |i: usize| t.y + (t.h * i as f32 / len as f32).round();
-    let top = down(scroll);
-    let h = down((scroll + visible).min(len)) - top;
-    let ticks = lit.iter().map(|&i| {
-        let mid = (down(i) + down(i + 1)) / 2.0;
-        let h = TICK_H * k;
-        let y = (mid - h / 2.0).round().clamp(t.y, t.bottom() - h);
-        Rect::new(t.x - TICK_OUT * k, y, t.w + TICK_OUT * k, h)
-    });
-    Some((Rect::new(t.x, top, t.w, h), ticks.collect()))
 }
 
 // ---------------------------------------------------------------------------
@@ -968,6 +781,8 @@ const SECTION_H: f32 = 36.0;
 const MORE_H: f32 = 13.0;
 /// How many lines one of a bonus's gifts may run to.
 const GIFT_LINES: usize = 3;
+/// How many what a perk does may run to, in the names' lettering.
+const PROSE_LINES: usize = 7;
 
 impl Section {
     fn height(&self, k: f32) -> f32 {
@@ -1027,6 +842,43 @@ impl<'a> Pen<'a> {
             }
             return;
         }
+    }
+
+    /// The top of the detail of `pick`: its mark, and beside it its `name`
+    /// and, small, what it is; then the rule under them.
+    fn head(&mut self, pick: Pick, color: Color, name: &str, what: &str) {
+        let k = self.l.k();
+        let kit = &self.l.kit;
+        let (big, body, small, label) = (kit.big(), kit.body(), kit.small(), kit.label());
+        let area = self.area;
+        let side = BIG_MARK * k;
+        self.out.mark = Some((pick, Rect::new(area.x, area.y, side, side)));
+        let x = area.x + side + 12.0 * k;
+        if big.width(name) <= area.right() - x {
+            self.out.texts.push(word(big, color, x, area.y, name));
+            self.y = area.y + 31.0 * k;
+        } else {
+            self.paragraph(x, &[(body, 20.0), (small, 13.0)], 2, color, name);
+            self.y += 2.0 * k;
+        }
+        let ways = [(body, 21.0), (label, 13.0), (small, 13.0)];
+        self.paragraph(x, &ways, 2, DIM_TEXT, what);
+        self.y = (self.y - 4.0 * k).max(area.y + side);
+        self.rule(5.0, 9.0);
+    }
+
+    /// Why `bonus` counts for nothing now, if it does not.
+    fn idle(&mut self, bonus: Option<&Bonus>) {
+        if let Some(why) = bonus.and_then(|b| b.idle.as_ref()) {
+            self.prose(BAD, &format!("Idle: {why}"));
+        }
+    }
+
+    /// `text` in the names' own lettering, across the column.
+    fn prose(&mut self, color: Color, text: &str) {
+        let kit = &self.l.kit;
+        let ways = [(kit.body(), 21.0), (kit.small(), 13.0)];
+        self.paragraph(self.area.x, &ways, PROSE_LINES, color, text);
     }
 
     /// A thin line across, under what is written so far.
@@ -1113,10 +965,13 @@ impl<'a> Pen<'a> {
 }
 
 /// What a number is made up of, as a section `w` wide: small all down if
-/// any of it has to be.
+/// what any of it adds is too long to stand beside its name.
 fn made_up_of(l: &SheetLayout, w: f32, set: Set, parts: &[Part]) -> Section {
     let lt = set.lettering(l);
-    let fits = |p: &Part| lt.width(&p.name) + GAP * l.k() + lt.width(&p.amount) <= w;
+    let fits = |p: &Part| {
+        let amount = lt.width(&p.amount);
+        amount <= w * 0.4 || lt.width(&p.name) + GAP * l.k() + amount <= w
+    };
     let set = set.unless(parts.iter().all(fits));
     Section {
         heading: "Made up of",
@@ -1124,7 +979,8 @@ fn made_up_of(l: &SheetLayout, w: f32, set: Set, parts: &[Part]) -> Section {
     }
 }
 
-/// A part of a number: what it comes from, and what it adds at the right.
+/// A part of a number: what it comes from, on a second line if it is long,
+/// and what it adds at the right.
 fn part_block(l: &SheetLayout, w: f32, set: Set, part: &Part) -> Block {
     let k = l.k();
     let lt = set.lettering(l);
@@ -1132,40 +988,34 @@ fn part_block(l: &SheetLayout, w: f32, set: Set, part: &Part) -> Block {
     // An amount too long for the row leaves the name a part of it.
     let name_w = lt.width(&part.name).min(w * 0.4);
     let amount = lt.fit(&part.amount, w - gap - name_w);
-    let name = lt.fit(&part.name, w - gap - lt.width(&amount));
+    let room = w - gap - lt.width(&amount);
+    let from = origin_color(part.origin);
+    let mut block = words_block(l, room, set, from, &part.name, 2);
     let color = tone_color(part.tone, BONE);
-    Block {
-        texts: vec![
-            word(lt, origin_color(part.origin), 0.0, 0.0, name),
-            word_right(lt, color, w, 0.0, amount),
-        ],
-        h: set.step() * k,
-    }
+    block.texts.push(word_right(lt, color, w, 0.0, amount));
+    block.h = block.h.max(set.step() * k);
+    block
 }
 
 /// What something works on, and what it does to it: at the right if there
 /// is room beside it, else on the lines under it.
 fn reach_block(l: &SheetLayout, w: f32, set: Set, reach: &Reach) -> Block {
     let k = l.k();
-    let (lt, small) = (set.lettering(l), l.kit.small());
-    let row = Rect::new(0.0, 0.0, w, capital(lt));
+    let lt = set.lettering(l);
     let what = lt.fit(&reach.what, w);
     let beside = w - lt.width(&what) - 2.0 * GAP * k;
     let color = tone_color(reach.tone, DIM_TEXT);
     let mut texts = vec![word(lt, BONE, 0.0, 0.0, what)];
     let mut h = set.step() * k;
-    if small.width(&reach.effect) <= beside {
-        let y = middle(small, row);
-        texts.push(word_right(small, color, w, y, reach.effect.as_str()));
+    if lt.width(&reach.effect) <= beside {
+        texts.push(word_right(lt, color, w, 0.0, reach.effect.as_str()));
     } else {
         let x = 12.0 * k;
-        let step = Set::Tight.step() * k;
-        let mut y = h;
-        for line in wrap_text(small, &reach.effect, w - x, 3) {
-            texts.push(word(small, color, x, y, line));
-            y += step;
+        for line in wrap_text(lt, &reach.effect, w - x, 3) {
+            texts.push(word(lt, color, x, h, line));
+            h += set.step() * k;
         }
-        h = y + 2.0 * k;
+        h += 2.0 * k;
     }
     Block { texts, h }
 }
@@ -1211,17 +1061,17 @@ fn line_detail(l: &SheetLayout, line: &Line) -> Detail {
     let value = word_right(vlt, value_color(line), area.right(), y, value);
     let name = word(nlt, GOLD, area.x, middle(nlt, row), name);
     pen.out.texts.extend([name, value]);
-    // Under them, small: which kind of number it is, and the value's note.
-    let y = area.y + 29.0 * k;
-    let group = word(label, DIM_TEXT, area.x, y, line.group.name());
+    // Under them: which kind of number it is, and the value's note.
+    let y = area.y + 31.0 * k;
+    let group = word(body, DIM_TEXT, area.x, y, line.group.name());
     let room = area.w - group.rect.w - 2.0 * GAP * k;
     pen.out.texts.push(group);
     if let Some(note) = &line.note {
-        let (lt, note) = best(&[label, small], note, room);
+        let (lt, note) = best(&[body, label, small], note, room);
         let note = word_right(lt, DIM_TEXT, area.right(), y, note);
         pen.out.texts.push(note);
     }
-    pen.y = area.y + 38.0 * k;
+    pen.y = area.y + 45.0 * k;
     pen.rule(5.0, 9.0);
     pen.paragraph(area.x, &[(body, 21.0), (small, 13.0)], 3, BONE, &line.what);
     pen.sections(|first, second| {
@@ -1233,35 +1083,87 @@ fn line_detail(l: &SheetLayout, line: &Line) -> Detail {
     pen.out
 }
 
+/// Perk `i` of `ch`'s: how it stands, what it does, for a skill what it takes
+/// to use, for one of two what the other is, and what it works on.
+fn perk_detail(l: &SheetLayout, ch: &Character, sheet: &Sheet, i: usize) -> Detail {
+    let state = ch.perks[i].state;
+    let entry = perk_entry(ch, i);
+    let def = training::def_of(ch, i);
+    let mut pen = Pen::new(l);
+    let area = pen.area;
+    let stands = match state {
+        PerkState::Trained => "Learned",
+        PerkState::Closed => "Closed: you chose the other",
+        _ => &entry.note,
+    };
+    pen.head(Pick::Perk(i), entry.color, &entry.name, stands);
+    // One that is learned is among the bonuses, with what it works on.
+    let bonus = sheet.bonuses.iter();
+    let bonus = bonus
+        .filter(|_| state == PerkState::Trained)
+        .find(|b| b.name == entry.name);
+    pen.idle(bonus);
+    if let Some(def) = def {
+        pen.prose(BONE, def.description);
+    }
+    let mut takes = Vec::new();
+    if let Some(skill) = def.and_then(|d| d.skill) {
+        takes.push(format!("Key {}", KEY_NAMES[skill.def().slot]));
+        takes.extend(skill_facts(skill, skill_wait(skill, ch), false));
+    }
+    let rival = training::rival(ch.class, i)
+        .filter(|_| state != PerkState::Trained)
+        .and_then(|r| training::def_of(ch, r));
+    pen.sections(|first, second| {
+        let words = |color, text: &str| words_block(l, area.w, first, color, text, PROSE_LINES);
+        let rival = rival.map(|r| [words(GOLD, r.name), words(DIM_TEXT, r.description)]);
+        vec![
+            Section {
+                heading: "To use it",
+                items: takes.iter().map(|t| words(BONE, t)).collect(),
+            },
+            Section {
+                heading: if state == PerkState::Closed {
+                    "You chose"
+                } else {
+                    "Or the other, not both"
+                },
+                items: rival.into_iter().flatten().collect(),
+            },
+            reaches(l, area.w, second, bonus.map_or(&[], |b| &b.reaches)),
+        ]
+    });
+    pen.out
+}
+
+/// The trait or the passive: what it stands at, what it gives and costs, and
+/// what it works on.
+fn gift_detail(l: &SheetLayout, sheet: &Sheet, gift: &inventory_ui::Gift, pick: Pick) -> Detail {
+    let mut pen = Pen::new(l);
+    let area = pen.area;
+    pen.head(pick, GOLD, gift.name, gift.kind);
+    let bonus = sheet.bonuses.iter().find(|b| b.name == gift.name);
+    pen.idle(bonus);
+    if let Some(standing) = &gift.standing {
+        pen.prose(GOLD, standing);
+    }
+    pen.prose(BONE, gift.gives);
+    if let Some(costs) = gift.costs {
+        pen.prose(BLOOD_BRIGHT, costs);
+    }
+    pen.sections(|first, _| vec![reaches(l, area.w, first, bonus.map_or(&[], |b| &b.reaches))]);
+    pen.out
+}
+
 /// All there is to say of a bonus: its mark, its name and where it comes
 /// from, why it is idle if it is, what it gives, the numbers it feeds that
 /// are not among what it works on, and what it works on.
-fn bonus_detail(l: &SheetLayout, sheet: &Sheet, bonus: &Bonus) -> Detail {
+fn bonus_detail(l: &SheetLayout, sheet: &Sheet, bonus: &Bonus, pick: Pick) -> Detail {
     let k = l.k();
-    let (big, body, small, label) = (l.kit.big(), l.kit.body(), l.kit.small(), l.kit.label());
     let mut pen = Pen::new(l);
     let area = pen.area;
-    let side = BIG_MARK * k;
-    pen.out.mark = Some(Rect::new(area.x, area.y, side, side));
-    let x = area.x + side + 12.0 * k;
-    let room = area.right() - x;
-    let color = origin_color(bonus.origin);
-    if big.width(&bonus.name) <= room {
-        pen.out
-            .texts
-            .push(word(big, color, x, area.y, &*bonus.name));
-        pen.y = area.y + 28.0 * k;
-    } else {
-        pen.paragraph(x, &[(body, 20.0), (small, 13.0)], 2, color, &bonus.name);
-        pen.y += 2.0 * k;
-    }
-    pen.paragraph(x, &[(label, 13.0), (small, 13.0)], 2, DIM_TEXT, &bonus.from);
-    pen.y = pen.y.max(area.y + side) - 2.0 * k;
-    pen.rule(5.0, 9.0);
-    if let Some(why) = &bonus.idle {
-        let why = format!("Idle: {why}");
-        pen.paragraph(area.x, &[(body, 21.0), (small, 13.0)], 2, BAD, &why);
-    }
+    pen.head(pick, origin_color(bonus.origin), &bonus.name, &bonus.from);
+    pen.idle(Some(bonus));
     // The heading's own air is enough under the rule.
     pen.y -= if bonus.idle.is_none() { 6.0 * k } else { 0.0 };
 
@@ -1313,75 +1215,63 @@ fn fill(ui: &mut Ui, r: Rect, color: Color) {
     ui.rect(r.x, r.y, r.w, r.h, color);
 }
 
-fn draw_page(ui: &mut Ui, l: &SheetLayout, ch: &Character, sheet: &Sheet, page: &Page) {
+fn draw_page(ui: &mut Ui, l: &SheetLayout, tab: Tab, ch: &Character, sheet: &Sheet, page: &Page) {
     let k = l.k();
     ui.fade_to_black(DIM);
     board_panel(ui, l.kit.panel, k);
-    portrait(ui, l.portrait, k, |ui| {
-        let u = 3.0 * k;
-        let at = l.portrait.center() - Vec2::splat(icons::EMBLEM_GRID * u / 2.0);
-        icons::draw_emblem(ui, ch.class, at.x, at.y, u, Color::WHITE);
-    });
-    draw_texts(ui, &page.header);
-    draw_texts(ui, &page.titles);
-    for plate in [l.numbers, l.bonuses, l.detail, l.status] {
+    draw_texts(ui, &page.who);
+    if tab == Tab::Bonuses {
+        l.bonuses()
+            .draw_frame(ui, k, page.scroll, sheet.bonuses.len());
+    } else {
+        leather_plate(ui, l.list, k);
+    }
+    for plate in [l.detail, l.status] {
         leather_plate(ui, plate, k);
     }
-    draw_texts(ui, &page.empty);
+    draw_texts(ui, page.empty.as_slice());
     draw_texts(ui, std::slice::from_ref(&page.hints));
-
     for (text, rule) in &page.heads {
         draw_texts(ui, std::slice::from_ref(text));
         fill(ui, *rule, BRONZE_DK);
     }
-    for row in page.numbers.iter().chain(&page.bonuses) {
-        draw_ground(ui, row, k);
-    }
-    for row in &page.numbers {
-        draw_texts(ui, &row.texts);
-    }
-    for row in &page.bonuses {
-        if let (Some(mark), Some(bonus)) = (row.mark, sheet.bonuses.get(row.index)) {
-            draw_mark(ui, k, mark, ch, bonus);
+    for row in &page.rows {
+        if row.chosen {
+            fill(ui, row.rect, GOLD.with_alpha(0.07));
+        }
+        if let Some(r) = row.mark {
+            draw_pick_mark(ui, k, r, ch, sheet, row.pick);
         }
         draw_texts(ui, &row.texts);
-    }
-    if let Some((shown, ticks)) = &page.scroll {
-        fill(ui, l.track(), CELL_SHADE);
-        fill(ui, *shown, BRONZE);
-        for &tick in ticks {
-            fill(ui, tick, SELECT);
+        if row.hovered && !row.chosen {
+            let r = row.rect;
+            ui.rect_outline(r.x, r.y, r.w, r.h, k, BONE);
         }
     }
-
     for &rule in &page.detail.rules {
         fill(ui, rule, BRONZE_DK);
     }
-    if let Some(mark) = page.detail.mark {
-        let chosen = page.bonuses.iter().find(|r| r.chosen);
-        if let Some(bonus) = chosen.and_then(|r| sheet.bonuses.get(r.index)) {
-            draw_mark(ui, k, mark, ch, bonus);
-        }
+    if let Some((pick, r)) = page.detail.mark {
+        draw_pick_mark(ui, k, r, ch, sheet, pick);
     }
     draw_texts(ui, &page.detail.texts);
-    // Last of the lists, so that no neighbour's ground lies over it.
-    let mut rows = page.numbers.iter().chain(&page.bonuses);
-    if let Some(row) = rows.find(|r| r.chosen) {
+    // Last of the list, so that no neighbour's words lie over it.
+    if let Some(row) = page.rows.iter().find(|r| r.chosen) {
         trim::chosen(ui, row.rect, k, SELECT);
     }
     close_button(ui, l.kit.close, k);
 }
 
-/// What lies under a row: a wash of brass and a lit edge at its left if it
-/// goes with what is chosen, a fainter wash under what is itself chosen.
-fn draw_ground(ui: &mut Ui, row: &Row, k: f32) {
-    let r = row.rect;
-    if row.lit {
-        fill(ui, r, GOLD.with_alpha(0.08));
-        fill(ui, Rect::new(r.x, r.y + k, 3.0 * k, r.h - 2.0 * k), GOLD);
-    } else if row.chosen {
-        fill(ui, r, GOLD.with_alpha(0.07));
-    }
+/// The mark of `pick` in `r`.
+fn draw_pick_mark(ui: &mut Ui, k: f32, r: Rect, ch: &Character, sheet: &Sheet, pick: Pick) {
+    let entry = match pick {
+        Pick::Line(_) => return,
+        Pick::Bonus(i) => return draw_mark(ui, k, r, ch, &sheet.bonuses[i]),
+        Pick::Perk(i) => perk_entry(ch, i),
+        Pick::Gift(i) => gift_entry(&gifts(ch)[i]),
+    };
+    let u = r.w / sigils::GRID;
+    draw_perk_mark(ui, entry.sigil, entry.state, r.x, r.y, u);
 }
 
 /// The piece `ch` wears that `bonus` is, if it is one.
@@ -1682,24 +1572,76 @@ mod tests {
         SheetLayout::new(DESIGN_W, DESIGN_H)
     }
 
-    /// The middle of the row of number `i`.
-    fn over_line(sheet: &Sheet, i: usize) -> Vec2 {
-        let rows = design().numbers(sheet).rows;
-        rows.iter().find(|r| r.0 == i).expect("a row").1.center()
+    /// The pages this module draws.
+    const PAGES: [Tab; 3] = [Tab::Stats, Tab::Perks, Tab::Bonuses];
+
+    /// A character of `class` who has learned the `side` of every pick that
+    /// `level` lets them.
+    fn learned(class: Class, level: u32, side: usize) -> Character {
+        let mut ch = sample_character(class, 3);
+        ch.level = level;
+        ch.run_trait = Trait::ALL.into_iter().find(|t| t.class() == class);
+        training::learn_all(&mut ch, side);
+        ch
     }
 
-    /// The middle of the row of bonus `i`, with the list scrolled by
-    /// `scroll`.
-    fn over_bonus(sheet: &Sheet, i: usize, scroll: usize) -> Vec2 {
-        let row = design().bonus_row(i, scroll, sheet.bonuses.len());
-        row.expect("on show").center()
+    /// Every way the perks page can be filled: nothing learned, some, all.
+    fn students() -> Vec<Character> {
+        let mut out = Vec::new();
+        for class in Class::ALL {
+            for level in [1, 8, 14, 20] {
+                out.push(learned(class, level, (level % 2) as usize));
+                let mut fresh = learned(class, level, 0);
+                fresh.perks.clear();
+                training::refresh(&mut fresh);
+                out.push(fresh);
+            }
+        }
+        out
     }
 
-    /// A screen that has had its first tick, with the mouse on nothing.
-    fn open(sheet: &Sheet) -> CharacterScreen {
-        let mut s = CharacterScreen::new();
-        s.update(sheet, &at(Vec2::new(2.0, 2.0)), 0.016);
-        s
+    /// One of the pages up over `ch` and `sheet`, a tick at a time.
+    struct Hands<'a> {
+        s: CharacterScreen,
+        ch: &'a Character,
+        sheet: &'a Sheet,
+    }
+
+    impl<'a> Hands<'a> {
+        /// `page` after its first tick, with the mouse on nothing.
+        fn on(page: Tab, ch: &'a Character, sheet: &'a Sheet) -> Self {
+            let mut s = CharacterScreen::new();
+            s.turn_to(page);
+            let mut hands = Self { s, ch, sheet };
+            hands.does(at(Vec2::new(2.0, 2.0)));
+            hands
+        }
+
+        fn does(&mut self, input: SheetInput) -> SheetOutcome {
+            self.s.update(self.ch, self.sheet, &input)
+        }
+
+        /// The middle of the row of `pick`, as the list now stands.
+        fn over(&self, pick: Pick) -> Vec2 {
+            let l = design();
+            let rows = l
+                .listed(self.s.page, self.ch, self.sheet, self.s.scroll)
+                .rows;
+            let row = rows.iter().find(|r| r.0 == pick);
+            row.expect("on show").1.center()
+        }
+
+        fn clicks(&mut self, pos: Vec2) -> SheetOutcome {
+            self.does(SheetInput {
+                left_click: true,
+                ..at(pos)
+            })
+        }
+
+        /// What the detail speaks of.
+        fn read(&self) -> Option<Pick> {
+            self.s.hovered().or(self.s.chosen())
+        }
     }
 
     /// What of `t` has ink in it: its capitals.
@@ -1722,110 +1664,113 @@ mod tests {
         }
     }
 
-    /// Checks that everything `sheet` puts on the screen with `pick` chosen
-    /// lies where it should, at one size.
-    fn assert_page(l: &SheetLayout, ch: &Character, sheet: &Sheet, pick: Option<Pick>) {
-        let what = format!("{:?} {pick:?}", l.kit.screen);
-        let scroll = shown_from(0, pick, l.visible(), sheet.bonuses.len());
-        let p = page(l, ch, sheet, pick, scroll);
-        for t in &p.header {
-            let half = if l.who.encloses(&ink(t)) {
-                l.who
-            } else {
-                l.gifts
-            };
-            assert!(half.encloses(&ink(t)), "{what}: {t:?}");
-        }
-        assert_placed(&p.header, l.kit.panel, &what);
-        assert_placed(&p.titles, l.kit.panel, &what);
+    /// Checks that everything on `tab` with `pick` chosen lies where it
+    /// should, at one size, and returns it.
+    fn assert_page(
+        l: &SheetLayout,
+        tab: Tab,
+        ch: &Character,
+        sheet: &Sheet,
+        pick: Option<Pick>,
+    ) -> Page {
+        let what = format!("{:?} {tab:?} {:?} {pick:?}", l.kit.screen, ch.class);
+        let scroll = match pick {
+            Some(Pick::Bonus(i)) => {
+                scroll_to_show(0, i, l.bonuses().visible(), sheet.bonuses.len())
+            }
+            _ => 0,
+        };
+        let p = page(l, tab, ch, sheet, (pick, None), scroll);
+        assert_placed(&p.who, l.who, &what);
         assert_placed(std::slice::from_ref(&p.hints), l.status, &what);
         assert_placed(&p.detail.texts, l.detail, &what);
+        assert_placed(p.empty.as_slice(), l.list, &what);
+        assert_eq!(p.empty.is_some(), p.rows.is_empty(), "{what}");
         for r in &p.detail.rules {
             assert!(l.detail.encloses(r), "{what}: {r:?}");
             for t in &p.detail.texts {
                 assert!(!r.overlaps(&ink(t)), "{what}: ruled through {t:?}");
             }
         }
-        if let Some(mark) = p.detail.mark {
+        if let Some((_, mark)) = p.detail.mark {
             assert!(l.detail.encloses(&mark), "{what}");
             for t in &p.detail.texts {
                 assert!(!mark.overlaps(&t.rect), "{what}: {t:?} over the mark");
             }
         }
-        let mut in_numbers: Vec<GiftText> = p.heads.iter().map(|h| h.0.clone()).collect();
+        let mut in_list: Vec<GiftText> = p.heads.iter().map(|h| h.0.clone()).collect();
         for (t, rule) in &p.heads {
-            assert!(rule.w > 0.0 && l.numbers.encloses(rule), "{what}: {t:?}");
+            assert!(rule.w > 0.0 && l.list.encloses(rule), "{what}: {t:?}");
         }
-        for (rows, plate) in [(&p.numbers, l.numbers), (&p.bonuses, l.bonuses)] {
-            for row in rows {
-                assert!(plate.encloses(&row.rect), "{what}: {row:?}");
-                assert_placed(&row.texts, row.rect, &what);
-                if let Some(mark) = row.mark {
-                    assert!(row.rect.encloses(&mark), "{what}: {row:?}");
-                    assert!(row.texts.iter().all(|t| !t.rect.overlaps(&mark)));
-                }
-                assert!(!row.rect.overlaps(&l.track()), "{what}");
-                assert!(row.texts.iter().all(|t| !t.text.is_empty()), "{row:?}");
+        for (i, row) in p.rows.iter().enumerate() {
+            assert!(l.list.encloses(&row.rect), "{what}: {row:?}");
+            for other in &p.rows[i + 1..] {
+                assert!(!row.rect.overlaps(&other.rect), "{what}: {row:?}");
+            }
+            assert_placed(&row.texts, row.rect, &what);
+            if let Some(mark) = row.mark {
+                assert!(row.rect.encloses(&mark), "{what}: {row:?}");
+                assert!(row.texts.iter().all(|t| !t.rect.overlaps(&mark)));
+            }
+            assert!(row.texts.iter().all(|t| !t.text.is_empty()), "{row:?}");
+            assert_eq!(row.chosen, Some(row.pick) == pick, "{what}");
+        }
+        in_list.extend(p.rows.iter().flat_map(|r| r.texts.clone()));
+        assert_placed(&in_list, l.list, &what);
+        if tab == Tab::Bonuses {
+            let list = l.bonuses();
+            for r in [list.up, list.down, list.track] {
+                assert!(p.rows.iter().all(|row| !row.rect.overlaps(&r)), "{what}");
             }
         }
-        in_numbers.extend(p.numbers.iter().flat_map(|r| r.texts.clone()));
-        assert_placed(&in_numbers, l.numbers, &what);
-        for t in &p.empty {
-            assert!(l.numbers.encloses(&t.rect) || l.bonuses.encloses(&t.rect));
-        }
-        if let Some((shown, ticks)) = &p.scroll {
-            assert!(l.track().encloses(shown), "{what}: {shown:?}");
-            for t in ticks {
-                assert!(l.bonuses.encloses(t), "{what}: {t:?}");
-                assert!(p.bonuses.iter().all(|r| !r.rect.overlaps(t)), "{what}");
-            }
-        }
+        p
     }
 
-    /// Everything that can be chosen of `sheet`.
-    fn picks(sheet: &Sheet) -> Vec<Option<Pick>> {
-        let lines = (0..sheet.lines.len()).map(Pick::Line);
-        let all = lines.chain((0..sheet.bonuses.len()).map(Pick::Bonus));
-        all.map(Some).chain([None]).collect()
+    /// Everything that can be chosen on `tab`.
+    fn picks(tab: Tab, ch: &Character, sheet: &Sheet) -> Vec<Option<Pick>> {
+        let all = everything(&design(), tab, ch, sheet).into_iter();
+        all.map(|(p, _)| Some(p)).chain([None]).collect()
     }
 
     fn says(d: &Detail, text: &str) -> bool {
         d.texts.iter().any(|t| t.text == text)
     }
 
+    /// [`bonus_detail`] of the first of `sheet`'s.
+    fn first_bonus(l: &SheetLayout, sheet: &Sheet) -> Detail {
+        bonus_detail(l, sheet, &sheet.bonuses[0], Pick::Bonus(0))
+    }
+
     #[test]
     fn the_parts_fit_the_panel_and_keep_apart() {
         for (w, h) in SIZES {
             let l = SheetLayout::new(w, h);
-            let parts = [
-                l.kit.close,
-                l.portrait,
-                l.who,
-                l.gifts,
-                l.numbers,
-                l.bonuses,
-                l.detail,
-                l.status,
-            ];
+            let parts = [l.kit.close, l.who, l.list, l.detail, l.status];
+            let tabs = Tab::ALL.map(|t| t.rect(&l.kit));
+            let parts: Vec<Rect> = parts.into_iter().chain(tabs).collect();
             for (i, a) in parts.iter().enumerate() {
                 assert!(l.kit.panel.encloses(a), "{w}x{h}: {a:?}");
                 for b in &parts[i + 1..] {
                     assert!(!a.overlaps(b), "{w}x{h}: {a:?} over {b:?}");
                 }
             }
+            let hints = l.kit.label().width(HINTS);
+            assert!(hints <= l.status.w - 24.0 * l.k(), "{w}x{h}: cut");
         }
     }
 
     #[test]
-    fn a_crowded_sheet_an_empty_one_and_those_between_stay_in_their_plates() {
+    fn a_crowded_page_an_empty_one_and_those_between_stay_in_their_plates() {
         let ch = hero();
         for (w, h) in SIZES {
             let l = SheetLayout::new(w, h);
             for sheet in [crowded(), plain(0), plain(3), Sheet::default()] {
-                for pick in picks(&sheet) {
-                    assert_page(&l, &ch, &sheet, pick);
+                for tab in PAGES {
+                    for pick in picks(tab, &ch, &sheet) {
+                        assert_page(&l, tab, &ch, &sheet, pick);
+                    }
                     let mut s = CharacterScreen::new();
-                    s.pick = pick;
+                    s.turn_to(tab);
                     let mut ui = Ui::new(w, h);
                     s.draw(&mut ui, &ch, &sheet);
                     assert!(!ui.is_empty());
@@ -1835,48 +1780,144 @@ mod tests {
     }
 
     #[test]
-    fn every_class_s_own_sheet_shows_as_it_should() {
-        for class in Class::ALL {
-            for seed in 0..4 {
-                let ch = sample_character(class, seed);
-                let sheet = Sheet::of(&ch, 1);
-                for pick in picks(&sheet) {
-                    assert_page(&design(), &ch, &sheet, pick);
+    fn every_class_s_own_pages_show_as_they_should() {
+        for ch in students() {
+            let sheet = Sheet::of(&ch, 1);
+            for tab in PAGES {
+                for pick in picks(tab, &ch, &sheet) {
+                    let p = assert_page(&design(), tab, &ch, &sheet, pick);
+                    // A real one has the room to be told whole.
+                    assert_eq!(p.detail.cut, 0, "{:?} {pick:?}", ch.class);
+                    // (Where a bonus comes from may be cut in the list: an
+                    // enchant can be on many pieces.)
+                    let of_row = if tab == Tab::Bonuses { 1 } else { 2 };
+                    let rows = p.rows.iter().flat_map(|r| r.texts.iter().take(of_row));
+                    for t in p.detail.texts.iter().chain(rows) {
+                        let cut = t.text.ends_with("..");
+                        assert!(!cut, "{:?}: {} is cut", ch.class, t.text);
+                    }
                 }
-                let mut ui = Ui::new(1920, 1080);
-                let mut s = CharacterScreen::new();
-                s.update(&sheet, &SheetInput::default(), 0.016);
-                s.draw(&mut ui, &ch, &sheet);
+                let mut hands = Hands::on(tab, &ch, &sheet);
+                hands.does(down());
+                hands.s.draw(&mut Ui::new(1920, 1080), &ch, &sheet);
             }
         }
     }
 
     #[test]
-    fn every_number_has_a_row_in_the_names_own_lettering() {
-        for (w, h) in SIZES {
-            let l = SheetLayout::new(w, h);
-            let sheet = crowded();
-            let numbers = l.numbers(&sheet);
-            assert_eq!(numbers.rows.len(), 21, "none left out");
-            assert_eq!(numbers.lettering, l.kit.body());
-            assert_eq!(numbers.heads.len(), Group::ALL.len());
-            // Far more than there are still all have one, smaller.
-            let mut many = sheet.clone();
-            many.lines.extend(sheet.lines.clone());
-            assert_eq!(l.numbers(&many).rows.len(), 42);
+    fn a_page_has_every_number_and_every_perk_once() {
+        for ch in students() {
+            let sheet = Sheet::of(&ch, 1);
+            let lines = picks(Tab::Stats, &ch, &sheet);
+            assert_eq!(lines.len() - 1, sheet.lines.len());
+            for i in 0..sheet.lines.len() {
+                assert!(lines.contains(&Some(Pick::Line(i))), "number {i}");
+            }
+            let perks = picks(Tab::Perks, &ch, &sheet);
+            assert_eq!(perks.len() - 1, ch.perks.len() + gifts(&ch).len());
+            for i in 0..ch.perks.len() {
+                assert!(perks.contains(&Some(Pick::Perk(i))), "perk {i}");
+            }
         }
+        // A newborn has none, and the page says so.
+        let ch = Character::new("New", Class::Barbarian);
+        let p = page(&design(), Tab::Perks, &ch, &plain(0), (None, None), 0);
+        assert_eq!(p.empty.expect("a word").text, "No perks yet");
+    }
+
+    #[test]
+    fn a_perk_is_under_where_it_stands() {
+        let under = |ch: &Character, i: usize| {
+            let groups = columns(Tab::Perks, ch, &plain(0));
+            let groups = groups.into_iter().flatten();
+            let own: Vec<_> = groups.filter(|(_, p)| p.contains(&Pick::Perk(i))).collect();
+            own[0].0
+        };
+        let ch = learned(Class::Monk, 11, 0);
+        let is_skill = |i: usize| training::def_of(&ch, i).unwrap().skill.is_some();
+        for i in 0..ch.perks.len() {
+            let want = match ch.perks[i].state {
+                _ if is_skill(i) => "Skills",
+                PerkState::Trained => "Learned",
+                PerkState::Trainable => "Ready to train",
+                PerkState::Locked(_) => "Later",
+                PerkState::Closed => "Closed",
+            };
+            assert_eq!(under(&ch, i), want, "{}", ch.perks[i].name);
+        }
+        assert!(ch.perks.iter().any(|p| p.state == PerkState::Closed));
+    }
+
+    #[test]
+    fn the_detail_of_a_perk_says_how_it_stands_and_what_the_other_is() {
+        let l = design();
+        let sheet = plain(0);
+        let of = |ch: &Character, i: usize| perk_detail(&l, ch, &sheet, i);
+        let words = |d: &Detail| -> String {
+            let all: Vec<&str> = d.texts.iter().map(|t| t.text.as_str()).collect();
+            all.join(" ")
+        };
+        let mut ch = learned(Class::Monk, 10, 0);
+        // A skill: its key, and what it takes.
+        let skill = |i: &usize| training::def_of(&ch, *i).unwrap().skill;
+        let i = (0..ch.perks.len()).find(|i| skill(i).is_some()).unwrap();
+        let d = of(&ch, i);
+        let def = training::def_of(&ch, i).unwrap();
+        assert!(says(&d, def.name) && says(&d, "Learned"));
+        assert!(words(&d).contains(def.description));
+        assert!(says(&d, "To use it") && says(&d, "Key Z"));
+        for fact in skill_facts(
+            skill(&i).unwrap(),
+            skill_wait(skill(&i).unwrap(), &ch),
+            false,
+        ) {
+            assert!(says(&d, &fact), "{fact}");
+        }
+        // One of two still to come, open, and closed by the other.
+        let pick = (0..ch.perks.len())
+            .find(|&i| training::rival(ch.class, i).is_some())
+            .unwrap();
+        let other = training::rival(ch.class, pick).unwrap();
+        let rival = training::def_of(&ch, other).unwrap();
+        let d = of(&ch, pick);
+        assert!(says(&d, "At level 11") && says(&d, "Or the other, not both"));
+        assert!(says(&d, rival.name) && words(&d).contains(rival.description));
+        ch.level = 11;
+        training::refresh(&mut ch);
+        assert!(says(&of(&ch, pick), "Train in town, 4000 coin"));
+        ch.perks[other].state = PerkState::Trained;
+        training::refresh(&mut ch);
+        let d = of(&ch, pick);
+        assert!(says(&d, "You chose") && says(&d, rival.name));
+        assert!(!says(&of(&ch, other), "You chose"), "it is this one");
+    }
+
+    #[test]
+    fn a_trait_says_what_it_gives_costs_and_stands_at() {
+        let ch = Character {
+            run_trait: Some(Trait::Powersurge),
+            ..sample_character(Class::Mage, 1)
+        };
+        let given = &gifts(&ch)[0];
+        let d = gift_detail(&design(), &plain(0), given, Pick::Gift(0));
+        assert!(says(&d, given.name) && says(&d, "Trait"));
+        let (gold, blood) = (given.standing.as_ref().unwrap(), given.costs.unwrap());
+        assert!(d.texts.iter().any(|t| &t.text == gold && t.color == GOLD));
+        let red = d.texts.iter().filter(|t| t.color == BLOOD_BRIGHT);
+        let red: Vec<&str> = red.map(|t| t.text.as_str()).collect();
+        assert_eq!(red.join(" "), blood);
     }
 
     #[test]
     fn a_number_s_note_is_whole_or_not_there() {
         let l = design();
         let mut armour = line(Stat::Armour, Group::Defence, "Armour");
-        let r = Rect::new(0.0, 0.0, NUMBERS_W - 2.0 * LIST_PAD, 20.0);
+        let r = Rect::new(0.0, 0.0, 312.0, ROW_H);
         armour.note = Some("turns 31%".to_string());
-        let texts = number_texts(&l, &armour, r, l.kit.body());
+        let texts = number_texts(&l, &armour, r);
         assert!(texts.iter().any(|t| t.text == "turns 31%"));
         armour.note = Some("turns 31% of an ordinary blow here".to_string());
-        assert_eq!(number_texts(&l, &armour, r, l.kit.body()).len(), 2);
+        assert_eq!(number_texts(&l, &armour, r).len(), 2);
         // The detail says it whichever it is.
         let d = line_detail(&l, &armour);
         assert!(says(&d, "turns 31% of an ordinary blow here"));
@@ -1922,7 +1963,7 @@ mod tests {
         b.reaches = vec![reach("Fire Bolt", "20-31 a bolt")];
         b.idle = Some("Needs a staff in hand".to_string());
         b.gives[0].live = false;
-        let d = bonus_detail(&l, &sheet, &sheet.bonuses[0]);
+        let d = first_bonus(&l, &sheet);
         for text in [
             "Bonus 0",
             "Worn on the head",
@@ -1941,9 +1982,9 @@ mod tests {
         assert_eq!(gift.expect("a gift").color, dimmed(GOOD), "not counting");
         // A number the sheet has no line for is passed over.
         sheet.lines.retain(|l| l.stat != Stat::Health);
-        assert!(says(&bonus_detail(&l, &sheet, &sheet.bonuses[0]), "Damage"));
+        assert!(says(&first_bonus(&l, &sheet), "Damage"));
         sheet.lines.clear();
-        assert!(!says(&bonus_detail(&l, &sheet, &sheet.bonuses[0]), "Feeds"));
+        assert!(!says(&first_bonus(&l, &sheet), "Feeds"));
     }
 
     #[test]
@@ -1961,18 +2002,19 @@ mod tests {
             damage.reaches = vec![reach("Cleave (Z)", "14-22 a blow"), reach("Axe (LMB)", "")];
             let d = line_detail(&l, &damage);
             assert_eq!((of(&d, "Axe"), of(&d, "Strength 18")), (body, body));
-            // A long name, and a long amount, take the whole list with them,
-            // but not the other list.
+            // A long name runs on to a second line. A long amount takes the
+            // whole list with it, but not the other list.
             let mut named = damage.clone();
             named.parts.push(part(long, None));
+            let d = line_detail(&l, &named);
+            assert_eq!((of(&d, "Axe"), of(&d, "Mountain Bear")), (body, body));
             let mut amounts = damage.clone();
-            amounts.parts[0].amount = "+20% to the staggered, at night".to_string();
-            for d in [line_detail(&l, &named), line_detail(&l, &amounts)] {
-                for text in ["Axe", "Strength 18", "+2"] {
-                    assert_eq!(of(&d, text), small, "{text}");
-                }
-                assert_eq!(of(&d, "Cleave (Z)"), body);
+            amounts.parts[0].amount = "+20% to the staggered, at night, in the dark".to_string();
+            let d = line_detail(&l, &amounts);
+            for text in ["Axe", "Strength 18", "+2"] {
+                assert_eq!(of(&d, text), small, "{text}");
             }
+            assert_eq!(of(&d, "Cleave (Z)"), body);
             damage.reaches.push(reach(long, "14-22 a blow"));
             let d = line_detail(&l, &damage);
             assert_eq!((of(&d, "Cleave (Z)"), of(&d, long)), (small, small));
@@ -1980,15 +2022,12 @@ mod tests {
             // What a bonus gives, likewise.
             let mut sheet = plain(1);
             let mut gift = sheet.bonuses[0].gives[0].clone();
-            assert_eq!(
-                of(&bonus_detail(&l, &sheet, &sheet.bonuses[0]), &gift.text),
-                body
-            );
+            assert_eq!(of(&first_bonus(&l, &sheet), &gift.text), body);
             gift.text = "20% more spell power for every enemy that stands within reach, and as \
                          much again for each of them that burns while they do"
                 .to_string();
             sheet.bonuses[0].gives.push(gift);
-            let d = bonus_detail(&l, &sheet, &sheet.bonuses[0]);
+            let d = first_bonus(&l, &sheet);
             assert_eq!(of(&d, "+3 Strength"), small);
         }
     }
@@ -1999,15 +2038,13 @@ mod tests {
         let mut sheet = plain(1);
         sheet.bonuses[0].stats = vec![Stat::Health, Stat::Damage, Stat::StaminaRegen];
         sheet.bonuses[0].reaches = vec![reach("Health", "230, 190 without")];
-        let d = bonus_detail(&l, &sheet, &sheet.bonuses[0]);
+        let d = first_bonus(&l, &sheet);
         assert!(says(&d, "Feeds") && says(&d, "Damage, Stamina back"));
         for what in ["Damage", "Stamina back"] {
             sheet.bonuses[0].reaches.push(reach(what, "more"));
         }
-        let d = bonus_detail(&l, &sheet, &sheet.bonuses[0]);
+        let d = first_bonus(&l, &sheet);
         assert!(!says(&d, "Feeds") && says(&d, "Works on"));
-        // They are lit all the same.
-        assert_eq!(lit_lines(&sheet, Some(Pick::Bonus(0))), [6, 11, 12]);
     }
 
     #[test]
@@ -2034,207 +2071,205 @@ mod tests {
 
     #[test]
     fn in_a_small_window_the_mouse_is_on_what_is_drawn_under_it() {
-        let sheet = plain(20);
-        let mut s = open(&sheet);
+        let (ch, sheet) = (hero(), plain(20));
+        let mut hands = Hands::on(Tab::Bonuses, &ch, &sheet);
         // 0.625 of the size it is laid out at, which is 1280 x 960.
-        s.screen_size.set((800, 600));
+        hands.s.screen_size.set((800, 600));
         let l = SheetLayout::new(1280, 960);
-        let row = l.bonus_row(5, 0, sheet.bonuses.len()).unwrap();
-        s.update(&sheet, &at(row.center() * 0.625), 0.016);
-        assert_eq!(s.pick, Some(Pick::Bonus(5)));
-        let mut click = at(l.kit.close.center() * 0.625);
-        click.left_click = true;
-        assert!(s.update(&sheet, &click, 0.016).close);
+        let row = l.bonuses().rows[5];
+        hands.clicks(row.center() * 0.625);
+        assert_eq!(hands.s.chosen(), Some(Pick::Bonus(5)));
+        assert!(hands.clicks(l.kit.close.center() * 0.625).close);
     }
 
     #[test]
-    fn it_opens_on_the_first_number_wherever_the_mouse_rests() {
-        let sheet = plain(20);
+    fn it_opens_where_it_was_left_wherever_the_mouse_rests() {
+        let (ch, sheet) = (hero(), plain(20));
         let mut s = CharacterScreen::new();
-        let rest = at(over_bonus(&sheet, 5, 0));
+        assert_eq!(s.page(), Tab::Stats);
+        s.turn_to(Tab::Bonuses);
+        let mut hands = Hands {
+            s,
+            ch: &ch,
+            sheet: &sheet,
+        };
+        let rest = at(hands.over(Pick::Bonus(5)));
         for _ in 0..3 {
-            s.update(&sheet, &rest, 0.016);
-            assert_eq!(s.pick, Some(Pick::Line(0)));
+            hands.does(rest);
+            assert_eq!(hands.read(), Some(Pick::Bonus(0)));
         }
-        s.update(&sheet, &at(over_bonus(&sheet, 14, 0)), 0.016);
-        s.update(&sheet, &down(), 0.016);
-        assert_eq!(s.pick, Some(Pick::Bonus(15)));
-        assert!(s.scroll > 0);
-        // Put up again, it has forgotten all of that but the window's size.
-        s.screen_size.set((2560, 1440));
-        s.opened();
-        assert_eq!((s.pick, s.scroll, s.mouse_used), (None, 0, false));
-        assert_eq!(s.screen_size.get(), (2560, 1440));
-        s.update(&sheet, &rest, 0.016);
-        assert_eq!(s.pick, Some(Pick::Line(0)));
+        for _ in 0..16 {
+            hands.does(down());
+        }
+        hands.does(press(|i| i.tab = true));
+        hands.s.turn_to(Tab::Bonuses);
+        let scroll = hands.s.scroll;
+        assert!(scroll > 0);
+        // Put up again, it is on the page and the row it was left on.
+        hands.s.screen_size.set((2560, 1440));
+        hands.s.opened();
+        assert_eq!(hands.s.screen_size.get(), (2560, 1440));
+        hands.does(rest);
+        assert_eq!(hands.s.page(), Tab::Bonuses);
+        assert_eq!(hands.read(), Some(Pick::Bonus(16)));
+        assert_eq!(hands.s.scroll, scroll);
     }
 
     #[test]
-    fn the_arrows_reach_every_number_and_every_bonus() {
-        let sheet = crowded();
-        let (len, visible) = (sheet.bonuses.len(), design().visible());
-        assert!(len > visible, "it has to scroll");
-        let mut s = open(&sheet);
-        let mut seen = vec![s.pick];
-        for _ in 0..30 {
-            s.update(&sheet, &down(), 0.016);
-            seen.push(s.pick);
-        }
-        for i in 0..sheet.lines.len() {
-            assert!(seen.contains(&Some(Pick::Line(i))), "number {i}");
-        }
-        s.update(&sheet, &right(), 0.016);
-        assert!(matches!(s.pick, Some(Pick::Bonus(_))), "{:?}", s.pick);
-        let mut seen = Vec::new();
-        for go in [up(), down()] {
-            for _ in 0..len {
-                s.update(&sheet, &go, 0.016);
-                let Some(Pick::Bonus(i)) = s.pick else {
-                    panic!("left the list: {:?}", s.pick);
-                };
-                assert!(design().bonus_row(i, s.scroll, len).is_some(), "{i} hid");
-                seen.push(i);
+    fn the_arrows_reach_everything_and_stop_at_the_ends() {
+        let (ch, sheet) = (learned(Class::Monk, 14, 0), crowded());
+        for tab in PAGES {
+            let all = picks(tab, &ch, &sheet);
+            let mut hands = Hands::on(tab, &ch, &sheet);
+            for want in &all[..all.len() - 1] {
+                assert_eq!(hands.s.chosen(), *want, "{tab:?}");
+                hands.over(want.unwrap());
+                hands.does(down());
             }
+            assert_eq!(hands.s.chosen(), all[all.len() - 2], "stopped");
+            for _ in &all {
+                hands.does(up());
+                hands.over(hands.s.chosen().unwrap());
+            }
+            assert_eq!(hands.s.chosen(), all[0]);
         }
-        assert!((0..len).all(|i| seen.contains(&i)));
-        assert_eq!((s.pick, s.scroll), (Some(Pick::Bonus(44)), len - visible));
-        // Sideways off the end of either list goes nowhere.
-        s.update(&sheet, &right(), 0.016);
-        assert_eq!(s.pick, Some(Pick::Bonus(44)));
-        s.update(&sheet, &left(), 0.016);
-        let Some(Pick::Line(i)) = s.pick else {
-            panic!("{:?}", s.pick);
-        };
-        s.update(&sheet, &left(), 0.016);
-        assert_eq!(s.pick, Some(Pick::Line(i)));
     }
 
     #[test]
     fn left_and_right_keep_level() {
-        let sheet = plain(30);
-        let l = design();
-        for i in 0..sheet.lines.len() {
-            let to = moved(&l, &sheet, 7, Pick::Line(i), Go::Right);
-            let Pick::Bonus(b) = to else {
-                panic!("{to:?}");
+        let (ch, sheet) = (hero(), plain(3));
+        let rows = everything(&design(), Tab::Stats, &ch, &sheet);
+        let y = |p: Pick| rows.iter().find(|r| r.0 == p).unwrap().1.y;
+        for &(from, r) in &rows {
+            let (there, back) = if r.x < 300.0 {
+                (Go::Right, Go::Left)
+            } else {
+                (Go::Left, Go::Right)
             };
-            let off = (over_line(&sheet, i).y - over_bonus(&sheet, b, 7).y).abs();
-            // The last rows of the bonuses end a little over the plate's.
-            assert!(off <= BONUS_H, "{i} to {b}: {off}");
-            let back = moved(&l, &sheet, 7, to, Go::Left);
-            let Pick::Line(j) = back else {
-                panic!("{back:?}");
-            };
-            assert!(i.abs_diff(j) <= 1, "{i} to {b} and back to {j}");
+            let to = moved(&rows, from, there);
+            assert_ne!(to, from);
+            // The right column ends above the left.
+            let end = rows.last().unwrap().1.y;
+            let off = (r.y.min(end) - y(to)).abs();
+            assert!(off <= HEAD_H, "{from:?} to {to:?}: {off}");
+            assert_eq!(moved(&rows, from, back), from, "no further");
         }
-        // With no bonuses there is nowhere to go.
-        let none = plain(0);
-        let here = Pick::Line(3);
-        assert_eq!(moved(&l, &none, 0, here, Go::Right), here);
+        // The bonuses are one column.
+        let mut hands = Hands::on(Tab::Bonuses, &ch, &sheet);
+        hands.does(right());
+        assert_eq!(hands.s.chosen(), Some(Pick::Bonus(0)));
     }
 
     #[test]
-    fn hovering_chooses_and_a_resting_mouse_leaves_the_arrows_alone() {
-        let sheet = plain(20);
-        let mut s = open(&sheet);
-        s.update(&sheet, &at(over_bonus(&sheet, 4, 0)), 0.016);
-        assert_eq!(s.pick, Some(Pick::Bonus(4)));
-        s.update(&sheet, &at(over_line(&sheet, 2)), 0.016);
-        assert_eq!(s.pick, Some(Pick::Line(2)));
-        let rest = at(over_line(&sheet, 2));
-        s.update(&sheet, &SheetInput { down: true, ..rest }, 0.016);
+    fn hovering_reads_and_only_a_click_chooses() {
+        let (ch, sheet) = (hero(), plain(20));
+        let mut hands = Hands::on(Tab::Stats, &ch, &sheet);
+        let (first, second, far) = (Pick::Line(0), Pick::Line(1), Pick::Line(14));
+        let over = hands.over(far);
+        hands.does(at(over));
+        assert_eq!((hands.s.chosen(), hands.read()), (Some(first), Some(far)));
+        // Off every row, what is chosen is told again.
+        hands.does(at(Vec2::new(900.0, 60.0)));
+        assert_eq!(hands.read(), Some(first));
+        // The arrows go on from it, and a resting mouse leaves them alone.
+        let rest = at(over);
+        hands.does(rest);
+        hands.does(SheetInput { down: true, ..rest });
         for _ in 0..3 {
-            s.update(&sheet, &rest, 0.016);
-            assert_eq!(s.pick, Some(Pick::Line(3)), "from where it was");
+            hands.does(rest);
+            assert_eq!(hands.read(), Some(second));
         }
-        // Off every row the choice stays on the last.
-        s.update(&sheet, &at(Vec2::new(900.0, 60.0)), 0.016);
-        assert_eq!(s.pick, Some(Pick::Line(3)));
-        s.update(&sheet, &SheetInput::default(), 0.016);
-        assert_eq!(s.pick, Some(Pick::Line(3)), "out of the window");
-        // A click with a resting mouse takes it back.
-        s.update(&sheet, &rest, 0.016);
-        let click = SheetInput {
-            left_click: true,
-            ..rest
-        };
-        let out = s.update(&sheet, &click, 0.016);
-        assert_eq!(s.pick, Some(Pick::Line(2)));
-        assert_eq!(out, SheetOutcome::default());
+        assert_eq!(hands.clicks(over), SheetOutcome::default());
+        assert_eq!(hands.s.chosen(), Some(far));
+        // A click beside the rows chooses nothing.
+        hands.clicks(Vec2::new(900.0, 60.0));
+        assert_eq!(hands.s.chosen(), Some(far));
     }
 
     #[test]
-    fn the_wheel_scrolls_the_bonuses_and_stops_at_the_ends() {
-        let sheet = plain(40);
-        let visible = design().visible();
-        let mut s = open(&sheet);
-        let spot = over_bonus(&sheet, 2, 0);
-        s.update(&sheet, &at(spot), 0.016);
+    fn the_wheel_and_the_buttons_scroll_the_bonuses_and_keep_the_choice() {
+        let (ch, sheet) = (hero(), plain(40));
+        let list = design().bonuses();
+        let end = 40 - list.visible();
+        let mut hands = Hands::on(Tab::Bonuses, &ch, &sheet);
+        let spot = list.rows[2].center();
         let turn = |wheel: f32| SheetInput { wheel, ..at(spot) };
-        s.update(&sheet, &turn(-1.0), 0.016);
-        assert_eq!((s.scroll, s.pick), (3, Some(Pick::Bonus(5))));
+        hands.does(turn(-1.0));
+        assert_eq!(hands.s.scroll, 3);
+        assert_eq!(hands.read(), Some(Pick::Bonus(5)), "what came to it");
         // Parts of a notch add up.
-        s.update(&sheet, &turn(-0.25), 0.016);
-        assert_eq!(s.scroll, 3);
-        s.update(&sheet, &turn(-0.25), 0.016);
-        assert_eq!(s.scroll, 4);
-        s.update(&sheet, &turn(-100.0), 0.016);
-        assert_eq!(s.scroll, 40 - visible);
-        s.update(&sheet, &turn(100.0), 0.016);
-        assert_eq!((s.scroll, s.pick), (0, Some(Pick::Bonus(2))));
-        // Off the list, a bonus chosen stays on show and a number stays
-        // chosen.
-        let away = |wheel: f32| SheetInput {
-            wheel,
-            ..at(Vec2::new(900.0, 60.0))
-        };
-        s.update(&sheet, &away(-2.0), 0.016);
-        assert_eq!((s.scroll, s.pick), (6, Some(Pick::Bonus(6))));
-        s.update(&sheet, &left(), 0.016);
-        let chosen = s.pick;
-        assert!(matches!(chosen, Some(Pick::Line(_))));
-        s.update(&sheet, &away(-1.0), 0.016);
-        assert_eq!((s.scroll, s.pick), (9, chosen));
-        // A list that all shows does not move.
-        let few = plain(3);
-        let mut s = open(&few);
-        s.update(&few, &away(-5.0), 0.016);
-        assert_eq!((s.scroll, s.pick), (0, Some(Pick::Line(0))));
+        hands.does(turn(-0.25));
+        assert_eq!(hands.s.scroll, 3);
+        hands.does(turn(-0.25));
+        assert_eq!(hands.s.scroll, 4);
+        hands.does(turn(-100.0));
+        assert_eq!(hands.s.scroll, end);
+        hands.does(turn(100.0));
+        assert_eq!(hands.s.scroll, 0);
+        hands.clicks(list.down.center());
+        assert_eq!(hands.s.scroll, 3);
+        assert_eq!(hands.s.chosen(), Some(Pick::Bonus(0)), "all the while");
+        // The arrows go on from the choice, and bring it back on show.
+        hands.does(down());
+        assert_eq!((hands.s.scroll, hands.read()), (1, Some(Pick::Bonus(1))));
+        hands.clicks(list.up.center());
+        assert_eq!(hands.s.scroll, 0);
+        // Nothing else scrolls.
+        hands.s.turn_to(Tab::Stats);
+        hands.does(turn(-5.0));
+        assert_eq!(hands.s.scroll, 0);
     }
 
     #[test]
-    fn what_closes_and_what_swaps_the_screen() {
-        let sheet = plain(5);
-        let mut s = open(&sheet);
-        let mut tick = |i: SheetInput| s.update(&sheet, &i, 0.016);
+    fn what_closes_and_what_turns_the_page() {
+        let (ch, sheet) = (hero(), plain(5));
+        let mut hands = Hands::on(Tab::Stats, &ch, &sheet);
+        let stays = SheetOutcome::default();
         let closed = SheetOutcome {
             close: true,
-            inventory: false,
+            ..stays
         };
-        assert_eq!(tick(SheetInput::default()), SheetOutcome::default());
-        assert_eq!(tick(press(|i| i.close = true)), closed);
-        let swapped = tick(press(|i| i.inventory = true));
-        assert!(swapped.inventory && !swapped.close);
+        let swapped = SheetOutcome {
+            inventory: true,
+            ..stays
+        };
+        let tab = press(|i| i.tab = true);
+        assert_eq!(hands.does(SheetInput::default()), stays);
+        assert_eq!(hands.does(press(|i| i.close = true)), closed);
+        assert_eq!(hands.does(press(|i| i.inventory = true)), swapped);
         let both = press(|i| (i.close, i.inventory) = (true, true));
-        assert_eq!(tick(both), closed);
-        let on_button = at(design().kit.close.center());
-        assert_eq!(tick(on_button), SheetOutcome::default(), "only a click");
-        let click = SheetInput {
-            left_click: true,
-            ..on_button
-        };
-        assert_eq!(tick(click), closed);
+        assert_eq!(hands.does(both), closed);
+        // Tab goes along the three, and from the last to the inventory.
+        for page in [Tab::Perks, Tab::Bonuses] {
+            assert_eq!(hands.does(tab), stays);
+            assert_eq!(hands.s.page(), page);
+        }
+        assert_eq!(hands.does(tab), swapped);
+        // The mouse, on the tabs and on the cross; only a click.
+        let kit = design().kit;
+        let over = |t: Tab| t.rect(&kit).center();
+        assert_eq!(hands.does(at(over(Tab::Stats))), stays);
+        assert_eq!(hands.s.page(), Tab::Bonuses);
+        for page in PAGES {
+            assert_eq!(hands.clicks(over(page)), stays);
+            assert_eq!(hands.s.page(), page);
+        }
+        assert_eq!(hands.clicks(over(Tab::Inventory)), swapped);
+        assert_eq!(hands.does(at(kit.close.center())), stays);
+        assert_eq!(hands.clicks(kit.close.center()), closed);
 
-        for (key, close, inventory) in [
-            (KeyCode::KeyC, true, false),
-            (KeyCode::Escape, true, false),
-            (KeyCode::KeyI, false, true),
-            (KeyCode::KeyX, false, false),
+        for (key, close, inventory, tab) in [
+            (KeyCode::KeyC, true, false, false),
+            (KeyCode::Escape, true, false, false),
+            (KeyCode::KeyI, false, true, false),
+            (KeyCode::Tab, false, false, true),
+            (KeyCode::KeyX, false, false, false),
         ] {
             let mut input = InputState::default();
             input.key(key, true);
             let i = SheetInput::from_input(&input);
-            assert_eq!((i.close, i.inventory), (close, inventory), "{key:?}");
+            let got = (i.close, i.inventory, i.tab);
+            assert_eq!(got, (close, inventory, tab), "{key:?}");
         }
     }
 
@@ -2268,103 +2303,29 @@ mod tests {
     }
 
     #[test]
-    fn a_sheet_that_shrinks_under_the_choice_is_safe() {
-        let (full, ch) = (plain(40), hero());
-        let mut bare = plain(2);
-        bare.lines.truncate(1);
-        let no_lines = Sheet {
-            lines: Vec::new(),
-            ..plain(2)
-        };
-        for (start, few, last, none) in [
-            (
-                Pick::Bonus(39),
-                Pick::Bonus(1),
-                Pick::Bonus(1),
-                Pick::Line(0),
-            ),
-            (
-                Pick::Line(19),
-                Pick::Line(0),
-                Pick::Bonus(0),
-                Pick::Line(19),
-            ),
-        ] {
-            for (sheet, want) in [
-                (&bare, Some(few)),
-                (&no_lines, Some(last)),
-                (&plain(0), Some(none)),
-                (&Sheet::default(), None),
-            ] {
-                let mut s = open(&full);
-                s.choose(&full, design().visible(), start);
-                // Drawn before the screen has had a tick to notice.
-                s.draw(&mut Ui::new(1280, 720), &ch, sheet);
-                for input in [SheetInput::default(), up(), at(Vec2::splat(300.0))] {
-                    s.update(sheet, &input, 0.016);
-                    s.draw(&mut Ui::new(1280, 720), &ch, sheet);
-                    if input == SheetInput::default() {
-                        assert_eq!(s.pick, want, "{start:?}");
-                    }
+    fn a_list_that_shrinks_under_the_choice_is_safe() {
+        let (ch, full) = (hero(), plain(40));
+        for tab in PAGES {
+            for few in [plain(2), Sheet::default()] {
+                let mut hands = Hands::on(tab, &ch, &full);
+                for _ in 0..40 {
+                    hands.does(down());
                 }
-                for input in [down(), left(), right()] {
-                    let input = SheetInput {
+                hands.does(at(hands.over(hands.s.chosen().unwrap())));
+                hands.sheet = &few;
+                // Drawn before the screen has had a tick to notice.
+                hands.s.draw(&mut Ui::new(1280, 720), &ch, &few);
+                let inputs = [SheetInput::default(), up(), at(Vec2::splat(300.0))];
+                for input in [inputs, [down(), left(), right()]].concat() {
+                    hands.does(SheetInput {
                         wheel: -3.0,
                         ..input
-                    };
-                    s.update(sheet, &input, 0.016);
-                    s.draw(&mut Ui::new(1280, 720), &ch, sheet);
+                    });
+                    hands.s.draw(&mut Ui::new(1280, 720), &ch, &few);
                 }
+                let left = picks(tab, &ch, &few);
+                assert!(left.contains(&hands.s.chosen()), "{tab:?}");
             }
         }
-    }
-
-    #[test]
-    fn what_goes_together_is_lit() {
-        let mut sheet = plain(6);
-        sheet.lines[6].parts = vec![
-            part("Barbarian", None),
-            part("Helm", Some(4)),
-            part("Thick Hide", Some(1)),
-            part("Thick Hide", Some(1)),
-            part("Gone", Some(99)),
-        ];
-        sheet.bonuses[4].stats = vec![Stat::Health, Stat::Armour];
-        let lit = |pick: Pick| {
-            let p = page(&design(), &hero(), &sheet, Some(pick), 0);
-            let of = |rows: &[Row]| -> Vec<usize> {
-                rows.iter().filter(|r| r.lit).map(|r| r.index).collect()
-            };
-            let mut rows = p.numbers.iter().chain(&p.bonuses);
-            let chosen = rows.clone().filter(|r| r.chosen).count();
-            assert_eq!(chosen, 1);
-            assert!(!rows.any(|r| r.chosen && r.lit));
-            (of(&p.numbers), of(&p.bonuses))
-        };
-        assert_eq!(lit(Pick::Line(6)), (vec![], vec![1, 4]));
-        assert_eq!(lit(Pick::Line(5)), (vec![], vec![]));
-        assert_eq!(lit(Pick::Bonus(4)), (vec![6, 15], vec![]));
-        assert_eq!(lit(Pick::Bonus(0)), (vec![], vec![]));
-    }
-
-    #[test]
-    fn a_number_brings_what_feeds_it_on_show() {
-        let mut sheet = plain(40);
-        sheet.lines[1].parts = vec![part("Far down", Some(30)), part("Further", Some(38))];
-        sheet.lines[2].parts = vec![part("Far down", Some(30)), part("The first", Some(0))];
-        let mut s = open(&sheet);
-        s.update(&sheet, &down(), 0.016);
-        assert_eq!(s.pick, Some(Pick::Line(1)));
-        assert!(design().bonus_row(30, s.scroll, 40).is_some());
-        let scroll = s.scroll;
-        // With one of them there already it stays put; and so it does for a
-        // number nothing feeds.
-        for _ in 0..2 {
-            s.update(&sheet, &down(), 0.016);
-            assert_eq!(s.scroll, scroll);
-        }
-        // Down the track there is a tick for each, on show or not.
-        let p = page(&design(), &hero(), &sheet, Some(Pick::Line(1)), 0);
-        assert_eq!(p.scroll.expect("more than shows").1.len(), 2);
     }
 }

@@ -1687,17 +1687,17 @@ once, and leaves the character stronger for some minutes after.
   and Shift with a right click drops. Pointing at an attribute only
   describes it, since a point spent is spent for good, and there the keys
   leave items alone.
-  **(proposed)** The perks and skills, all six, stand in
-  two columns, the rows drawn closer and in smaller lettering when a trait
-  and the enchants worn leave less room. A trained skill shows the "Skill" tag and its key
-  where a perk's note would be, and pointing at any row with the mouse
-  says in the status bar what it is: its name, where it stands and what it
-  does, and for a skill its key, cost, cooldown and what it needs. Under
-  the perks it names the run's trait and the class's passive, what each gives and, in
-  red, what it costs, and where a trait's count stands ("Rage 90 of 150").
-  What each figure is made up of, and what each bonus does to it, is told
-  on the character screen (sections 4.6 and 4.8), which C puts up in the
-  inventory's place and I leaves for the inventory again.
+  **(proposed)** It is the first of four pages under one strip of tabs:
+  Inventory, Stats, Perks and Bonuses (section 4.8). Under the figures the
+  two skills, the run's trait and the class's passive have a row each: a
+  skill learned with its key, what it costs and how long it is waited for,
+  one not yet learned with the level it comes at or its price in town, and a
+  trait with where its count stands ("Rage 90 of 150"). Pointing at a row
+  says in the status bar all it does and costs.
+  An item is moved by a click on it and another where it is to go, or by
+  dragging it there: let go over another cell it is put down, and over
+  nothing, or where it may not go, it is back in its own. Escape with
+  something in hand lets go of that, and only then closes the screen.
 - **Consumables** (potions and the like) are a third kind of item beside
   weapons and armour. They are used up. **(proposed)** A health potion
   restores 45 health on the first floor, about a quarter of a starting
@@ -3037,44 +3037,49 @@ once, and leaves the character stronger for some minutes after.
   names it a skill with its key ("Skill, key Z") and gives what it does
   with the same facts. Up and Down choose, Enter or E trains; the mouse
   works as at the merchant's.
-- **The character screen** is put up by C, in play and in [Town] alike, and
-  taken down by C or Escape or its close button. While it is up the dungeon
-  stands still and the mouse is free, as with the inventory. The two are
-  never up together, nor either with the full map: C with the inventory up
-  puts this screen in its place, I brings the inventory back, and an item
-  being moved is let go in the cell it never left. **(proposed)** It is
-  made of the inventory's pieces: three plates of leather side by side on
-  its boards, under a header with the class's emblem, the name, the level
-  and class, and at the right the trait and a rest's buff.
-  - **Numbers**, on the left: all twenty at once under their headings
-    (section 4.6), the name in brass and the figure at the right. What
+- **The character screen** is three pages, Stats, Perks and Bonuses, which
+  with the inventory stand under one strip of tabs, at the same place on all
+  four. Tab goes on to the next, round and round, and a click on a tab to
+  that one. C puts up whichever of the three was last looked at, in play and
+  in [Town] alike, with the same thing chosen; I puts up the inventory from
+  any; and C, or I in the inventory, Escape or the close button takes them
+  down. M puts the full map up in their place. While one is up the dungeon
+  stands still and the mouse is free, and an item being moved when the page
+  is turned is let go in the cell it never left. **(proposed)** Each page is
+  made of the inventory's pieces, two plates of leather on its boards: a
+  list on the left, and on the right all there is to say of one thing in it,
+  in the body lettering.
+  - **Stats**: all twenty numbers in two columns under their headings
+    (section 4.6), the figure at the right. What
     comes back a second, attack time, skill wait, pace, experience and coin
     are green when they are better than plain and red when they are worse.
-  - **Bonuses**, in the middle: a row each, with a mark, its name, and
-    where it comes from under it. The mark is the sigil of a trait, a
+    On the right the figure again, what it is, "Made up of" and "Works on".
+  - **Perks**: in one column the skills, what is learned, and the trait and
+    the passive; in the other what is ready to train, with its price, what
+    comes later, with its level, and what is closed by the other of its pair
+    having been learned. On the right what it does, for a skill its key, its
+    cost, its cooldown and what it needs in hand, for one of a pair what the
+    other does, and for a trait what it gives, what it costs in red and
+    where its count stands.
+  - **Bonuses**: a row each, with a mark, its name, and
+    where it comes from at the right. The mark is the sigil of a trait, a
     passive, a perk or a skill, the picture of a piece of gear, a glint for
     an enchant, and the fire or the moon for a rest. A piece's name is in
     its rarity's colour. One that is idle is dimmed, its mark a dark shape,
-    with "Idle" at the right. The heading counts them ("14 in all, 2 idle").
-    The list scrolls, with a mark down its side for what part is on show.
-  - **In detail**, on the right: all there is to say of the one that is
-    chosen. For a number, its figure, what it is, "Made up of" and "Works
-    on"; for a bonus, where it comes from, why it is idle if it is, "Gives",
+    and says so. The list scrolls, by the wheel or its two buttons. On the
+    right where it comes from, why it is idle if it is, "Gives",
     "Works on", and "Feeds" for any number it moves that "Works on" has not
-    already named. What helps is green and what costs is red. A long list
+    already named.
+  - What helps is green and what costs is red. A long list on the right
     is set smaller, all of it alike, and if it still does not fit, says how
     many more there are.
-  - **What goes together is lit.** One thing is chosen at a time, in either
-    list. Choosing a number lights the bonuses that are a part of it, and
-    brings the first on show if none is; choosing a bonus lights the numbers
-    it moves. A lit bonus further along the list shows as a tick on the
-    scroll mark.
   - Up and Down (or W and S) go through a list, Left and Right (A and D)
-    across to what lies level in the other. Pointing at a row chooses it,
-    and a mouse at rest leaves the choice to the keys. The mouse wheel
+    across to what lies level in the other column. A click chooses. Pointing
+    at a row only shows what there is to say of it, for as long as the mouse
+    is on it, and a mouse at rest leaves the page to the keys. The mouse wheel
     scrolls the bonuses, three rows a notch; a touchpad's scrolling counts
-    as parts of a notch. It opens on the first number each time.
-  - `--character` with `--screenshot` pictures it.
+    as parts of a notch.
+  - `--character` with `--screenshot` pictures it, on the page `--page` names.
 - **Sigils.** Every perk, every skill, every trait and the Mage's passive
   has a small picture of its own, sixteen pixels square (a stretched hide
   for Thick Hide, a winged boot for Fleet Foot, a ring bursting outward

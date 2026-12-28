@@ -14,6 +14,7 @@ use crate::{
     menu::Menu,
     saves_ui, settings_ui, shop_ui,
     sound::{Cue, SoundId},
+    tabs::Tab,
     town::Role,
     traits::Trait,
     world::World,
@@ -27,7 +28,7 @@ const MOVE_EVERY: f32 = 0.045;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Pack,
-    Sheet,
+    Sheet(Tab),
     Map,
     /// Across the counter from whoever sells.
     Counter,
@@ -41,7 +42,10 @@ impl Screen {
     /// Whether it is something of the player's own that is opened and shut:
     /// the pack, or what is kept in it.
     fn is_opened(self) -> bool {
-        matches!(self, Self::Pack | Self::Sheet | Self::Map | Self::Counter)
+        matches!(
+            self,
+            Self::Pack | Self::Sheet(_) | Self::Map | Self::Counter
+        )
     }
 }
 
@@ -49,7 +53,7 @@ impl Screen {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum On {
     Cell(inventory_ui::Focus),
-    Perk(usize),
+    Kit(usize),
     Goods(shop_ui::ShopFocus),
     Lesson(usize),
     Line(character_ui::Pick),
@@ -165,12 +169,13 @@ impl World {
             return on(
                 Screen::Pack,
                 Some(On::Cell(s.focus())),
-                pointed.or(s.hovered_perk().map(On::Perk)),
+                pointed.or(s.hovered_kit().map(On::Kit)),
             );
         }
         if self.character_open {
-            let line = self.character_screen.chosen().map(On::Line);
-            return on(Screen::Sheet, line, None);
+            let s = &self.character_screen;
+            let pointed = s.hovered().map(On::Line);
+            return on(Screen::Sheet(s.page()), s.chosen().map(On::Line), pointed);
         }
         match self.map_up {
             MapUp::Full => on(Screen::Map, None, None),

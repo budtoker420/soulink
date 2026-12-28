@@ -97,14 +97,6 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Group; 5] = [
-        Group::Attributes,
-        Group::Vitals,
-        Group::Offence,
-        Group::Defence,
-        Group::Fortune,
-    ];
-
     /// The heading, as the screen letters it.
     pub fn name(self) -> &'static str {
         match self {
@@ -465,11 +457,6 @@ impl Sheet {
     /// The line for `stat`, if the sheet has one.
     pub fn line(&self, stat: Stat) -> Option<&Line> {
         self.lines.iter().find(|l| l.stat == stat)
-    }
-
-    /// The lines under `group`, in the order shown.
-    pub fn group(&self, group: Group) -> impl Iterator<Item = &Line> {
-        self.lines.iter().filter(move |l| l.group == group)
     }
 }
 

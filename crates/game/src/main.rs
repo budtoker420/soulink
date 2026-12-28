@@ -83,6 +83,7 @@ mod soak;
 mod soak_goods;
 mod sound;
 mod strata;
+mod tabs;
 mod textures;
 mod torches;
 mod touch;
@@ -581,6 +582,9 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
             }
             // One screen at a time, as in play.
             world.character_open = opts.character;
+            if let Some(page) = opts.page {
+                world.character_screen.turn_to(page);
+            }
             world.inventory_open = opts.inventory && !opts.character;
             if opts.map_side {
                 world.map_up = map_ui::MapUp::Side;

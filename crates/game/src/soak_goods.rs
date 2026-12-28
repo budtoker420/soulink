@@ -335,6 +335,7 @@ fn act(world: &mut World, rng: &mut Rng, input: &mut InputState) -> String {
             KeyCode::KeyI,
             KeyCode::Escape,
             KeyCode::KeyC,
+            KeyCode::Tab,
             KeyCode::ArrowDown,
         ]));
     } else if world.phase == Phase::Playing {

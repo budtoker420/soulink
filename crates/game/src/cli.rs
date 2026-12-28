@@ -4,8 +4,10 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 
+use crate::tabs::Tab;
+
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--map-side] [--settings] [--lines <n>] [--class-select] [--saves] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--page <stats|perks|bonuses>] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--map-side] [--settings] [--lines <n>] [--class-select] [--saves] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -83,6 +85,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --character           with --screenshot: picture the character screen open
                         (it is this one that shows if --inventory is given
                         too)
+  --page <name>         which page of the character screen to picture: stats
+                        (the default), perks or bonuses
   --loot                slay every enemy and open every chest on the floor
                         first, so all their loot lies about to be seen
   --waystone            start with a waystone on the belt, to try one out;
@@ -221,6 +225,8 @@ pub struct Options {
     pub inventory: bool,
     /// Picture the character screen.
     pub character: bool,
+    /// The page of it, if not the first.
+    pub page: Option<Tab>,
     pub loot: bool,
     pub waystone: bool,
     pub enchanted: bool,
@@ -322,6 +328,15 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--map" => opts.map = true,
             "--inventory" => opts.inventory = true,
             "--character" => opts.character = true,
+            "--page" => {
+                let v = value("--page")?;
+                let mut pages = Tab::ALL.into_iter().skip(1);
+                let page = pages.find(|t| t.name().eq_ignore_ascii_case(&v));
+                opts.page =
+                    Some(page.with_context(|| {
+                        format!("--page: {v:?} is not stats, perks or bonuses")
+                    })?);
+            }
             "--loot" => opts.loot = true,
             "--waystone" => opts.waystone = true,
             "--enchanted" => opts.enchanted = true,
@@ -537,6 +552,8 @@ mod tests {
         let shown = p(&["--character"]).unwrap();
         assert!(shown.character && !shown.inventory);
         assert!(p(&["--character", "mage"]).is_err(), "it takes no value");
+        assert_eq!(p(&["--page", "perks"]).unwrap().page, Some(Tab::Perks));
+        assert!(p(&["--page", "inventory"]).is_err() && p(&["--page"]).is_err());
         assert!(USAGE.contains("\n  --character ") && USAGE.contains("[--character]"));
         assert!(!o.waystone);
         assert!(p(&["--waystone"]).unwrap().waystone);

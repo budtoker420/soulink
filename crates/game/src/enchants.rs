@@ -748,10 +748,6 @@ impl Worn {
             })
             .filter(|e| e.power > 0)
     }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.iter().all(|&p| p == 0)
-    }
 }
 
 /// What everything `inventory` has equipped carries. What sits in the pack
@@ -1154,7 +1150,7 @@ mod tests {
 
         // In the pack: nothing.
         let at = c.inventory.add(sword(1, 8)).unwrap();
-        assert!(worn(&c.inventory).is_empty());
+        assert_eq!(worn(&c.inventory), Worn::NONE);
         c.inventory.equip(at).unwrap();
         let w = worn(&c.inventory);
         assert_eq!(w.power(Enchant::Leeching), 8);

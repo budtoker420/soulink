@@ -58,14 +58,14 @@ away.
 | Z, X | Skills, once you have them |
 | R | Your trait's power, if it has one |
 | T, B | Hold for a short rest, or a long one |
-| I, C | Inventory, character |
+| I, C | Inventory, character; Tab turns the page |
 | M | Map: at the side, then full, then away |
 | 1 to 6 | Use what is on the belt |
 | Esc | Pause |
 | F11 or Alt+Enter | Fullscreen, and back |
 
 In the inventory, left click picks up and puts down, right click equips or
-uses, and Shift + right click (or X) drops.
+uses, and Shift + right click (or X) drops. Dragging works too.
 
 ## Settings and saves
 

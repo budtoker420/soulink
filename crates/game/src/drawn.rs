@@ -38,6 +38,7 @@ use crate::{
     rng::Rng,
     run::Run,
     skills::Skill,
+    tabs::Tab,
     town::{NPC_REACH, PORTAL_OPEN_TIME},
     traits::{self, Trait},
     weapons::WeaponKind,
@@ -619,14 +620,17 @@ impl Sitting {
         self.tap(crate::inventory_ui::TOGGLE_KEY);
         assert!(self.world.inventory_open, "{}", self.what);
         self.paw(16, |w| w.inventory_open = true);
-        // Straight from the one screen to the other.
+        // Straight from the one screen to the other, and over its pages.
         self.tap(crate::character_ui::TOGGLE_KEY);
         let up = self.world.character_open && !self.world.inventory_open;
         assert!(up, "{}", self.what);
-        self.paw(16, |w| {
-            w.character_open = true;
-            w.inventory_open = false;
-        });
+        for page in Tab::ALL.into_iter().skip(1) {
+            self.world.character_screen.turn_to(page);
+            self.paw(8, |w| {
+                w.character_open = true;
+                w.inventory_open = false;
+            });
+        }
         self.world.character_open = false;
         self.world.inventory_open = false;
         // The side map, then the full one: neither up, whatever was pawed.

@@ -1470,17 +1470,11 @@ mod tests {
     }
 
     #[test]
-    fn the_map_stays_shut_for_the_dead_and_the_inventory() {
+    fn the_map_stays_shut_for_the_dead() {
         let mut world = calm(2);
         world.phase = Phase::Dead { t: 0.0 };
         run_ticks(&mut world, &[MAP_KEY], 1);
         assert_eq!(world.map_up, MapUp::Off, "opened for the dead");
-
-        let mut world = calm(2);
-        run_ticks(&mut world, &[crate::inventory_ui::TOGGLE_KEY], 1);
-        assert!(world.inventory_open);
-        run_ticks(&mut world, &[MAP_KEY], 1);
-        assert_eq!(world.map_up, MapUp::Off, "opened over the inventory");
     }
 
     #[test]

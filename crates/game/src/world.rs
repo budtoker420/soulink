@@ -701,13 +701,13 @@ impl World {
     }
 
     /// One tick of the character screen. The dungeon is paused meanwhile.
-    fn tick_character(&mut self, input: &InputState, dt: f32) {
+    fn tick_character(&mut self, input: &InputState) {
         self.hold_still();
         self.bring_vitals_in_line();
         let sheet = self.sheet();
-        let outcome = self
-            .character_screen
-            .update(&sheet, &SheetInput::from_input(input), dt);
+        let outcome =
+            self.character_screen
+                .update(&self.character, &sheet, &SheetInput::from_input(input));
         if outcome.inventory {
             self.open_inventory();
         } else if outcome.close {
@@ -729,6 +729,10 @@ impl World {
         self.drop_at_feet(outcome.dropped);
         if outcome.close {
             self.inventory_open = false;
+        }
+        if let Some(page) = outcome.turn {
+            self.character_screen.turn_to(page);
+            self.open_character();
         }
         // Gear may have changed either way.
         self.apply_gear();
@@ -1301,6 +1305,11 @@ impl World {
             // A screen opened this tick does not see the tick: the same key
             // press must not close it again.
             let character_key = input.was_pressed(character_ui::TOGGLE_KEY);
+            // The map's key, on any of the character's pages, is for the map.
+            if (self.inventory_open || self.character_open) && input.was_pressed(map_ui::MAP_KEY) {
+                self.open_full_map();
+                return;
+            }
             if self.inventory_open {
                 if character_key {
                     self.open_character();
@@ -1310,7 +1319,7 @@ impl World {
                 return;
             }
             if self.character_open {
-                self.tick_character(input, dt);
+                self.tick_character(input);
                 return;
             }
             if input.was_pressed(inventory_ui::TOGGLE_KEY) {
@@ -2612,6 +2621,7 @@ impl engine::Game for World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tabs::Tab;
 
     const DT: f32 = 1.0 / 60.0;
 
@@ -3990,9 +4000,32 @@ mod tests {
             assert!(world.inventory_open && !world.character_open);
             assert!(engine::Game::wants_cursor(&world));
         }
+        // The Tab key goes round all four pages, and C comes back to the one
+        // it was last on.
+        for page in [Tab::Stats, Tab::Perks, Tab::Bonuses] {
+            run_ticks(&mut world, &[KeyCode::Tab], 10);
+            assert!(world.character_open && !world.inventory_open);
+            assert_eq!(world.character_screen.page(), page);
+        }
+        run_ticks(&mut world, &[KeyCode::Tab], 10);
+        assert!(world.inventory_open && !world.character_open);
+        run_ticks(&mut world, &[character_ui::TOGGLE_KEY], 10);
+        assert_eq!(world.character_screen.page(), Tab::Bonuses);
+        run_ticks(&mut world, &[inventory_ui::TOGGLE_KEY], 10);
         // Closing the one that is up does not bring the other back.
         run_ticks(&mut world, &[inventory_ui::TOGGLE_KEY], 1);
         assert!(!world.inventory_open && !world.character_open);
+    }
+
+    #[test]
+    fn the_map_s_key_puts_the_map_up_from_either() {
+        for key in [inventory_ui::TOGGLE_KEY, character_ui::TOGGLE_KEY] {
+            let mut world = calm(2);
+            run_ticks(&mut world, &[key], 1);
+            run_ticks(&mut world, &[map_ui::MAP_KEY], 10);
+            assert!(!world.inventory_open && !world.character_open);
+            assert_eq!(world.map_up, MapUp::Full);
+        }
     }
 
     #[test]
