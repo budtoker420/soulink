@@ -9,7 +9,10 @@ pub const GLASS_SHARE: f32 = 1.0 / 3.0;
 pub const ECHO_EVERY: u32 = 5;
 const ECHO_DELAY: f32 = 0.12;
 /// Afterimage: what Blink leaves, as a share of a Nova.
-pub const AFTERIMAGE_SHARE: f32 = 0.5;
+pub const AFTERIMAGE_SHARE: f32 = 1.0 / 3.0;
+/// Overchannel: the share more a spell deals with no mana left, and less of
+/// it the more there is.
+pub const OVERCHANNEL_SHARE: f32 = 0.3;
 /// Still Waters: how many times as wide a bolt's blast is.
 pub const STILL_SPLASH: f32 = 2.0;
 
@@ -32,6 +35,16 @@ impl Fighter {
             return false;
         }
         true
+    }
+
+    /// Overchannel: the share more that magic deals for the mana gone.
+    pub(super) fn overchannelled(&self, how: Hit) -> f32 {
+        let magic = matches!(how, Hit::Shot | Hit::Blast) && self.weapon.attack == Attack::Magic;
+        if magic && self.has(Twist::Overchannel) {
+            OVERCHANNEL_SHARE * (1.0 - self.mana / self.max_mana.max(1.0)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
     }
 
     /// Counts a bolt just cast. With Echo every [`ECHO_EVERY`]th is followed
@@ -285,12 +298,31 @@ mod tests {
     }
 
     #[test]
-    fn afterimage_leaves_half_a_nova_where_the_blink_began() {
+    fn overchannel_makes_spells_harder_for_the_mana_gone() {
+        let mut c = study(&["overchannel"], WeaponKind::Wand, &[]);
+        for (mana, share) in [(100.0, 0.0), (50.0, 0.15), (0.0, 0.3)] {
+            c.fighter.mana = mana;
+            nearly(c.fighter.overchannelled(Hit::Shot), share);
+            nearly(c.fighter.overchannelled(Hit::Blast), share);
+            nearly(c.fighter.overchannelled(Hit::Swing(Stroke::Finisher)), 0.0);
+        }
+        // Which a bolt then deals.
+        let mut c = study(&["overchannel"], WeaponKind::Wand, &[NORTH * 2.0]);
+        c.fighter.mana = c.fighter.weapon.mana_cost;
+        go(&mut c, cast(), 0.4);
+        assert!(lost(&c, 0) > 12.0);
+    }
+
+    #[test]
+    fn afterimage_leaves_a_third_of_a_nova_where_the_blink_began() {
         // One beside where it begins, and one beside where it ends.
         let at = [-NORTH, NORTH * 4.0 + Vec2::X * 1.5];
         let mut c = study(&["afterimage"], WeaponKind::Staff, &at);
         let events = go(&mut c, press(Skill::Blink), 0.2);
-        nearly(lost(&c, 0), 0.5 * c.fighter.weapon_for(NOVA_CASTING));
+        nearly(
+            lost(&c, 0),
+            c.fighter.weapon_for(NOVA_CASTING) * AFTERIMAGE_SHARE,
+        );
         nearly(lost(&c, 1), 0.0);
         assert_eq!(told(&events, "afterimage"), 1);
         // Not for a Nova, nor for one without it.
@@ -332,7 +364,10 @@ mod tests {
         go(&mut c, cast(), BOLT);
         nearly(c.fighter.mana, 100.0 - cost);
         let events = go(&mut c, press(Skill::Blink), 0.3);
-        assert_eq!(told(&events, "spellstorm"), 1);
+        assert_eq!(told(&events, "spellstorm"), 2);
+        // Quicker too: put that aside, to count them one at a time.
+        assert_eq!(c.fighter.knack.quick, 0.25);
+        c.fighter.knack.quick = 0.0;
         // Free with nothing to pay with, too.
         c.fighter.mana = 1.0;
         for _ in 0..3 {

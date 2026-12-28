@@ -295,6 +295,8 @@ impl Combat {
                 }
             }
         }
+        // To Grave Cold, one unbound has fallen.
+        self.fighter.moment(When::RaisedFell, Told::ALONE, events);
         // No Rest: each it slew gets up, as many as there is room for.
         if self.fighter.has(Twist::NoRest) {
             let most = self.fighter.raises.map_or(0, |r| r.most);
@@ -735,7 +737,7 @@ mod tests {
         let (c, events) = fall(&["last-rites", "grave-cold"]);
         assert_eq!(told(&events, "last-rites"), 1);
         assert_eq!(told(&events, "grave-cold"), 1);
-        assert!((c.fighter.health - 108.0).abs() < 1e-3);
+        assert!((c.fighter.health - 110.0).abs() < 1e-3);
         // Half of what an Unbind's burst deals.
         let half = c.fighter.weapon_for(UNBIND_CASTING) * RITES_SHARE;
         let took = 1000.0 - c.enemies[0].health;
@@ -788,7 +790,7 @@ mod tests {
         // One that does: mana, and both of them stay the longer.
         let (c, events, left) = serve(&keys, 0.5);
         assert_eq!(told(&events, "black-well"), 1);
-        assert!((c.fighter.mana - 16.0).abs() < 1e-3);
+        assert!((c.fighter.mana - 20.0).abs() < 1e-3);
         assert!((left - 30.0 - PROCESSION).abs() < 0.05, "{left}");
         // And nothing of the kind untrained.
         let (c, _, _) = serve(&[], 1000.0);

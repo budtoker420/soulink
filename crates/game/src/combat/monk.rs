@@ -1060,6 +1060,7 @@ mod passives {
                     pierce: 0,
                     practised: false,
                     skill: None,
+                    unbidden: false,
                 });
                 let (g, mut pos, mut events) = (hall(), HERE, Vec::new());
                 let hold = Controls {

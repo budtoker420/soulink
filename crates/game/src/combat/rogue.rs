@@ -1054,14 +1054,14 @@ mod passives {
         nearly(lost(&c, 0), 10.0);
         slip(&mut c);
         stab(&mut c);
-        nearly(lost(&c, 0), 25.0);
+        nearly(lost(&c, 0), 27.5);
         stab(&mut c);
-        nearly(lost(&c, 0), 35.0);
+        nearly(lost(&c, 0), 37.5);
         // It does not keep.
         slip(&mut c);
-        go(&mut c, Controls::default(), rules::OPENING_TIME);
+        go(&mut c, Controls::default(), rules::EDGE_TIME);
         stab(&mut c);
-        nearly(lost(&c, 0), 45.0);
+        nearly(lost(&c, 0), 47.5);
         // And is told of to the picks that ask for the unaware.
         let mut c = prowl(&["opportunist", "assassin"], &[]);
         c.enemies[0].health = 400.0;

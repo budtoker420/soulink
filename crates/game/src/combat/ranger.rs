@@ -8,6 +8,8 @@ pub const FULL_QUIVER: usize = 5;
 /// Through and Through: the share a Piercing Shot deals more for each enemy
 /// it has gone through.
 pub const THROUGH_SHARE: f32 = 0.5;
+/// Stillness: the share more its arrow deals.
+pub const STILL_SHARE: f32 = 0.5;
 /// Carry Through: how far an arrow turns aside for the next enemy, in
 /// radians.
 const CARRY_TURN: f32 = 60.0 * std::f32::consts::PI / 180.0;
@@ -35,6 +37,7 @@ impl Fighter {
         self.knack.stood = 0.0;
         self.pierces = self.pierces.wrapping_add(1).max(1);
         shot.pierce = self.pierces;
+        shot.damage *= 1.0 + STILL_SHARE;
         self.tell(Twist::Stillness, None, events);
     }
 }
@@ -314,12 +317,12 @@ mod tests {
         nearly(lost(&c, 1), 0.0);
         go(&mut c, still, 1.0);
         let events = go(&mut c, shoot(), SHOT);
-        nearly(lost(&c, 1), 10.0);
+        nearly(lost(&c, 1), 15.0);
         assert_eq!(told(&events, "stillness"), 1);
         // The next is an arrow like any other.
         go(&mut c, shoot(), SHOT);
-        nearly(lost(&c, 0), 30.0);
-        nearly(lost(&c, 1), 10.0);
+        nearly(lost(&c, 0), 35.0);
+        nearly(lost(&c, 1), 15.0);
         // And a step starts it again.
         go(&mut c, still, 1.5);
         let step = Controls {
@@ -328,7 +331,7 @@ mod tests {
         };
         go(&mut c, step, DT);
         go(&mut c, shoot(), SHOT);
-        nearly(lost(&c, 1), 10.0);
+        nearly(lost(&c, 1), 15.0);
     }
 
     /// A Ranger with `keys` who dodges a skeleton's blow from the east.

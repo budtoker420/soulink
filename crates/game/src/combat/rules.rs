@@ -101,9 +101,7 @@ pub enum By {
     Swing,
     Finisher,
     Heavy,
-    /// An arrow or a bolt striking home, and not the edge of its blast;
-    /// one or the other.
-    Shot,
+    /// An arrow, or a bolt, striking home, and not the edge of its blast.
     Arrow,
     Bolt,
     /// Anything of a staff's or a wand's: a bolt, its blast, a Nova.
@@ -470,7 +468,6 @@ impl By {
             By::Swing => matches!(how, Some(Hit::Swing(_))),
             By::Finisher => matches!(how, Some(Hit::Swing(Stroke::Finisher))),
             By::Heavy => matches!(how, Some(Hit::Swing(Stroke::Heavy { .. }))),
-            By::Shot => how == Some(Hit::Shot),
             By::Arrow => how == Some(Hit::Shot) && fighter.weapon.attack == Attack::Ranged,
             By::Bolt => how == Some(Hit::Shot) && fighter.weapon.attack == Attack::Magic,
             By::Magic => {
@@ -569,7 +566,7 @@ impl Fighter {
 
     /// The share of damage the rules add to a blow about to reach `foe` as
     /// `how`: Edge, every [`Rule::More`] that is so, a Brawler's for the
-    /// press about them, and the Red Mist's. It adds with what the enchants give.
+    /// press about them, the Red Mist's and Overchannel's. It adds with what the enchants give.
     pub(super) fn more(&self, foe: &Foe, how: Hit) -> f32 {
         let mut share = self.knack.edge;
         for trained in &self.knack.rules {
@@ -583,7 +580,7 @@ impl Fighter {
         if self.has(Twist::Brawler) {
             share += (BRAWL * self.knack.about.pressed as f32).min(BRAWL_CAP);
         }
-        share += self.mist();
+        share += self.mist() + self.overchannelled(how);
         share
     }
 

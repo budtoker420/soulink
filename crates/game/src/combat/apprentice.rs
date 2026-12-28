@@ -167,8 +167,8 @@ impl Combat {
 
     /// Echoing Stroke: the Master Stroke lands again from where the player
     /// now stands, [`ECHO_SHARE`] as hard. With steel it is no blow of the
-    /// weapon's own, so no enchant and no rule answers it; an arrow or a
-    /// bolt is one like any other once it is loosed.
+    /// weapon's own, so no enchant answers it, and with a bow or a staff it
+    /// is a shot like any other. No rule answers either.
     pub(super) fn echo_master_stroke(
         &mut self,
         grid: &impl TileGrid,
@@ -210,6 +210,7 @@ impl Combat {
         let mut shot = self.shot_along(grid, kind, from, forward);
         shot.damage *= MASTER_SHOT_DAMAGE * ECHO_SHARE;
         shot.impact *= MASTER_SHOT_IMPACT * ECHO_SHARE;
+        shot.unbidden = true;
         self.shots.push(shot);
         self.shot_fired(kind, events);
     }

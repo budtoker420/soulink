@@ -654,9 +654,8 @@ fn rule_wants(ch: &Character, rule: &Rule) -> Option<String> {
     let by = |by: By| match by {
         By::Any => None,
         By::Swing | By::Finisher | By::Heavy => melee(),
-        // Whichever it is that the class looses.
-        By::Shot if ch.class == Class::Ranger => bow(),
-        By::Shot | By::Magic => magic(),
+        By::Arrow => bow(),
+        By::Bolt | By::Magic => magic(),
         By::Skill(skill) => skill_wants(ch, skill),
     };
     let given = |given: &[If; 2]| {
@@ -1207,14 +1206,15 @@ fn enchant_kit(
             let mark = Skill::DeathMark;
             let needs = mark.def().needs;
             // What a passive leaves on them of itself, with this in hand.
-            let melee = derived::base_weapon(ch).attack == Attack::Melee;
+            let attack = derived::base_weapon(ch).attack;
             let laces = training::rules(ch).any(|(_, rule)| match rule {
                 Rule::On(r) => {
                     matches!(r.does, Does::Bleed(_) | Does::Poison(_) | Does::Mark(_))
                         && !r.given.contains(&If::Marked)
                         && match r.by {
-                            By::Swing | By::Finisher | By::Heavy => melee,
-                            By::Shot | By::Magic => !melee,
+                            By::Swing | By::Finisher | By::Heavy => attack == Attack::Melee,
+                            By::Arrow => attack == Attack::Ranged,
+                            By::Bolt | By::Magic => attack == Attack::Magic,
                             By::Any | By::Skill(_) => true,
                         }
                 }

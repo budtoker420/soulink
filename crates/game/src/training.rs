@@ -386,7 +386,7 @@ const RANGER: &[PerkDef] = &[
     PerkDef {
         key: "stillness",
         name: "Stillness",
-        description: "After a second and a half standing still, your next arrow goes through everyone.",
+        description: "After a second and a half standing still, your next arrow goes through everyone, half as hard again.",
         sigil: Sigil::Stillness,
         rules: &[Rule::Twist(Twist::Stillness)],
         ..pick(3)
@@ -481,7 +481,7 @@ const MAGE: &[PerkDef] = &[
     PerkDef {
         key: "overchannel",
         name: "Overchannel",
-        description: "With no mana left, bolts cost health instead.",
+        description: "The less mana you have, the harder your spells, to 30%. With none left, bolts cost health instead.",
         sigil: Sigil::Overchannel,
         rules: &[Rule::Twist(Twist::Overchannel)],
         ..pick(1)
@@ -489,7 +489,7 @@ const MAGE: &[PerkDef] = &[
     PerkDef {
         key: "afterimage",
         name: "Afterimage",
-        description: "Blink leaves a Nova of half the strength where you stood.",
+        description: "Blink leaves a Nova where you stood, a third as hard.",
         sigil: Sigil::Afterimage,
         rules: &[Rule::Twist(Twist::Afterimage)],
         ..pick(2)
@@ -497,7 +497,7 @@ const MAGE: &[PerkDef] = &[
     PerkDef {
         key: "deep-freeze",
         name: "Deep Freeze",
-        description: "Nova chills for 4 seconds, and staggers those already chilled.",
+        description: "Nova chills for 4 seconds. Those already chilled it staggers, and hits half as hard again.",
         sigil: Sigil::DeepFreeze,
         rules: &[
             Rule::On(
@@ -505,6 +505,7 @@ const MAGE: &[PerkDef] = &[
                     .by(By::Skill(Skill::Nova))
                     .given(If::Chilled),
             ),
+            Rule::More(By::Skill(Skill::Nova), [If::Chilled, If::Always], 0.5),
             Rule::On(on(When::Landed, Does::Chill(4.0)).by(By::Skill(Skill::Nova))),
         ],
         ..pick(2)
@@ -512,9 +513,12 @@ const MAGE: &[PerkDef] = &[
     PerkDef {
         key: "spellstorm",
         name: "Spellstorm",
-        description: "A skill makes your next three bolts free.",
+        description: "A skill makes your next three bolts free, and quickens you by 25% for 3 seconds.",
         sigil: Sigil::Spellstorm,
-        rules: &[Rule::On(on(When::Used, Does::Free(3)))],
+        rules: &[
+            Rule::On(on(When::Used, Does::Free(3))),
+            Rule::On(on(When::Used, Does::Quicken(0.25, 3.0))),
+        ],
         ..pick(3)
     },
     PerkDef {
@@ -838,12 +842,12 @@ const NECROMANCER: &[PerkDef] = &[
     PerkDef {
         key: "grave-cold",
         name: "Grave Cold",
-        description: "15% more maximum health. When one of the raised falls, 4% of your health comes back.",
+        description: "15% more maximum health. When any of the raised fall or are unbound, 5% of your health comes back.",
         sigil: Sigil::GraveCold,
         level: 2,
         price: PRICE_LEVEL_2,
         effects: &[Effect::MaxHealth(0.15)],
-        rules: &[Rule::On(on(When::RaisedFell, Does::Heal(0.04)).every(0.5))],
+        rules: &[Rule::On(on(When::RaisedFell, Does::Heal(0.05)).every(0.5))],
         skill: None,
     },
     teaches(
@@ -866,28 +870,31 @@ const NECROMANCER: &[PerkDef] = &[
     PerkDef {
         key: "black-well",
         name: "Black Well",
-        description: "30% more maximum mana. A kill by the raised gives you 6 mana.",
+        description: "30% more maximum mana. A kill by the raised gives you 10 mana.",
         sigil: Sigil::BlackWell,
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::MaxMana(0.3)],
-        rules: &[Rule::On(on(When::RaisedSlew, Does::Mana(6.0)))],
+        rules: &[Rule::On(on(When::RaisedSlew, Does::Mana(10.0)))],
         skill: None,
     },
     teaches("unbind", Skill::Unbind, SKILL_LEVELS[1], SKILL_PRICES[1]),
     PerkDef {
         key: "black-tongue",
         name: "Black Tongue",
-        description: "15% more damage with staves and wands. Bolts poison whoever bears your Death Mark.",
+        description: "15% more damage with staves and wands. Bolts poison whoever bears your Death Mark, and hit them 25% harder.",
         sigil: Sigil::BlackTongue,
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::SpellPower(0.15)],
-        rules: &[Rule::On(
-            on(When::Landed, Does::Poison(2))
-                .by(By::Shot)
-                .given(If::Marked),
-        )],
+        rules: &[
+            Rule::More(By::Bolt, [If::Marked, If::Always], 0.25),
+            Rule::On(
+                on(When::Landed, Does::Poison(2))
+                    .by(By::Bolt)
+                    .given(If::Marked),
+            ),
+        ],
         skill: None,
     },
     PerkDef {
@@ -1182,9 +1189,12 @@ const ROGUE: &[PerkDef] = &[
     PerkDef {
         key: "opportunist",
         name: "Opportunist",
-        description: "After a blow dodged, your next blow counts as one on the unaware.",
+        description: "After a blow dodged, your next blow counts as one on the unaware, and is 25% harder.",
         sigil: Sigil::Opportunist,
-        rules: &[Rule::On(on(When::Slipped, Does::Opening))],
+        rules: &[
+            Rule::On(on(When::Slipped, Does::Opening)),
+            Rule::On(on(When::Slipped, Does::Edge(0.25))),
+        ],
         ..pick(1)
     },
     PerkDef {
