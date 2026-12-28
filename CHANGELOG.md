@@ -6,6 +6,26 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
+## Unreleased
+
+### 28 December 2026
+
+#### Those who fight for you
+
+- **Allies stay on whoever they strike at**: the raised and a Captain's
+  deckhand turn with their target and step after it till the blow lands, where
+  they used to stand still and swing at where it had been. A blow with nobody
+  left to take it is not struck.
+- **They run to a fight and keep up with you**, whatever they were in life, and
+  go round chests, corners and you. They come to a fight you can see even if
+  they cannot.
+- **Putrid Magic goes by Wisdom too**: each point makes a kill half a percent
+  likelier to rise. A new Necromancer's rise 47% of the time, up from 40%.
+- **Intelligence keeps the raised up longer**, half a second a point: 17.5
+  seconds for a new Necromancer, up from 10.
+- The character sheet says how many of your kills rise, and what Wisdom and
+  Intelligence do for the raised.
+
 ## 0.8.0, pre-alpha (28 December 2026)
 
 The tenth release, and still a pre-alpha. It is about who your character is and
