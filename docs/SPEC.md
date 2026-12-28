@@ -234,7 +234,8 @@ hub between layers: no enemies, no combat, nothing to smash or to find.
   has reached the level that makes it trainable (section 4.6).
 - **Trading**: the player buys and sells consumables, weapons and armour.
   The merchant lays out fresh goods on each visit, made for the layer ahead
-  (section 4.5).
+  (section 4.5): the deeper it is, the more there is of them and the rarer
+  they are. What the player sells can be bought back until they leave.
 - **(proposed)** **The jeweller** deals in jewellery and nothing else:
   buys the valuables found in the dungeon for four times what the merchant
   gives, and rings, amulets and trinkets for twice, and sells jewellery
@@ -273,8 +274,8 @@ consumable (section 4.5), found in the dungeon or bought of the merchant.
   chest's 2 and a secret chest's 6; a barrel, crate or urn never holds
   one. That comes to about one waystone every two or three floors over the
   first layer and about one every other floor deep down.
-- **Buying one**: the merchant lays out one to three on every visit, and
-  never holds more than three (section 4.5). One is worth 60 coin on the
+- **Buying one**: the merchant lays out one to three on every visit
+  (section 4.5). One is worth 60 coin on the
   first floor, twice a sight elixir, so the merchant asks 60 for it there
   and pays 7. The jeweller sells none and neither does the black market,
   so a Thief, whom the merchant will not serve, only finds them.
@@ -1746,26 +1747,40 @@ once, and leaves the character stronger for some minutes after.
 - **(proposed)** **Buying and selling.** The merchant asks an item's worth
   for a consumable and twice its worth for gear, and pays an eighth of its
   worth for anything, rounded down, so nothing can be bought and sold back
-  at a profit. Worn gear can be sold too. What the player sells joins the
-  merchant's goods and can be bought back at the merchant's asking price,
-  but for a waystone when three are on the stall already: it is paid for
-  just the same, but not put out, and cannot be bought back.
+  at a profit. Worn gear can be sold too.
+- **(proposed)** **Buying back.** What the player sells is kept apart from
+  the keeper's own goods, the latest first, and can be bought back for
+  exactly what was paid for it until the player leaves [Town]. It is so at
+  every keeper. Only coin buys a thing back: treasure counts for more over
+  the counter than it sells for (Paying in treasure, below), so a Barter
+  Rogue could otherwise sell a piece and have it back for one worth half as
+  much.
 - **(proposed)** **The jeweller** buys jewellery and nothing else. For a
   valuable the jeweller pays half its worth, four times what the merchant
   gives; for a ring, an amulet or a trinket a quarter, twice the
   merchant's; for anything else nothing ("The jeweller deals only in
   jewellery"), a boss's trophy included, whose collector the merchant
-  knows. What is sold joins the jeweller's goods and can be bought back at
-  the asking price, twice its worth, so nothing is made by passing a piece
-  to and fro or from one counter to the other. At the merchant's, the
+  knows. The asking price is twice a piece's worth, so nothing is made by
+  carrying one from one counter to the other. At the merchant's, the
   status bar says where a piece would fetch more ("Sells for 5  (the
   jeweller pays 20)").
+- **(proposed)** **Stalls get better with depth.** How many pieces a keeper
+  lays out, and how rare they are, goes by the layer below. In a hundred
+  pieces, common, uncommon, rare, epic and legendary:
+
+  | Layer below | The merchant | The jeweller | Pieces: merchant | jeweller | black market |
+  |---|---|---|---|---|---|
+  | 1 | 60, 32, 8, 0, 0 | 0, 45, 40, 15, 0 | 12 | 9 | 12 |
+  | 2 | 45, 35, 17, 3, 0 | 0, 32, 44, 22, 2 | 13 | 9 | 14 |
+  | 3 | 28, 36, 27, 8, 1 | 0, 20, 44, 31, 5 | 16 | 12 | 16 |
+  | 4 | 14, 32, 36, 15, 3 | 0, 10, 40, 40, 10 | 17 | 12 | 18 |
+  | 5 and on | 5, 25, 40, 23, 7 | 0, 0, 35, 47, 18 | 20 | 15 | 20 |
+
+  Prices are what hold it back: a legendary is worth eight commons, and
+  everything is worth more the deeper it was made for.
 - **(proposed)** **The jeweller's goods.** Made afresh for each visit as
   the merchant's are, for the class and the first floor of the layer
-  below: six pieces of worn jewellery, two rings, two amulets and two
-  trinkets, uncommon 45 times in 100, rare 40 and epic 15, never common
-  and never legendary. An epic is what the merchant never has. On the
-  first visit back they ask 550 to 1,950 coin.
+  below: rings, amulets and trinkets in equal numbers, never common.
 - **(proposed)** **The black market** (section 4.6, Thief) asks one and a
   half times its worth for gear, three quarters of what the honest ask,
   and its worth for a consumable as everyone does. It pays two fifths of
@@ -1774,9 +1789,11 @@ once, and leaves the character stronger for some minutes after.
   are made afresh for each visit as the merchant's are: three to five
   health potions, now and then a mana potion, a sight elixir one visit in
   two, two or three smoke bombs, two or three venom vials, a torch, a
-  lantern, and ten pieces of gear: two weapons, a shield, a cloak, three
-  pieces of armour, a ring, an amulet and a trinket. Six are known, and as
-  plain as the merchant's. **Four are unidentified**: shown by kind and
+  lantern, and twelve to twenty pieces of gear by the layer below: two
+  weapons, a shield, a cloak, three pieces of armour, a ring, an amulet and
+  a trinket, and more of the same sorts to make up the number. **Four of
+  those first ten are unidentified**, and the rest are known, and as rare
+  as the merchant's. An unidentified piece is shown by kind and
   make only ("Unidentified Kris", "Dagger, one-handed"), with no rarity,
   number, bonus, enchant or comparison on the row or the card, until they
   are bought. An unidentified piece costs two and a half times what a
@@ -1784,8 +1801,8 @@ once, and leaves the character stronger for some minutes after.
   price gives nothing away. It may be anything: common 40 in 100, uncommon
   32, rare 20, epic 7, legendary 1. On average it is worth a little more
   than it costs, where a known piece costs half as much again as it is
-  worth, so it is a gamble but never the worse deal. A piece sold back is
-  known, and has a known piece's price. What is found in the dungeon is
+  worth, so it is a gamble but never the worse deal. A piece bought is
+  known from then on, sold again or not. What is found in the dungeon is
   always identified.
 - **(proposed)** **Paying in treasure** (section 4.6, Barter). The merchant
   and the jeweller take a Barter Rogue's valuables in place of coin, each
@@ -1803,22 +1820,23 @@ once, and leaves the character stronger for some minutes after.
   the player's class and the first floor of the layer below: three to five
   health potions, two to four mana potions for a class that spends mana,
   the Mage (now and then one for anyone else), a sight elixir one visit in
-  two, one to three waystones (never more than three on the stall, with
-  what the player sells), a torch and a lantern on
+  two, one to three waystones, a torch and a lantern on
   every visit for every class (20 and 150 coin, the same on every layer;
-  the merchant pays 1 and 9 for them), and eight pieces of gear:
-  two of the class's weapons, its off-hand piece (for the Ranger, whose bow
-  leaves no hand for one, a quiver; for the Monk, whose quarterstaff
-  leaves none either, a second ring, amulet or trinket), a cloak, three
-  pieces of armour and a ring, an amulet or a trinket. **(proposed)** For
-  a character with Ironfist, who may take up no weapon, no weapons at all,
-  so six pieces. The gear is common three times in five,
-  uncommon about one in three, otherwise rare, never better. The merchant is
-  a stopgap and a place to spend coin; loot is the main source of gear.
+  the merchant pays 1 and 9 for them), and twelve to twenty pieces of gear
+  by the layer below: three of the class's weapons, its off-hand piece (for
+  the Ranger, whose bow leaves no hand for one, a quiver; for the Monk,
+  whose quarterstaff leaves none either, one more ring, amulet or trinket),
+  a cloak, five pieces of armour and two rings, amulets or trinkets. Each
+  layer down adds a piece of armour, and every other layer a weapon and a
+  ring, amulet or trinket, as far as the fifth. The armour covers every
+  place it is worn before any comes twice. **(proposed)** For a character
+  with Ironfist, who may take up no weapon, no weapons at all and nothing in
+  their place. Loot is still the main source of gear: the stall is a place
+  to spend coin.
 - **(proposed)** **What a layer buys.** Clearing the first layer, then
   selling the thirty best pieces the player is not wearing (about as much
   again as the coin found), pays for the perks the level allows, a few
-  potions and a piece or two of the merchant's gear, never the whole stall.
+  potions and about two pieces of the merchant's gear, never the whole stall.
   The second layer pays about twice as much, with less left to train. From
   the third the picks (section 4.6) take most of what a layer brings. A
   lantern is a choice on the first visit back: it costs a little less than
@@ -2303,7 +2321,7 @@ once, and leaves the character stronger for some minutes after.
   | Swashbuckler | Captain **(proposed)** | A deckhand fights alongside (below). After each swing of the player's that lands, its next blow is followed straight by another. | Nothing |
   | Swashbuckler | Parrrley **(proposed)** | A flintlock on R (below), 5.5 seconds to reload. An enemy the bullet itself fells pays 40% more coin. | Nothing |
   | Rogue | Barter **(proposed)** | The merchant and the jeweller take treasure in place of coin, at the whole of its worth (section 4.5). Luck with everything found in the dungeon is 150% better, two and a half times anyone's: the first floor gives what others find on the thirty-first. Luck that grows with depth and this together stop at three times, where depth alone stops, so legendaries stay a real event. | 100% less coin found, as for a Master's Disciple. The trainer takes nothing but coin: selling gear, or treasure to the jeweller, pays for lessons |
-  | Rogue | Thief **(proposed)** | The black market deals with them (sections 4.1b and 4.5): gear for three quarters of the honest price, and the smoke bombs and venom vials only a Rogue can use. | The merchant and the jeweller will not trade with them, and four of the black market's ten pieces of gear are unidentified |
+  | Rogue | Thief **(proposed)** | The black market deals with them (sections 4.1b and 4.5): gear for three quarters of the honest price, and the smoke bombs and venom vials only a Rogue can use. | The merchant and the jeweller will not trade with them, and four of the black market's pieces of gear are unidentified |
 
   Attack speed here is the windup and recovery of melee and ranged
   weapons. A trait's shares work on top of the attributes' and the perks',
@@ -2416,8 +2434,8 @@ once, and leaves the character stronger for some minutes after.
   what is smashed, what lies on the ground, what is on the map, which
   secret doors are found, which gates and barred doors are open, which
   traps the player knows of, and an open portal, a fallen boss's or one a
-  waystone called up. In [Town], the merchant's goods and the jeweller's as they stand (and for
-  a Thief the black market's, with which of them are unidentified), and on
+  waystone called up. In [Town], the merchant's goods and the
+  jeweller's as they stand, with what each has been sold (and for a Thief the black market's, with which of them are unidentified), and on
   a visit by waystone the floor it goes back to (section 4.1c). What is over in a moment is not kept: a
   swing half made, an arrow in the air, an enemy's raised arm, a door on
   its way open (it comes back open) and a plate that is down (every trap
@@ -2983,22 +3001,24 @@ once, and leaves the character stronger for some minutes after.
   in place of the coin that passes on, and Enter on it wakes them in
   [Town]. The screens letter their text as the HUD
   does (art direction 2.7).
-- **The merchant's screen** lists the merchant's goods on the left, a row
-  each: the item in its rarity's colour, a line about it, and the asking
-  price, in red with what the purse is short by when it cannot cover it.
-  The list scrolls. On the right are the pack and the belt, and the worn
-  gear, which is not for sale until it is taken off. The purse is in the
-  header. The item selected or under the mouse, goods or the player's own,
+- **The merchant's screen** has two tabs on the left, each with how many it
+  holds: "For sale", the merchant's goods, which it opens on, and "Buyback",
+  what the player has sold there this visit (section 4.5). A row each: the
+  item in its rarity's colour, a line about it, and the price, in red with
+  what the purse is short by when it cannot cover it.
+  The list scrolls, by the mouse wheel too. On the right are the pack and
+  the belt, and the worn gear, which is not for sale until it is taken off.
+  The purse is in the header. The item selected or under the mouse, goods or the player's own,
   shows the inventory's card beside it (section 4.5) with all there is to
   know of it and how gear compares with what is worn; it goes away when the
   mouse is off everything. The status bar names the item and its price: the
-  asking price for goods, what the merchant pays for the player's own. Arrows or WASD move
-  within a side and cross at its edge, Space crosses at any time, Enter or
-  E buys or sells; with the mouse a click selects and a second click, or a
-  right click, buys or sells. **The jeweller's screen** is the same one
-  with the jeweller's goods and prices, headed "Jeweller" over
-  "Jewellery"; what the jeweller will not take says so where its price
-  would be. **The black market's screen** is the same one again, headed
+  asking price for goods, what was paid for a thing sold, what the merchant
+  pays for the player's own. Arrows or WASD move within a side and cross at
+  its edge, Space crosses at any time, Tab goes to the other tab, as a click
+  on it does, and Enter or E buys or sells; with the mouse a click selects
+  and a second click, or a right click, buys or sells. **The jeweller's screen** is the same one
+  with the jeweller's goods and prices, headed "Jeweller";
+  what the jeweller will not take says so where its price would be. **The black market's screen** is the same one again, headed
   "Black Market"; the card of an unidentified piece says what sort of thing
   it is and that the rest shows once it is bought.
 - **The trainer's screen** lists everything the class can learn, in order,
