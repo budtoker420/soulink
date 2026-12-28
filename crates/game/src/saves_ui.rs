@@ -12,9 +12,10 @@
 //! enemies it has slain and how long ago it was played. A character whom
 //! death is not the end of has [`NO_PERMADEATH`] in small letters after its
 //! name; the others, who are the rule, have nothing. The list scrolls when
-//! it does not fit, with the wheel or its buttons. Under it three plates:
-//! New character, Settings and Quit. The status bar says more of what is
-//! selected or under the mouse, and asks before a character is deleted.
+//! it does not fit, with the wheel or its buttons. Under it four plates:
+//! New character, Leaderboard, Settings and Quit. The status bar says more
+//! of what is selected or under the mouse, and asks before a character is
+//! deleted.
 //!
 //! Up and Down run through the characters and then the plates, and round
 //! again; Enter takes what is selected. Delete or X asks to delete the
@@ -60,6 +61,8 @@ pub enum SavesChoice {
     /// Delete this character for good. The player has already confirmed
     /// it. The screen stays up; the next tick's list is without it.
     Delete(SaveId),
+    /// Look over the past runs: on to the leaderboard.
+    Leaderboard,
     /// Change the settings.
     Settings,
     /// End the game.
@@ -72,12 +75,13 @@ pub enum SavesChoice {
 pub enum Pick {
     Save(usize),
     New,
+    Leaderboard,
     Settings,
     Quit,
 }
 
 /// The plates under the list, from the left.
-const PLATES: [Pick; 3] = [Pick::New, Pick::Settings, Pick::Quit];
+const PLATES: [Pick; 4] = [Pick::New, Pick::Leaderboard, Pick::Settings, Pick::Quit];
 
 impl Pick {
     /// The same pick in a list of `n` saves: a save past the end becomes
@@ -96,8 +100,9 @@ impl Pick {
         match self {
             Pick::Save(i) => i,
             Pick::New => n,
-            Pick::Settings => n + 1,
-            Pick::Quit => n + 2,
+            Pick::Leaderboard => n + 1,
+            Pick::Settings => n + 2,
+            Pick::Quit => n + 3,
         }
     }
 
@@ -257,6 +262,7 @@ pub const SAVES_HINTS_SHORT: &str = "Up/Down choose   Enter select   X delete";
 
 /// The plates' words.
 const NEW_LABEL: &str = "New character";
+const LEADERBOARD_LABEL: &str = "Leaderboard";
 const SETTINGS_LABEL: &str = "Settings";
 const QUIT_LABEL: &str = "Quit";
 
@@ -287,7 +293,8 @@ const PLAYED_COL: f32 = 120.0;
 const SLAIN_COL: f32 = 80.0;
 const PURSE_COL: f32 = 120.0;
 const COL_GAP: f32 = 16.0;
-/// The plates under the list, and the air between them and the list.
+/// The plates under the list, where there is the room, and the air between
+/// them and the list.
 const ACTION_W: f32 = 220.0;
 const ACTION_H: f32 = 40.0;
 const ACTION_GAP: f32 = 24.0;
@@ -301,8 +308,9 @@ const SUBTITLE_Y: f32 = 62.0;
 pub struct SavesLayout {
     pub frame: TownFrame,
     pub list: ListLayout,
-    /// The New character, Settings and Quit plates.
+    /// The New character, Leaderboard, Settings and Quit plates.
     pub new: Rect,
+    pub leaderboard: Rect,
     pub settings: Rect,
     pub quit: Rect,
 }
@@ -344,15 +352,28 @@ impl SavesLayout {
         let actions_y = c.bottom() - ACTION_H * k;
         let plate = Rect::new(c.x, c.y, c.w, actions_y - ACTIONS_AIR * k - c.y);
         let list = ListLayout::new(plate, ROW, PITCH, k);
-        let (aw, ah) = (ACTION_W * k, ACTION_H * k);
-        let [new, settings, quit] = [-1.0, 0.0, 1.0].map(|i| {
-            let x = c.center().x - aw / 2.0 + i * (aw + ACTION_GAP * k);
-            Rect::new(x.round(), actions_y, aw, ah)
+        let gap = ACTION_GAP * k;
+        let room = c.w - 3.0 * gap;
+        let mut widths = [ACTION_W * k; 4];
+        if widths.iter().sum::<f32>() > room {
+            // Each as wide as its words, and the air left shared out evenly.
+            let words = [NEW_LABEL, LEADERBOARD_LABEL, SETTINGS_LABEL, QUIT_LABEL]
+                .map(|label| frame.body().width(label));
+            let air = ((room - words.iter().sum::<f32>()) / 4.0).floor();
+            widths = words.map(|w| w + air);
+        }
+        let whole = widths.iter().sum::<f32>() + 3.0 * gap;
+        let mut x = (c.center().x - whole / 2.0).round();
+        let [new, leaderboard, settings, quit] = widths.map(|w| {
+            let r = Rect::new(x, actions_y, w, ACTION_H * k);
+            x += w + gap;
+            r
         });
         Self {
             frame,
             list,
             new,
+            leaderboard,
             settings,
             quit,
         }
@@ -362,6 +383,7 @@ impl SavesLayout {
     pub fn action(&self, pick: Pick) -> Option<Rect> {
         match pick {
             Pick::New => Some(self.new),
+            Pick::Leaderboard => Some(self.leaderboard),
             Pick::Settings => Some(self.settings),
             Pick::Quit => Some(self.quit),
             Pick::Save(_) => None,
@@ -757,6 +779,7 @@ impl SavesScreen {
         Some(match self.selected {
             Pick::Save(i) => SavesChoice::Continue(saves.get(i)?.id.clone()),
             Pick::New => SavesChoice::New,
+            Pick::Leaderboard => SavesChoice::Leaderboard,
             Pick::Settings => SavesChoice::Settings,
             Pick::Quit => SavesChoice::Quit,
         })
@@ -828,6 +851,7 @@ impl SavesScreen {
         let body = f.body();
         for (pick, r, label) in [
             (Pick::New, l.new, NEW_LABEL),
+            (Pick::Leaderboard, l.leaderboard, LEADERBOARD_LABEL),
             (Pick::Settings, l.settings, SETTINGS_LABEL),
             (Pick::Quit, l.quit, QUIT_LABEL),
         ] {
@@ -1004,6 +1028,11 @@ fn status(saves: &[Summary], pick: Pick, now: u64) -> (StatusText, Option<(Strin
             let note = (format!("Played {}", time_ago(now, s.saved_at)), DIM_TEXT);
             ((s.name.clone(), BONE, detail, tag), Some(note))
         }
+        Pick::Leaderboard => {
+            let detail = "Past runs, best first".to_string();
+            let title = LEADERBOARD_LABEL.to_string();
+            ((title, GOLD, detail, Vec::new()), None)
+        }
         Pick::Settings => {
             let detail = "Frame rate, screen, mouse, sound and updates".to_string();
             ((SETTINGS_LABEL.to_string(), GOLD, detail, Vec::new()), None)
@@ -1113,6 +1142,7 @@ mod tests {
             let parts = [
                 ("list", l.list.plate),
                 ("new", l.new),
+                ("leaderboard", l.leaderboard),
                 ("settings", l.settings),
                 ("quit", l.quit),
                 ("status", f.status),
@@ -1162,6 +1192,10 @@ mod tests {
             assert_eq!(
                 l.hit(new, 0, &lines, first),
                 Some(SavesHit::Pick(Pick::New))
+            );
+            assert_eq!(
+                l.hit(l.leaderboard.center(), 0, &lines, first),
+                Some(SavesHit::Pick(Pick::Leaderboard))
             );
             assert_eq!(
                 l.hit(l.settings.center(), 0, &lines, first),
@@ -1229,8 +1263,15 @@ mod tests {
             assert!(p.line2 + small.height() <= r.bottom());
             // The heading, the plates and the hints.
             assert!(l.name_lettering().width("Soulink") <= f.panel.w - 64.0 * k);
-            for text in [NEW_LABEL, SETTINGS_LABEL, QUIT_LABEL] {
-                assert!(body.width(text) <= l.new.w - 16.0 * k);
+            for (text, plate) in [
+                (NEW_LABEL, l.new),
+                (LEADERBOARD_LABEL, l.leaderboard),
+                (SETTINGS_LABEL, l.settings),
+                (QUIT_LABEL, l.quit),
+            ] {
+                assert!(body.width(text) <= plate.w - 16.0 * k, "{w}x{h}: {text}");
+                // Narrowed only where there is not the room.
+                assert!(w < 1024 || plate.w == ACTION_W * k, "{w}x{h}: {text}");
             }
             assert!(label.width(NO_CHARACTERS_HINT) <= l.list.plate.w - 16.0 * k);
             let hints = f.hints(SAVES_HINTS, SAVES_HINTS_SHORT);
@@ -1391,28 +1432,29 @@ mod tests {
         }
         assert_eq!(s.selected(), Pick::Save(0));
         let mut seen = vec![s.selected()];
-        for _ in 0..n + 3 {
+        for _ in 0..n + PLATES.len() {
             tick(&mut s, &saves, press(|i| i.down = true));
             seen.push(s.selected());
         }
         let mut want: Vec<_> = (0..n).map(Pick::Save).collect();
-        want.extend([Pick::New, Pick::Settings, Pick::Quit, Pick::Save(0)]);
+        want.extend(PLATES);
+        want.push(Pick::Save(0));
         assert_eq!(seen, want, "the saves, then the plates, and round again");
         tick(&mut s, &saves, press(|i| i.up = true));
         assert_eq!(s.selected(), Pick::Quit, "and the other way");
         // Left and right between the plates, as far as they go; W and S
         // move too.
-        for want in [Pick::Settings, Pick::New, Pick::New] {
+        for want in [Pick::Settings, Pick::Leaderboard, Pick::New, Pick::New] {
             tick(&mut s, &saves, press(|i| i.left = true));
             assert_eq!(s.selected(), want);
         }
-        for want in [Pick::Settings, Pick::Quit, Pick::Quit] {
+        for want in [Pick::Leaderboard, Pick::Settings, Pick::Quit, Pick::Quit] {
             tick(&mut s, &saves, press(|i| i.right = true));
             assert_eq!(s.selected(), want);
         }
         let mut input = InputState::default();
         input.key(KeyCode::KeyW, true);
-        for want in [Pick::Settings, Pick::New] {
+        for want in [Pick::Settings, Pick::Leaderboard, Pick::New] {
             s.update(&saves, &input, DT);
             assert_eq!(s.selected(), want);
         }
@@ -1421,10 +1463,12 @@ mod tests {
         let enter = press(|i| i.activate = true);
         assert_eq!(tick(&mut s, &saves, enter), Some(SavesChoice::New));
         tick(&mut s, &saves, press(|i| i.down = true));
+        assert_eq!(tick(&mut s, &saves, enter), Some(SavesChoice::Leaderboard));
+        tick(&mut s, &saves, press(|i| i.down = true));
         assert_eq!(tick(&mut s, &saves, enter), Some(SavesChoice::Settings));
         tick(&mut s, &saves, press(|i| i.down = true));
         assert_eq!(tick(&mut s, &saves, enter), Some(SavesChoice::Quit));
-        for _ in 0..2 {
+        for _ in 0..3 {
             tick(&mut s, &saves, press(|i| i.up = true));
         }
         for i in (0..n).rev() {
@@ -1500,7 +1544,7 @@ mod tests {
             }
             assert_eq!((s.selected(), s.scroll()), (Pick::Save(0), 0));
             let mut seen = vec![];
-            for _ in 0..saves.len() + 2 {
+            for _ in 0..saves.len() + PLATES.len() - 1 {
                 if let Pick::Save(i) = s.selected() {
                     seen.push(i);
                     let line = line_of(&all, i).unwrap();
@@ -1520,7 +1564,7 @@ mod tests {
             assert_eq!((s.selected(), s.scroll()), (Pick::Save(0), 0));
             tick(&mut s, &saves, press(|i| i.up = true));
             assert_eq!(s.selected(), Pick::Quit);
-            for _ in 0..saves.len() + 2 {
+            for _ in 0..saves.len() + PLATES.len() - 1 {
                 tick(&mut s, &saves, press(|i| i.up = true));
             }
             assert_eq!((s.selected(), s.scroll()), (Pick::Save(0), 0));
@@ -1708,6 +1752,7 @@ mod tests {
             // The plates, and the headings and nothing at all.
             for (plate, pick, choice) in [
                 (l.new, Pick::New, SavesChoice::New),
+                (l.leaderboard, Pick::Leaderboard, SavesChoice::Leaderboard),
                 (l.settings, Pick::Settings, SavesChoice::Settings),
                 (l.quit, Pick::Quit, SavesChoice::Quit),
             ] {
@@ -1766,6 +1811,7 @@ mod tests {
             assert_eq!(s.confirming(), Some(&saves[0].id), "{size:?}");
             for (plate, want) in [
                 (l.new, SavesChoice::New),
+                (l.leaderboard, SavesChoice::Leaderboard),
                 (l.settings, SavesChoice::Settings),
                 (l.quit, SavesChoice::Quit),
             ] {
@@ -1804,7 +1850,7 @@ mod tests {
                 // Ticked, and on each pick.
                 let mut s = s;
                 tick(&mut s, saves, SavesInput::default());
-                for _ in 0..saves.len() + 3 {
+                for _ in 0..saves.len() + PLATES.len() {
                     tick(&mut s, saves, press(|i| i.down = true));
                     let mut ui = Ui::new(w, h);
                     s.draw(&mut ui, saves, SAMPLE_NOW);
@@ -1842,6 +1888,11 @@ mod tests {
             "{detail}"
         );
         assert_eq!(status(&saves, Pick::New, SAMPLE_NOW).0.0, NEW_LABEL);
+        let ((title, _, detail, _), _) = status(&saves, Pick::Leaderboard, SAMPLE_NOW);
+        assert_eq!(
+            (title.as_str(), detail.as_str()),
+            (LEADERBOARD_LABEL, "Past runs, best first")
+        );
         assert_eq!(
             status(&saves, Pick::Settings, SAMPLE_NOW).0.0,
             SETTINGS_LABEL

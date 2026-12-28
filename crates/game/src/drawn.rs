@@ -832,6 +832,8 @@ fn every_class_with_every_trait_is_drawn_through_a_fight_a_death_and_the_town() 
         at.world.begin_with(class, run_trait, weapon);
         at.world.open_characters();
         at.paw(6, |w| w.session.menu = Some(Menu::Characters));
+        at.world.session.past_runs = crate::save::past_samples();
+        at.paw(6, |w| w.session.menu = Some(Menu::Leaderboard));
         at.world.begin_with(class, run_trait, weapon);
         at.world.character.currency = 1_000_000;
         for item in loot::valuables_kit(class, 3, seed, &mut at.world.ids) {

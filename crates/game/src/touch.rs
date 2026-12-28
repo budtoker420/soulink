@@ -36,6 +36,7 @@ enum Screen {
     Trainer,
     Pause,
     Characters,
+    Leaderboard,
     Races,
     Classes,
 }
@@ -60,6 +61,8 @@ enum On {
     Lesson(usize),
     Line(character_ui::Pick),
     Save(saves_ui::Pick),
+    /// A past run, by its place on the leaderboard.
+    PastRun(usize),
     /// A race, and which of its names is suggested or drawn.
     Race(Race, usize),
     Class(Class, Option<Trait>, Option<WeaponKind>),
@@ -136,6 +139,14 @@ impl World {
                         s.hovered().map(On::Save),
                     )
                 };
+            }
+            Some(Menu::Leaderboard) => {
+                let s = &self.session.leaderboard;
+                return on(
+                    Screen::Leaderboard,
+                    Some(On::PastRun(s.selected())),
+                    s.hovered().map(On::PastRun),
+                );
             }
             Some(Menu::Races) => {
                 let s = &self.session.races;
@@ -318,6 +329,16 @@ mod tests {
         }
         assert_eq!(press(&mut world, KeyCode::Enter), Some(UiPress));
         assert_eq!(press(&mut world, KeyCode::Escape), Some(UiPress));
+
+        // The characters screen's plates, the leaderboard, and back.
+        world.session.menu = Some(Menu::Characters);
+        assert_eq!(press(&mut world, KeyCode::ArrowDown), Some(UiMove));
+        assert_eq!(press(&mut world, KeyCode::Enter), Some(UiPress));
+        assert_eq!(world.session.menu, Some(Menu::Leaderboard));
+        let before = world.touch();
+        world.session.menu = Some(Menu::Characters);
+        let back = cue(&before, &world.touch(), false);
+        assert_eq!(back.unwrap().id, UiPress);
 
         // The race screen: a race, a name drawn, the box begun and left, and
         // on.

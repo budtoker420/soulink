@@ -111,6 +111,7 @@ impl Doing {
     pub fn details(self) -> String {
         match self {
             Self::Choosing(Menu::Characters) => "Choosing a character".to_string(),
+            Self::Choosing(Menu::Leaderboard) => "Looking over past runs".to_string(),
             Self::Choosing(Menu::Races | Menu::Classes) => "Choosing a class".to_string(),
             Self::Playing {
                 dealing: Some(Role::Merchant),
@@ -294,6 +295,11 @@ mod tests {
         assert_eq!(doing, Doing::Choosing(Menu::Characters));
         assert_eq!(details, "Choosing a character");
         assert_eq!(state, "");
+        world.session.menu = Some(Menu::Leaderboard);
+        world.session.past_runs = crate::save::past_samples();
+        let (_, details, state) = lines(&world);
+        assert_eq!(details, "Looking over past runs", "and no more of them");
+        assert_eq!(state, "");
     }
 
     #[test]
@@ -407,6 +413,7 @@ mod tests {
         let kinds = [Kind::Normal, Kind::SubBoss, Kind::Boss];
         let mut all = vec![
             Doing::Choosing(Menu::Characters),
+            Doing::Choosing(Menu::Leaderboard),
             Doing::Choosing(Menu::Races),
             Doing::Choosing(Menu::Classes),
         ];

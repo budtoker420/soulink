@@ -1,6 +1,6 @@
-//! Before a run and between runs: the characters screen, the race screen
-//! and the class screen, and the keeping of saves that goes with them (spec
-//! 4.6, 4.7).
+//! Before a run and between runs: the characters screen, the leaderboard,
+//! the race screen and the class screen, and the keeping of saves that goes
+//! with them (spec 4.6, 4.7).
 //!
 //! The game opens on the list of saved characters, or straight on the race
 //! screen if there are none. Carrying a character on reads its save;
@@ -38,7 +38,8 @@ use crate::{
     races::Race,
     rng::Rng,
     run::Run,
-    save::{self, Held, Lock, SaveId, Store, Summary},
+    runs_ui::{self, RunsChoice, RunsScreen},
+    save::{self, Held, Lock, PastRun, SaveId, Store, Summary},
     saves_ui::{self, SavesChoice, SavesScreen},
     shop_ui::TownFrame,
     sound::{Cue, SoundId, refused_cue},
@@ -75,6 +76,8 @@ pub fn seed_after(seed: u64) -> u64 {
 pub enum Menu {
     /// The saved characters: carry one on, start one, delete one.
     Characters,
+    /// The leaderboard: the runs that have ended, best first.
+    Leaderboard,
     /// The races: who the new character is to be, by name and by race.
     Races,
     /// The classes: what they are to be.
@@ -86,6 +89,7 @@ impl Menu {
     fn least(self) -> (u32, u32) {
         match self {
             Menu::Characters => saves_ui::LEAST,
+            Menu::Leaderboard => runs_ui::LEAST,
             Menu::Races | Menu::Classes => class_ui::LEAST,
         }
     }
@@ -131,11 +135,14 @@ pub struct Session {
     /// Seconds until it takes a click.
     click_wait: f32,
     pub characters: SavesScreen,
+    pub leaderboard: RunsScreen,
     pub races: RaceScreen,
     pub classes: ClassScreen,
     /// The saved characters as last read, in listing order: what the
     /// characters screen shows.
     pub listing: Vec<Summary>,
+    /// The past runs as last read, best first: what the leaderboard shows.
+    pub past_runs: Vec<PastRun>,
     /// The seed the next new run takes. Each is made from the one before,
     /// so the first decides them all.
     pub next_seed: u64,
@@ -161,9 +168,11 @@ impl Default for Session {
             menu: None,
             click_wait: 0.0,
             characters: SavesScreen::new(),
+            leaderboard: RunsScreen::new(),
             races: RaceScreen::new(),
             classes: ClassScreen::new(),
             listing: Vec::new(),
+            past_runs: Vec::new(),
             next_seed: 1,
             updates: crate::update::Updater::default(),
             card: UpdateCard::default(),
@@ -279,6 +288,13 @@ impl World {
         self.session.put_up(Menu::Races);
     }
 
+    /// Goes back to the characters screen from one it led to, its choice
+    /// where it was left.
+    fn back_to_characters(&mut self) {
+        self.session.listing = self.session.saves.list();
+        self.session.put_up(Menu::Characters);
+    }
+
     /// One tick with a screen up before a run: the screen alone.
     pub(crate) fn tick_menu(&mut self, input: &InputState, dt: f32) {
         self.time += dt;
@@ -337,6 +353,11 @@ impl World {
                         }
                     }
                     Some(SavesChoice::New) => self.session.put_up(Menu::Races),
+                    Some(SavesChoice::Leaderboard) => {
+                        session.past_runs = session.saves.past_runs();
+                        session.leaderboard.opened();
+                        session.put_up(Menu::Leaderboard);
+                    }
                     Some(SavesChoice::Settings) => {
                         self.pause.show_settings();
                         self.session.click_wait = CLICK_WAIT;
@@ -360,12 +381,16 @@ impl World {
                     None => {}
                 }
             }
+            Some(Menu::Leaderboard) => {
+                let session = &mut self.session;
+                match session.leaderboard.update(&session.past_runs, input, dt) {
+                    Some(RunsChoice::Back) => self.back_to_characters(),
+                    None => {}
+                }
+            }
             Some(Menu::Races) => match self.session.races.update(input) {
                 Some(RaceChoice::Next) => self.session.put_up(Menu::Classes),
-                Some(RaceChoice::Back) => {
-                    self.session.listing = self.session.saves.list();
-                    self.session.put_up(Menu::Characters);
-                }
+                Some(RaceChoice::Back) => self.back_to_characters(),
                 None => {}
             },
             Some(Menu::Classes) => match self.session.classes.update(input) {
@@ -402,6 +427,11 @@ impl World {
                 self.session
                     .characters
                     .draw(ui, &self.session.listing, save::now());
+            }
+            Menu::Leaderboard => {
+                self.session
+                    .leaderboard
+                    .draw(ui, &self.session.past_runs, save::now());
             }
             Menu::Races => self.session.races.draw(ui),
             Menu::Classes => self.session.classes.draw(ui, &self.class_info()),
@@ -830,6 +860,36 @@ mod tests {
         assert_eq!(crate::settings::load(&path).volume, volume);
         assert_eq!(only_save(&world), mage);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_leaderboard_opens_from_its_plate_reads_the_store_and_leads_back_to_it() {
+        use saves_ui::Pick;
+        for by_mouse in [false, true] {
+            let mut world = opened_on(Menu::Characters);
+            world.draw_ui(&mut Ui::new(1280, 720));
+            ticks(&mut world, &[], 30);
+            // Left from a reading before, and not in the store.
+            world.session.past_runs = save::past_samples();
+            if by_mouse {
+                let l = saves_ui::SavesLayout::new(1280, 720);
+                click(&mut world, l.leaderboard.center());
+            } else {
+                // Past the one character and New character.
+                for _ in 0..2 {
+                    ticks(&mut world, &[KeyCode::ArrowDown], 1);
+                }
+                ticks(&mut world, &[KeyCode::Enter], 1);
+            }
+            assert_eq!(world.session.menu, Some(Menu::Leaderboard));
+            assert_eq!(world.session.past_runs, world.session.saves.past_runs());
+            world.draw_ui(&mut Ui::new(1280, 720));
+            // Back on its plate, not on the character last played.
+            world.back_to_characters();
+            ticks(&mut world, &[], 1);
+            assert_eq!(world.session.menu, Some(Menu::Characters));
+            assert_eq!(world.session.characters.selected(), Pick::Leaderboard);
+        }
     }
 
     #[test]
@@ -1434,7 +1494,7 @@ mod tests {
 
     #[test]
     fn an_update_in_place_closes_the_game_whatever_else_is_pressed() {
-        for menu in [Menu::Characters, Menu::Races, Menu::Classes] {
+        for menu in BEFORE_A_RUN {
             let mut world = World::backdrop();
             world.begin(Class::Mage);
             world.open_characters();
@@ -1468,6 +1528,14 @@ mod tests {
         (900, 300),
     ];
 
+    /// Every screen before a run.
+    const BEFORE_A_RUN: [Menu; 4] = [
+        Menu::Characters,
+        Menu::Leaderboard,
+        Menu::Races,
+        Menu::Classes,
+    ];
+
     /// A game on `menu` with one character saved.
     fn opened_on(menu: Menu) -> World {
         let mut world = opened(8);
@@ -1479,7 +1547,7 @@ mod tests {
 
     #[test]
     fn word_of_a_newer_release_is_drawn_on_every_screen_and_only_when_there_is_one() {
-        for menu in [Menu::Characters, Menu::Races, Menu::Classes] {
+        for menu in BEFORE_A_RUN {
             let mut world = opened_on(menu);
             for (w, h) in WINDOWS {
                 let quads = |world: &World| {
@@ -1495,6 +1563,10 @@ mod tests {
                     Menu::Characters => {
                         let screen = &session.characters;
                         screen.draw(&mut alone, &session.listing, save::now());
+                    }
+                    Menu::Leaderboard => {
+                        let screen = &session.leaderboard;
+                        screen.draw(&mut alone, &session.past_runs, save::now());
                     }
                     Menu::Races => session.races.draw(&mut alone),
                     Menu::Classes => session.classes.draw(&mut alone, &world.class_info()),
@@ -1520,7 +1592,7 @@ mod tests {
     fn the_version_and_word_of_a_newer_one_are_whole_and_clear_of_every_screen() {
         use crate::{class_ui::ClassLayout, saves_ui::SavesLayout};
         for size in WINDOWS {
-            for menu in [Menu::Characters, Menu::Races, Menu::Classes] {
+            for menu in BEFORE_A_RUN {
                 let ((w, h), _) = fitted(size, menu.least());
                 let (text, r) = update_line(&TownFrame::new(w, h), &longest_word().line());
                 assert_eq!(text, longest_word().line(), "{menu:?} {size:?}");
@@ -1534,8 +1606,13 @@ mod tests {
                         let f = &l.frame;
                         let hints = f.hints(saves_ui::SAVES_HINTS, saves_ui::SAVES_HINTS_SHORT);
                         let hints = f.hints_rect(hints);
-                        let parts = vec![l.list.plate, l.new, l.settings, l.quit, f.status, hints];
+                        let mut parts = vec![l.list.plate, f.status, hints];
+                        parts.extend([l.new, l.leaderboard, l.settings, l.quit]);
                         (f.panel, f.k(), parts)
+                    }
+                    Menu::Leaderboard => {
+                        let f = TownFrame::new(w, h);
+                        (f.panel, f.k(), vec![f.content, f.status])
                     }
                     Menu::Races => {
                         let l = ClassLayout::new(w, h);
