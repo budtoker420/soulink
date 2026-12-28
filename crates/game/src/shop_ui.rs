@@ -1,9 +1,10 @@
 //! The merchant's screen in [Town] (spec 4.1b): the merchant's goods beside
 //! the player's own, to buy and to sell. The rules are [`crate::shop`].
 //!
-//! Left: the merchant's goods, a row each (the item's icon in its rarity's
-//! colour, its name, what it is and its price, in red when the purse cannot
-//! meet it), scrolling when there are more than fit. Right: the player's
+//! Left, under two tabs: the merchant's goods, or what the player has sold
+//! this visit, to be bought back ([`Shelf`]). A row each (the item's icon in
+//! its rarity's colour, its name, what it is and its price, in red when the
+//! purse cannot meet it), scrolling when there are more than fit. Right: the player's
 //! pack and belt, and, when there is room, what they wear. In the header:
 //! the purse. Along the bottom, as on the inventory screen: a status bar
 //! naming what is selected or under the mouse and its price, then the key
@@ -11,8 +12,8 @@
 //! it.
 //!
 //! The arrows move within a side and cross to the other at its edge; Space
-//! crosses too. Enter buys the selected goods or sells the selected thing
-//! of the player's. A click picks something; a second click on it, or a
+//! crosses too, and Tab goes to the other tab. Enter buys the selected goods
+//! or sells the selected thing of the player's. A click picks something; a second click on it, or a
 //! right click, buys or sells it. What is worn is not sold here.
 //!
 //! The frame both town screens share ([`TownFrame`]: the panel, the header
@@ -549,6 +550,8 @@ const GOODS_PITCH: f32 = 52.0;
 /// pack takes more columns (and fewer rows) on a short window only while
 /// the list keeps this much.
 const MIN_LIST_W: f32 = 220.0;
+/// The widest one of the tabs over the list gets.
+const TAB_W: f32 = 180.0;
 /// The gap between the two sides, with the divider in its middle.
 const SIDE_GAP: f32 = 32.0;
 /// Most pack cells in a row, as on the inventory screen; and fewest, so the
@@ -594,7 +597,9 @@ fn least(size: (u32, u32)) -> (u32, u32) {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShopLayout {
     pub frame: TownFrame,
-    /// The merchant's goods.
+    /// The tabs over the list, in [`Shelf::ALL`] order.
+    pub tabs: [Rect; Shelf::ALL.len()],
+    /// The rows of the tab that is open.
     pub list: ListLayout,
     /// Pack cells in a row: 10 at the design size, more on a short window.
     pub pack_cols: usize,
@@ -615,8 +620,9 @@ pub enum ShopHit {
     Close,
     ScrollUp,
     ScrollDown,
-    /// The merchant's goods, by index into the stock.
-    Goods(usize),
+    Tab(Shelf),
+    /// A row of the list, by index into what its tab holds.
+    Row(usize),
     /// One of the player's cells.
     Own(Place),
 }
@@ -678,9 +684,14 @@ impl ShopLayout {
 
         let list_plate = Rect::new(c.x, c.y + head, left_w, c.bottom() - c.y - head);
         let list = ListLayout::new(list_plate, GOODS_ROW, GOODS_PITCH, k);
+        let tab_w = (left_w / 2.0).min(TAB_W * k).floor();
+        let tabs = std::array::from_fn(|i| {
+            Rect::new(c.x + i as f32 * tab_w, c.y, tab_w - 2.0 * k, head - 2.0 * k)
+        });
         let divider = Rect::new((c.x + left_w + gap / 2.0).round(), c.y, k, c.h);
         Self {
             frame,
+            tabs,
             list,
             pack_cols: cols,
             pack_plate,
@@ -717,11 +728,14 @@ impl ShopLayout {
         pack.chain(belt).chain(worn)
     }
 
-    /// What is under `pos`, with the goods list scrolled by `scroll` and
-    /// `len` long.
+    /// What is under `pos`, with the open tab's list scrolled by `scroll`
+    /// and `len` long.
     pub fn hit(&self, pos: Vec2, scroll: usize, len: usize) -> Option<ShopHit> {
         if self.frame.close.contains(pos) {
             return Some(ShopHit::Close);
+        }
+        if let Some(i) = self.tabs.iter().position(|r| r.contains(pos)) {
+            return Some(ShopHit::Tab(Shelf::ALL[i]));
         }
         if self.list.up.contains(pos) {
             return Some(ShopHit::ScrollUp);
@@ -730,7 +744,7 @@ impl ShopLayout {
             return Some(ShopHit::ScrollDown);
         }
         if let Some(i) = self.list.hit(pos, scroll, len) {
-            return Some(ShopHit::Goods(i));
+            return Some(ShopHit::Row(i));
         }
         self.cells()
             .find(|(_, r)| r.contains(pos))
@@ -785,10 +799,47 @@ pub struct ShopOutcome {
     pub heard: Option<Cue>,
 }
 
+/// What the keeper's side of the counter shows: one of its two tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shelf {
+    /// Their own goods.
+    ForSale,
+    /// What the player has sold them this visit, the latest first.
+    Buyback,
+}
+
+impl Shelf {
+    /// Both, as the tabs stand from the left.
+    pub const ALL: [Shelf; 2] = [Shelf::ForSale, Shelf::Buyback];
+
+    /// What its tab says, before how many it holds.
+    fn name(self) -> &'static str {
+        match self {
+            Shelf::ForSale => "For sale",
+            Shelf::Buyback => "Buyback",
+        }
+    }
+
+    fn items(self, stock: &Stock) -> &[Item] {
+        match self {
+            Shelf::ForSale => &stock.items,
+            Shelf::Buyback => &stock.sold,
+        }
+    }
+
+    /// Its row `i`.
+    fn focus(self, i: usize) -> ShopFocus {
+        match self {
+            Shelf::ForSale => ShopFocus::Goods(i),
+            Shelf::Buyback => ShopFocus::Sold(i),
+        }
+    }
+}
+
 /// The two sides of the counter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
-    /// The merchant's goods.
+    /// The keeper's: the open tab.
     Goods,
     /// The player's pack, belt and what they wear.
     Own,
@@ -799,6 +850,8 @@ pub enum Side {
 pub enum ShopFocus {
     /// The merchant's goods, by index into the stock.
     Goods(usize),
+    /// What the merchant was sold, by index into [`Stock::sold`].
+    Sold(usize),
     /// One of the player's cells.
     Own(Place),
 }
@@ -809,11 +862,12 @@ pub struct ShopScreen {
     /// Who is across the counter: whose prices and words these are.
     keeper: Keeper,
     side: Side,
-    /// The selected goods, and the selected cell of the player's: each side
-    /// keeps its own, so crossing back finds it again.
+    shelf: Shelf,
+    /// The selected row of the open tab, and the selected cell of the
+    /// player's: each side keeps its own, so crossing back finds it again.
     goods: usize,
     own: Place,
-    /// The first of the goods on show.
+    /// The first of the open tab's rows on show.
     scroll: usize,
     notice: Notice,
     /// What is under the mouse, while the mouse is the latest thing used.
@@ -847,6 +901,7 @@ impl ShopScreen {
         Self {
             keeper,
             side: Side::Goods,
+            shelf: Shelf::ForSale,
             goods: 0,
             own: Place::Backpack(0),
             scroll: 0,
@@ -860,10 +915,21 @@ impl ShopScreen {
     }
 
     /// Call as the screen opens: it is kept while closed, and must not
-    /// remember where the mouse was.
+    /// remember where the mouse was. It opens on what is for sale.
     pub fn opened(&mut self) {
+        self.open_tab(Shelf::ForSale);
         self.cursor = None;
         self.keyboard_used();
+    }
+
+    /// Opens a tab, at its top. Does nothing if it is open already.
+    fn open_tab(&mut self, shelf: Shelf) {
+        if self.shelf != shelf {
+            self.shelf = shelf;
+            (self.goods, self.scroll) = (0, 0);
+            self.hovered = None;
+            self.clicked = None;
+        }
     }
 
     /// The keyboard takes over from the mouse, wherever that rests.
@@ -881,7 +947,7 @@ impl ShopScreen {
     /// The keyboard selection.
     pub fn focus(&self) -> ShopFocus {
         match self.side {
-            Side::Goods => ShopFocus::Goods(self.goods),
+            Side::Goods => self.shelf.focus(self.goods),
             Side::Own => ShopFocus::Own(self.own),
         }
     }
@@ -903,7 +969,7 @@ impl ShopScreen {
         }
     }
 
-    /// The first of the goods on show.
+    /// The first of the open tab's rows on show.
     #[cfg(test)]
     pub fn scroll(&self) -> usize {
         self.scroll
@@ -917,6 +983,12 @@ impl ShopScreen {
     fn select(&mut self, focus: ShopFocus) {
         match focus {
             ShopFocus::Goods(i) => {
+                self.open_tab(Shelf::ForSale);
+                self.side = Side::Goods;
+                self.goods = i;
+            }
+            ShopFocus::Sold(i) => {
+                self.open_tab(Shelf::Buyback);
                 self.side = Side::Goods;
                 self.goods = i;
             }
@@ -940,7 +1012,7 @@ impl ShopScreen {
         } else {
             self.scroll.min(max_scroll(len, visible))
         };
-        if let Some(ShopFocus::Goods(i)) = self.hovered
+        if let Some(ShopFocus::Goods(i) | ShopFocus::Sold(i)) = self.hovered
             && i >= len
         {
             self.hovered = None;
@@ -982,9 +1054,18 @@ impl ShopScreen {
         let size = self.screen_size.get();
         let ((w, h), shrunk) = fitted(size, least(size));
         let layout = ShopLayout::new(w, h);
-        self.settle(&layout, stock.items.len(), false);
-
         let mut moved = false;
+        if input.tab {
+            self.open_tab(match self.shelf {
+                Shelf::ForSale => Shelf::Buyback,
+                Shelf::Buyback => Shelf::ForSale,
+            });
+            self.side = Side::Goods;
+            moved = true;
+        }
+        let len = self.shelf.items(stock).len();
+        self.settle(&layout, len, false);
+
         for (pressed, dir) in [
             (input.up, Dir::Up),
             (input.down, Dir::Down),
@@ -992,7 +1073,7 @@ impl ShopScreen {
             (input.right, Dir::Right),
         ] {
             if pressed {
-                self.step(&layout, stock.items.len(), dir);
+                self.step(&layout, len, dir);
                 moved = true;
             }
         }
@@ -1005,16 +1086,17 @@ impl ShopScreen {
         }
         if moved {
             self.keyboard_used();
-            self.settle(&layout, stock.items.len(), true);
+            self.settle(&layout, len, true);
         }
 
         // The mouse: hovering picks the status bar's subject; a click picks,
         // a second click or a right click trades.
-        let len = stock.items.len();
+        let visible = layout.list.visible();
         let mouse = input.cursor.map(|c| c / shrunk);
         let under = mouse.and_then(|c| layout.hit(c, self.scroll, len));
+        let shelf = self.shelf;
         let focus_of = |hit: Option<ShopHit>| match hit {
-            Some(ShopHit::Goods(i)) => Some(ShopFocus::Goods(i)),
+            Some(ShopHit::Row(i)) => Some(shelf.focus(i)),
             Some(ShopHit::Own(p)) => Some(ShopFocus::Own(p)),
             _ => None,
         };
@@ -1024,17 +1106,21 @@ impl ShopScreen {
         }
         self.mouse_used |= input.left_click || input.right_click;
         self.cursor = input.cursor;
-        let page = layout.list.visible().saturating_sub(1).max(1);
+        let page = visible.saturating_sub(1).max(1);
         match under {
             Some(ShopHit::Close) if input.left_click => {
                 out.close = true;
                 return out;
             }
+            Some(ShopHit::Tab(shelf)) if input.left_click => {
+                self.open_tab(shelf);
+                self.side = Side::Goods;
+            }
             Some(ShopHit::ScrollUp) if input.left_click => {
                 self.scroll = self.scroll.saturating_sub(page);
             }
             Some(ShopHit::ScrollDown) if input.left_click => {
-                self.scroll = (self.scroll + page).min(max_scroll(len, layout.list.visible()));
+                self.scroll = (self.scroll + page).min(max_scroll(len, visible));
             }
             Some(hit) if input.left_click || input.right_click => {
                 if let Some(focus) = focus_of(Some(hit)) {
@@ -1056,12 +1142,12 @@ impl ShopScreen {
             self.keyboard_used();
             self.trade(ch, stock, &mut out);
         }
-        self.settle(&layout, stock.items.len(), false);
+        self.settle(&layout, self.shelf.items(stock).len(), false);
         out
     }
 
-    /// Buys the selected goods, or sells the selected thing of the
-    /// player's, and says how it went.
+    /// Buys the selected goods, buys back the selected thing sold, or sells
+    /// the selected thing of the player's, and says how it went.
     fn trade(&mut self, ch: &mut Character, stock: &mut Stock, out: &mut ShopOutcome) {
         match self.focus() {
             ShopFocus::Goods(i) => {
@@ -1081,6 +1167,20 @@ impl ShopScreen {
                     }
                     Err(TradeError::CannotAfford) if traits::barters(ch) => {
                         self.refuse(out, barter::SHORT);
+                    }
+                    Err(e) => self.refuse(out, e.message()),
+                }
+            }
+            ShopFocus::Sold(i) => {
+                let had = ch.currency;
+                match self.keeper.buy_back(ch, stock, i) {
+                    Ok(place) => {
+                        let paid = had - ch.currency;
+                        out.spent += paid;
+                        let back = ch.inventory.get(place);
+                        out.heard = back.map(|it| handle_cue(it, Handling::Traded));
+                        let name = back.map_or("it", |it| it.name.as_str());
+                        self.notice.say(format!("Bought back {name} for {paid}"));
                     }
                     Err(e) => self.refuse(out, e.message()),
                 }
@@ -1145,38 +1245,32 @@ impl ShopScreen {
             ch.currency,
         );
 
-        // The goods.
-        let len = stock.items.len();
+        // The open tab.
+        let items = self.shelf.items(stock);
+        let len = items.len();
         // The list may have scrolled further than a redrawn, longer list
         // shows; keep to what there is.
         let scroll = self.scroll.min(max_scroll(len, l.list.visible()));
-        let note = match len {
-            0 => "Sold out".to_string(),
-            1 => "1 for sale".to_string(),
-            n => format!("{n} for sale"),
-        };
+        for (shelf, r) in Shelf::ALL.into_iter().zip(l.tabs) {
+            draw_tab(f, ui, r, shelf, stock, shelf == self.shelf);
+        }
         let lp = l.list.plate;
-        f.draw_heading(
-            ui,
-            lp.x,
-            lp.right(),
-            lp.y - HEAD_H * k,
-            self.keeper.def().goods,
-            Some((&note, DIM_TEXT)),
-        );
         l.list.draw_frame(ui, k, scroll, len);
         if len == 0 {
             let c = lp.center();
             let b = f.body();
-            b.draw_centered(ui, c.x, c.y - b.height() / 2.0, FAINT, "Nothing for sale");
+            let none = match self.shelf {
+                Shelf::ForSale => "Sold out",
+                Shelf::Buyback => "Nothing to buy back",
+            };
+            b.draw_centered(ui, c.x, c.y - b.height() / 2.0, FAINT, none);
         }
-        let means = barter::means(ch);
         for (i, row) in l.list.rows.iter().enumerate() {
             let index = scroll + i;
-            let Some(item) = stock.items.get(index) else {
+            let Some(item) = items.get(index) else {
                 break;
             };
-            let price = self.keeper.asks(stock, item);
+            let (price, means) = asked(self.keeper, ch, stock, self.shelf, item);
             let says = if stock.is_unknown(item) {
                 black_market::sort_of(item)
             } else {
@@ -1225,8 +1319,8 @@ impl ShopScreen {
         f.draw_status(ui, text, self.notice.text(), None);
         f.draw_hints(ui, SHOP_HINTS, SHOP_HINTS_SHORT);
         let rect_of = |focus: ShopFocus| match focus {
-            ShopFocus::Goods(i) if i < len => l.list.row(scroll, i),
-            ShopFocus::Goods(_) => None,
+            ShopFocus::Goods(i) | ShopFocus::Sold(i) if i < len => l.list.row(scroll, i),
+            ShopFocus::Goods(_) | ShopFocus::Sold(_) => None,
             ShopFocus::Own(p) => l.cell(p),
         };
         if let Some(r) = rect_of(self.focus()) {
@@ -1253,8 +1347,36 @@ impl ShopScreen {
 pub const WORN_NOT_SOLD: &str = "Take it off to sell it";
 
 /// The key hints, and a shorter line for a small window.
-pub const SHOP_HINTS: &str = "I/Esc close   Arrows move   Space other side   Enter buy/sell   Click twice or right click buy/sell";
-pub const SHOP_HINTS_SHORT: &str = "Esc close   Arrows move   Space other side   Enter buy/sell";
+pub const SHOP_HINTS: &str = "I/Esc close   Arrows move   Space other side   Tab buyback   Enter buy/sell   Click twice or right click buy/sell";
+pub const SHOP_HINTS_SHORT: &str =
+    "Esc close   Arrows move   Space other side   Tab buyback   Enter buy/sell";
+
+/// What is asked for `item`, on `shelf`, and what `ch` has to meet it with:
+/// treasure counts for goods, and only coin buys a thing back.
+fn asked(keeper: Keeper, ch: &Character, stock: &Stock, shelf: Shelf, item: &Item) -> (u64, u64) {
+    match shelf {
+        Shelf::ForSale => (keeper.asks(stock, item), barter::means(ch)),
+        Shelf::Buyback => (keeper.sell_price(item).unwrap_or(0), ch.currency),
+    }
+}
+
+/// A tab over the list: its name and how many it holds, bright when it is
+/// `open`.
+fn draw_tab(f: &TownFrame, ui: &mut Ui, r: Rect, shelf: Shelf, stock: &Stock, open: bool) {
+    let k = f.k();
+    trim::button(ui, r, k, open);
+    let text = format!("{} {}", shelf.name(), shelf.items(stock).len());
+    // Both in the same lettering, whatever each holds.
+    let longest = format!("{} 99", Shelf::ForSale.name());
+    let lt = if f.body().width(&longest) <= r.w - 8.0 * k {
+        f.body()
+    } else {
+        f.label()
+    };
+    let color = if open { SHEEN } else { DIM_TEXT };
+    let c = r.center();
+    lt.draw_centered(ui, c.x, (c.y - lt.height() / 2.0).round(), color, &text);
+}
 
 /// One of the merchant's goods: its well and icon, its name in its
 /// rarity's colour, what it `says` it is, and its price, red when the purse
@@ -1322,12 +1444,28 @@ fn card_for(
             if stock.is_unknown(item) {
                 return Some(inv::unknown_card(&f.kit, item, at, bounds));
             }
-            let standing = goods_standing(ch, item, depth);
-            let thief = traits::shunned(ch);
-            Some(inv::item_card(&f.kit, item, thief, &standing, at, bounds))
+            Some(goods_card(f, ch, item, depth, at, bounds))
+        }
+        ShopFocus::Sold(i) => {
+            let item = stock.sold.get(i)?;
+            Some(goods_card(f, ch, item, depth, at, bounds))
         }
         ShopFocus::Own(place) => inv::place_card(&f.kit, ch, place, depth, at, bounds),
     }
+}
+
+/// The card of a known `item` on the keeper's side of the counter.
+fn goods_card(
+    f: &TownFrame,
+    ch: &Character,
+    item: &Item,
+    depth: u32,
+    at: Rect,
+    bounds: Rect,
+) -> inv::ItemCard {
+    let standing = goods_standing(ch, item, depth);
+    let thief = traits::shunned(ch);
+    inv::item_card(&f.kit, item, thief, &standing, at, bounds)
 }
 
 /// What the status bar says about `focus`, dealing with the merchant.
@@ -1353,6 +1491,17 @@ fn status_for(keeper: Keeper, ch: &Character, stock: &Stock, focus: ShopFocus) -
             None => {
                 let name = keeper.def().name.to_string();
                 let left = "Nothing left for sale".to_string();
+                return (name, DIM_TEXT, left, Vec::new());
+            }
+        },
+        ShopFocus::Sold(i) => match stock.sold.get(i) {
+            Some(item) => {
+                let (price, held) = asked(keeper, ch, stock, Shelf::Buyback, item);
+                (Cow::Borrowed(item), cost_note("Buy back for", price, held))
+            }
+            None => {
+                let name = keeper.def().name.to_string();
+                let left = "What you sell can be bought back until you leave town".to_string();
                 return (name, DIM_TEXT, left, Vec::new());
             }
         },
@@ -1406,7 +1555,7 @@ fn barter_note(
         ShopFocus::Own(_) if item.is_valuable() => {
             format!("Pays for {} of anyone's goods", shop::value(item))
         }
-        ShopFocus::Own(_) => String::new(),
+        ShopFocus::Own(_) | ShopFocus::Sold(_) => String::new(),
     }
 }
 
@@ -1693,6 +1842,8 @@ mod tests {
                 ("list".into(), l.list.plate),
                 ("pack".into(), l.pack_plate),
                 ("belt".into(), l.belt_plate),
+                ("for sale".into(), l.tabs[0]),
+                ("buyback".into(), l.tabs[1]),
             ];
             if let Some(wp) = l.worn_plate {
                 parts.push(("worn".into(), wp));
@@ -1793,7 +1944,7 @@ mod tests {
             for scroll in [0, 3] {
                 for (i, r) in l.list.rows.iter().enumerate() {
                     let hit = l.hit(r.center(), scroll, len);
-                    assert_eq!(hit, Some(ShopHit::Goods(scroll + i)), "{w}x{h}");
+                    assert_eq!(hit, Some(ShopHit::Row(scroll + i)), "{w}x{h}");
                 }
             }
             // Rows past the end of the list are not there.
@@ -1801,6 +1952,9 @@ mod tests {
             for (p, r) in l.cells() {
                 assert_eq!(l.hit(r.center(), 0, len), Some(ShopHit::Own(p)));
                 assert_eq!(l.cell(p), Some(r));
+            }
+            for (shelf, r) in Shelf::ALL.into_iter().zip(l.tabs) {
+                assert_eq!(l.hit(r.center(), 0, len), Some(ShopHit::Tab(shelf)));
             }
             assert_eq!(l.hit(l.list.up.center(), 0, len), Some(ShopHit::ScrollUp));
             assert_eq!(
@@ -2003,24 +2157,93 @@ mod tests {
     #[test]
     fn what_is_sold_can_be_bought_back() {
         let mut ch = shopper(0);
-        let mut stock = Stock::default();
+        let mut stock = stock_of(3, Class::Ranger);
+        let goods = stock.items.clone();
         let mut s = ShopScreen::new();
+        let enter = press(|i| i.activate = true);
         s.select(ShopFocus::Own(Place::Backpack(0)));
         let sword = ch.inventory.get(Place::Backpack(0)).cloned().unwrap();
-        let out = s.update(&mut ch, &mut stock, &press(|i| i.activate = true), 0.016);
-        assert_eq!(stock.items, vec![sword.clone()]);
-        assert_eq!(ch.currency, out.earned);
-        // A coin short of the asking price...
-        ch.currency = shop::buy_price(&sword) - 1;
-        s.select(ShopFocus::Goods(0));
-        s.update(&mut ch, &mut stock, &press(|i| i.activate = true), 0.016);
-        assert_eq!(stock.items.len(), 1);
+        let paid = s.update(&mut ch, &mut stock, &enter, 0.016).earned;
+        assert_eq!(stock.sold, [sword.clone()]);
+        // Tab goes over to it; its price is what was paid.
+        s.update(&mut ch, &mut stock, &press(|i| i.tab = true), 0.016);
+        assert_eq!(s.focus(), ShopFocus::Sold(0));
+        let (name, _, _, tag) = status(&ch, &stock, s.focus());
+        assert_eq!(name, sword.name);
+        assert_eq!(tag, [(format!("Buy back for {paid}"), GOLD)]);
+        // A coin short of it nothing happens...
+        ch.currency = paid - 1;
+        assert_eq!(status(&ch, &stock, s.focus()).3[0].1, BAD);
+        s.update(&mut ch, &mut stock, &enter, 0.016);
+        assert_eq!(s.message(), Some(TradeError::CannotAfford.message()));
+        assert_eq!(stock.sold.len(), 1);
         // ...until the purse holds it.
-        ch.currency = shop::buy_price(&sword);
-        let out = s.update(&mut ch, &mut stock, &press(|i| i.activate = true), 0.016);
-        assert_eq!(out.spent, shop::buy_price(&sword));
-        assert!(stock.items.is_empty());
+        ch.currency = paid;
+        let out = s.update(&mut ch, &mut stock, &enter, 0.016);
+        assert_eq!((out.spent, ch.currency), (paid, 0));
+        assert!(s.message().unwrap().starts_with("Bought back "));
+        assert!(stock.sold.is_empty());
+        assert_eq!(stock.items, goods);
         assert!(ch.inventory.items().any(|(_, it)| it.id == sword.id));
+        // Nothing left there; Tab goes back to what is for sale.
+        s.update(&mut ch, &mut stock, &enter, 0.016);
+        assert_eq!(s.message(), Some(TradeError::Nothing.message()));
+        s.update(&mut ch, &mut stock, &press(|i| i.tab = true), 0.016);
+        assert_eq!(s.focus(), ShopFocus::Goods(0));
+    }
+
+    #[test]
+    fn the_tabs_open_by_the_mouse_and_a_click_on_one_never_counts_on_the_other() {
+        for (w, h) in SIZES.into_iter().chain(SMALL) {
+            let mut ch = shopper(100_000);
+            let mut stock = stock_of(12, Class::Ranger);
+            stock.sold = stock_of(4, Class::Mage).items;
+            let mut s = ShopScreen::new();
+            drawn(&s, &ch, &stock, w, h);
+            let (laid, k) = laid_out((w, h));
+            let l = ShopLayout::new(laid.0, laid.1);
+            let on = |r: Rect| r.center() * k;
+            let row = on(l.list.rows[1]);
+            let mut clicked = |s: &mut ShopScreen, at: Vec2| {
+                s.update(&mut ch, &mut stock, &click(at, true), 0.016).spent
+            };
+            assert_eq!(clicked(&mut s, row), 0);
+            assert_eq!(clicked(&mut s, on(l.tabs[1])), 0);
+            assert_eq!(s.focus(), ShopFocus::Sold(0), "{w}x{h}");
+            assert_eq!(clicked(&mut s, row), 0, "{w}x{h}: the first click here");
+            assert_eq!(s.focus(), ShopFocus::Sold(1));
+            assert!(clicked(&mut s, row) > 0, "{w}x{h}");
+            assert_eq!(clicked(&mut s, on(l.tabs[0])), 0);
+            assert_eq!(s.focus(), ShopFocus::Goods(0));
+            assert_eq!((stock.items.len(), stock.sold.len()), (12, 3));
+            // It opens on what is for sale, whatever was open last.
+            s.update(&mut ch, &mut stock, &press(|i| i.tab = true), 0.016);
+            assert_eq!(s.focus(), ShopFocus::Sold(0));
+            s.opened();
+            assert_eq!(s.focus(), ShopFocus::Goods(0));
+        }
+    }
+
+    #[test]
+    fn treasure_is_not_counted_towards_buying_back() {
+        use crate::items::Valuable;
+        let mut ch = Character::new("Tester", Class::Rogue);
+        ch.run_trait = Some(traits::Trait::Barter);
+        let mut rng = Rng::new(4);
+        let mut ids = ItemIds::new();
+        let mut smith = Smith::new(&mut rng, &mut ids, Class::Rogue, 9);
+        ch.inventory
+            .add(smith.valuable_of(Valuable::Circlet, Rarity::Epic))
+            .unwrap();
+        let stock = Stock {
+            sold: vec![smith.weapon(WeaponKind::Dagger, Rarity::Rare)],
+            ..Stock::default()
+        };
+        let sold = ShopFocus::Sold(0);
+        let (_, _, said, tag) = status(&ch, &stock, sold);
+        assert_eq!(said, "");
+        assert!(tag[0].0.ends_with("short") && tag[0].1 == BAD);
+        assert!(handed_over(Keeper::Merchant, &ch, &stock, sold).is_empty());
     }
 
     #[test]
@@ -2377,6 +2600,10 @@ mod tests {
             let f = &l.frame;
             // The hints along the bottom.
             let hints = f.hints(SHOP_HINTS, SHOP_HINTS_SHORT);
+            for shelf in Shelf::ALL {
+                let text = format!("{} 99", shelf.name());
+                assert!(f.label().width(&text) <= l.tabs[0].w - 8.0 * f.k());
+            }
             assert!(f.label().width(hints) <= f.status.w, "{w}x{h}");
             assert!(f.panel.encloses(&f.hints_rect(hints)));
             // A purse of a billion fits at the names' size.
@@ -2417,10 +2644,14 @@ mod tests {
             let mut ch = shopper(37);
             let mut stock = stock_of(15, Class::Ranger);
             stock.items.push(long.clone());
+            stock.sold.push(long.clone());
             let mut s = ShopScreen::new();
             let empty = drawn(&s, &ch, &Stock::default(), w, h);
             assert!(empty > 300, "{w}x{h}");
             assert!(drawn(&s, &ch, &stock, w, h) > empty);
+            s.open_tab(Shelf::Buyback);
+            assert!(drawn(&s, &ch, &stock, w, h) > drawn(&s, &ch, &Stock::default(), w, h));
+            s.open_tab(Shelf::ForSale);
             // Scrolled to the end, on the player's side with a message, and
             // the mouse on something else.
             for _ in 0..20 {

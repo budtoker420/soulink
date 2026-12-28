@@ -1271,8 +1271,8 @@ mod in_the_world {
         let before_sale = world.character.currency;
         ticks(&mut world, &[KeyCode::Enter], 1);
         let stock = &world.town.as_ref().unwrap().stock;
-        if stock.items.len() == goods {
-            let sold = stock.items.last().unwrap();
+        assert_eq!(stock.items.len(), goods - 1);
+        if let Some(sold) = stock.sold.first() {
             let paid = crate::shop::sell_price(sold);
             assert_eq!(world.character.currency, before_sale + paid);
             assert!(paid < crate::shop::buy_price(sold), "no coin from nothing");
@@ -1323,11 +1323,11 @@ mod in_the_world {
         assert_eq!(world.character.currency, coin + dear);
         assert_eq!(world.coin_feed.change, dear as i64);
         assert!(world.character.inventory.get(pack[0]).is_none());
-        // It joins the jeweller's goods, not the merchant's.
+        // The jeweller has it to be bought back, not the merchant.
         let town = world.town.as_ref().unwrap();
-        assert_eq!(town.jewels.items.len(), goods + 1);
-        assert_eq!(town.jewels.items.last(), Some(&goblet));
-        assert!(town.stock.items.iter().all(|i| i.id != goblet.id));
+        assert_eq!(town.jewels.items.len(), goods);
+        assert_eq!(town.jewels.sold, [goblet]);
+        assert!(town.stock.sold.is_empty());
         // A sword is not the jeweller's trade: it stays, and nothing is
         // paid.
         let sword = town

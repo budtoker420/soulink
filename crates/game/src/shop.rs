@@ -69,8 +69,6 @@ pub struct KeeperDef {
     pub name: &'static str,
     /// A few words under it on what they do.
     pub trade: &'static str,
-    /// The heading over their goods.
-    pub goods: &'static str,
     /// What they pay for `item`, as a share of its worth (a numerator and a
     /// divisor), or `None` for what they will not take.
     pub pays: fn(&Item) -> Option<(u64, u64)>,
@@ -95,7 +93,6 @@ impl Keeper {
             Self::Merchant => &KeeperDef {
                 name: "Merchant",
                 trade: "Buys and sells",
-                goods: "Goods",
                 pays: |_| Some((1, SELL_DIVISOR)),
                 refusal: "The merchant has no use for that",
                 markup: (GEAR_MARKUP, 1),
@@ -105,7 +102,6 @@ impl Keeper {
             Self::Jeweller => &KeeperDef {
                 name: "Jeweller",
                 trade: "Buys jewellery dear",
-                goods: "Jewellery",
                 pays: |item| match item.kind {
                     ItemKind::Valuable(_) => Some(JEWELLER_VALUABLE),
                     ItemKind::Amulet | ItemKind::Ring | ItemKind::Trinket => Some(JEWELLER_WORN),
@@ -119,7 +115,6 @@ impl Keeper {
             Self::Smuggler => &KeeperDef {
                 name: "Black Market",
                 trade: "No names, no questions",
-                goods: "Goods",
                 pays: |item| {
                     Some(match item.kind {
                         ItemKind::Valuable(_) => SMUGGLER_VALUABLE,

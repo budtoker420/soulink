@@ -577,6 +577,8 @@ pub struct ScreenInput {
     pub right_click: bool,
     /// A Shift key is down: a right click drops instead.
     pub shift: bool,
+    /// The trade screen: over to its other tab.
+    pub tab: bool,
 }
 
 impl ScreenInput {
@@ -597,6 +599,7 @@ impl ScreenInput {
             left_click: input.mouse_pressed(MouseButton::Left),
             right_click: input.mouse_pressed(MouseButton::Right),
             shift: input.is_held(KeyCode::ShiftLeft) || input.is_held(KeyCode::ShiftRight),
+            tab: any(&[KeyCode::Tab]),
         }
     }
 }
