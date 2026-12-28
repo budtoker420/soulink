@@ -3102,6 +3102,205 @@ pub(crate) mod in_the_world {
             }
         }
 
+        /// What a minute of fighting comes to against four at a time on the
+        /// floor at `depth`, by someone who swings when they can, dodges
+        /// half the blows they see coming and blocks some of the rest, and
+        /// uses both skills whenever there is a use for them: the damage
+        /// dealt a second, the maximum healths lost a minute, and how often
+        /// the passive with `sigil` was told of in that time. `ch` has
+        /// nothing worn that answers, and with `rules` false no rules either.
+        fn waged(
+            ch: &Character,
+            rules: bool,
+            sigil: Option<crate::sigils::Sigil>,
+            seed: u64,
+            depth: u32,
+        ) -> [f32; 3] {
+            use crate::{
+                combat::{Attack, Combat, Controls, DEATH_TIME, Enemy, Event, Mind, Swing},
+                grid::AsciiGrid,
+                skills::SLOTS,
+                world::World,
+            };
+            use engine::glam::Vec2;
+            const DT: f32 = 1.0 / 60.0;
+            const SECONDS: f32 = 60.0;
+            let mut told = 0;
+            let wall = "#################";
+            let mut rows = vec![wall];
+            rows.extend(["#...............#"; 15]);
+            rows.push(wall);
+            let grid = AsciiGrid::new(&rows);
+            let middle = Vec2::splat(8.5);
+            let mut world = World::with_class(Run::new(seed), ch.class);
+            world.character = ch.clone();
+            world.apply_gear();
+            let mut c = Combat::new();
+            c.fighter = world.combat.fighter.clone();
+            c.fighter.gear = crate::enchants::Gear::NONE;
+            if !rules {
+                c.fighter.take_rules(std::iter::empty());
+            }
+            c.fighter.rise();
+            let mut rng = Rng::new(seed ^ 0x5eed);
+            let (mut pos, mut dealt, mut lost, mut events) = (middle, 0.0, 0.0, Vec::new());
+            // What is done about the blow each enemy has begun.
+            let (mut swings, mut held, mut answer) = (0u32, 0.0, 0.0);
+            for tick in 0..(SECONDS / DT) as u32 {
+                c.enemies
+                    .retain(|e| !matches!(e.mind, Mind::Dying { t } if t > DEATH_TIME));
+                while c.enemies.iter().filter(|e| e.is_alive()).count() < 4 {
+                    let kind = *rng.pick(&[
+                        EnemyKind::Skeleton,
+                        EnemyKind::Ghoul,
+                        EnemyKind::Skeleton,
+                        EnemyKind::Wight,
+                    ]);
+                    let way = Vec2::from_angle(rng.range(0.0, std::f32::consts::TAU));
+                    let at = (pos + way * 5.0).clamp(Vec2::splat(1.6), Vec2::splat(15.4));
+                    let mut e = Enemy::new(kind, rng.chance(0.1), depth, at);
+                    e.loot_seed = rng.next_u64();
+                    e.mind = Mind::Chasing;
+                    c.enemies.push(e);
+                }
+                let living = c.enemies.iter().filter(|e| e.is_alive());
+                let near = living
+                    .min_by(|a, b| {
+                        a.pos
+                            .distance_squared(pos)
+                            .total_cmp(&b.pos.distance_squared(pos))
+                    })
+                    .unwrap();
+                let (toward, far) = (
+                    (near.pos - pos).normalize_or(Vec2::NEG_Y),
+                    near.pos.distance(pos) - near.stats.radius,
+                );
+                let coming = c.enemies.iter().any(|e| {
+                    matches!(e.mind, Mind::WindingUp { t } if e.stats.windup - t < 0.12)
+                        && e.pos.distance(pos) < 2.5
+                });
+                if !coming {
+                    answer = rng.unit();
+                }
+                let melee = c.fighter.weapon.attack == Attack::Melee;
+                let ready = c.fighter.swing == Swing::Ready;
+                let mut controls = Controls::tap(ready && (!melee || far < c.fighter.weapon.reach));
+                // Every fourth swing is a heavy, held a third of a second.
+                if melee && (held > 0.0 || controls.attack_pressed && swings % 4 == 3) {
+                    held += DT;
+                    controls.attack_held = held < 0.35;
+                    if !controls.attack_held {
+                        held = 0.0;
+                    }
+                }
+                swings += u32::from(controls.attack_pressed);
+                if coming && answer < 0.5 {
+                    controls.dodge = true;
+                    controls.move_dir = toward.perp();
+                } else if coming && answer < 0.75 {
+                    controls.guard = true;
+                } else if tick % 7 == 0 {
+                    let slot = (tick as usize / 7) % SLOTS;
+                    let usable = c.fighter.skills[slot].is_some_and(|skill| {
+                        c.fighter.cooldowns[slot] <= 0.0
+                            && far < 3.0
+                            && !c.lacking(&grid, skill, pos, toward)
+                    });
+                    controls.skill = usable.then_some(slot);
+                }
+                // Steel closes in, and everyone else stands their ground.
+                if melee && far > 0.7 && controls.move_dir == Vec2::ZERO {
+                    controls.move_dir = toward;
+                    pos += toward * 3.0 * DT;
+                }
+                let before: Vec<f32> = c.enemies.iter().map(|e| e.health.max(0.0)).collect();
+                let health = c.fighter.health;
+                c.tick(&grid, &mut pos, toward, controls, DT, &mut events);
+                told += events
+                    .drain(..)
+                    .filter(|e| matches!(e, Event::Perk { sigil: s, .. } if Some(*s) == sigil))
+                    .count();
+                pos = pos.clamp(Vec2::splat(1.4), Vec2::splat(15.6));
+                for (e, was) in c.enemies.iter().zip(before) {
+                    dealt += (was - e.health.max(0.0)).max(0.0);
+                }
+                // Healing counts for as much as not being hurt.
+                lost += (health - c.fighter.health.max(0.0)) / c.fighter.max_health;
+                if c.fighter.is_dead() {
+                    c.fighter.rise();
+                }
+            }
+            [dealt / SECONDS, lost, told as f32]
+        }
+
+        #[test]
+        #[ignore = "prints what the passives' rules are worth in a fight; run it by name with --ignored --nocapture"]
+        fn what_the_rules_are_worth_table() {
+            const DEPTH: u32 = 12;
+            const FIGHTS: u64 = 48;
+            // `who` at level 20 with the first passives, and `pick` if any.
+            let learned = |who: Wearer, seed, pick: Option<&str>| {
+                let mut ch = kept_up_with(who, wields(who)[0], seed, 10);
+                ch.level = 20;
+                training::refresh(&mut ch);
+                for i in 0..ch.perks.len() {
+                    let def = training::def_of(&ch, i).unwrap();
+                    let known = def.level < training::PICK_LEVELS[0] || Some(def.key) == pick;
+                    ch.perks[i].state = if known {
+                        PerkState::Trained
+                    } else {
+                        PerkState::Trainable
+                    };
+                }
+                ch
+            };
+            let worth = |who, pick: Option<&training::PerkDef>, rules| {
+                let mut sum = [0.0; 3];
+                for seed in 1..=FIGHTS {
+                    let ch = learned(who, seed, pick.map(|def| def.key));
+                    let sigil = pick.map(|def| def.sigil);
+                    for (sum, x) in sum.iter_mut().zip(waged(&ch, rules, sigil, seed, DEPTH)) {
+                        *sum += x / FIGHTS as f32;
+                    }
+                }
+                sum
+            };
+            let tables = std::thread::scope(|s| {
+                let of = |who: Wearer| {
+                    let plain = worth(who, None, false);
+                    let first = worth(who, None, true);
+                    let line = |name: &str, x: [f32; 3], y: [f32; 3]| {
+                        let share = |a: f32, b: f32| (a / b - 1.0) * 100.0;
+                        format!(
+                            "  {name:<20} deals {:>6.1} ({:>+4.0}%)  loses {:>5.2} ({:>+4.0}%)  told {:>5.1}\n",
+                            x[0],
+                            share(x[0], y[0]),
+                            x[1],
+                            share(x[1], y[1]),
+                            x[2]
+                        )
+                    };
+                    let mut out = format!("{:?}, {:?}\n", who.class, wields(who)[0]);
+                    out += &line("no rules", plain, plain);
+                    out += &line("those at 2 to 9", first, plain);
+                    for def in training::catalogue(who.class) {
+                        if def.level >= training::PICK_LEVELS[0] {
+                            out += &line(def.key, worth(who, Some(def), true), first);
+                        }
+                    }
+                    out
+                };
+                let all: Vec<_> = goers()
+                    .into_iter()
+                    .map(|who| s.spawn(move || of(who)))
+                    .collect();
+                all.into_iter()
+                    .map(|t| t.join().unwrap())
+                    .collect::<String>()
+            });
+            println!("\n{tables}");
+        }
+
         #[test]
         fn a_flintlock_s_shot_is_worth_a_few_blows_and_fells_nothing_whole() {
             use crate::flintlock;
