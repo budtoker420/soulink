@@ -30,7 +30,7 @@
 
 use std::cell::Cell;
 
-use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2, ui::fitted};
+use engine::{InputState, KeyCode, MouseButton, Ui, glam::Vec2, ui::fitted};
 
 use crate::{
     class_ui::{
@@ -38,6 +38,7 @@ use crate::{
         FOOT_H, FOOT_Y, GAP_WORDS, HEAD_H, LEAST, PICK_KEYS, PITCH, Piece, ROW_EMBLEM, ROW_GAP,
         SIDE, UP_KEYS, WHO_Y, Words,
     },
+    etching::{self, Mark},
     inventory_ui::{
         self as inv, BLOOD_BRIGHT, BONE, BRONZE_DK, CELL_EDGE, DIM_TEXT, FAINT, GOLD, GOOD, Rect,
         SELECT, SHEEN, leather_plate,
@@ -538,13 +539,8 @@ impl RaceScreen {
         leather_plate(ui, l.random, k);
         for (r, of) in l.races.into_iter().zip(Race::ALL) {
             class_ui::draw_row(ui, k, r, of == race, |ui, at, tint| {
-                let u = ROW_EMBLEM / sigils::GRID * k;
-                let style = if tint == Color::WHITE {
-                    Style::Full
-                } else {
-                    Style::Mono(DIM_TEXT)
-                };
-                sigils::draw(ui, of.def().sigil, at.x, at.y, u, style);
+                let mark = Mark::Sigil(of.def().sigil);
+                etching::draw(ui, mark, at.x, at.y, ROW_EMBLEM * k, tint, Style::Full);
             });
         }
 
