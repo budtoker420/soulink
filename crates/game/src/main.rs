@@ -331,6 +331,7 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
         || opts.race_select
         || opts.class_select
         || opts.saves
+        || opts.leaderboard
         || (!headless && opts.depth.is_none() && opts.pos.is_none());
     // Everything from here on but a printed map is drawn, and painting
     // what it is drawn with is the longest part of starting: it is set
@@ -665,11 +666,20 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
                     world.pause.show_settings();
                     world.pause.draw(&mut ui, &world.prefs.values);
                 }
+            } else if opts.leaderboard {
+                let runs = save::past_samples();
+                runs_ui::RunsScreen::new().draw(&mut ui, &runs, save::SAMPLE_NOW);
+                menu::draw_line(
+                    &mut ui,
+                    menu::Menu::Leaderboard,
+                    inventory_ui::DIM_TEXT,
+                    menu::VERSION,
+                );
             } else {
                 world.draw_ui(&mut ui);
             }
             if let Some(word) = &opts.update
-                && (opts.race_select || opts.class_select || opts.saves)
+                && (opts.race_select || opts.class_select || opts.saves || opts.leaderboard)
             {
                 update_ui::UpdateCard::default().draw(&mut ui, word);
             }

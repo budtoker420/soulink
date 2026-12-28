@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use crate::{race_ui, races::Race, tabs::Tab};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--page <stats|perks|bonuses>] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--name <name>] [--race <name>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--map-side] [--settings] [--lines <n>] [--race-select] [--class-select] [--saves] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--page <stats|perks|bonuses>] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--name <name>] [--race <name>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--map-side] [--settings] [--lines <n>] [--race-select] [--class-select] [--saves] [--leaderboard] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -146,10 +146,14 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --saves               with --screenshot: picture the characters screen
                         up over the town, listing made-up saves (the
                         player's own are never read headless)
-  --update <which>      with --race-select, --class-select or --saves: with
-                        the card that tells of a newer release up over it,
-                        made up: one that is out, being fetched (getting)
-                        or that failed; nothing is looked for
+  --leaderboard         with --screenshot: picture the leaderboard up over
+                        the town, listing made-up past runs (the player's
+                        own are never read headless)
+  --update <which>      with --race-select, --class-select, --saves or
+                        --leaderboard: with the card that tells of a newer
+                        release up over it, made up: one that is out, being
+                        fetched (getting) or that failed; nothing is looked
+                        for
   --light <which>       start with a torch (in the off hand) or a lantern
                         (at the belt) equipped, whatever was in its way
                         put in the pack; without a light of their own only
@@ -294,6 +298,7 @@ pub struct Options {
     pub race_select: bool,
     pub class_select: bool,
     pub saves: bool,
+    pub leaderboard: bool,
     /// What the card of a newer release tells, up over any of those.
     pub update: Option<crate::update::Word>,
     pub sounds: Option<PathBuf>,
@@ -409,6 +414,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--race-select" => opts.race_select = true,
             "--class-select" => opts.class_select = true,
             "--saves" => opts.saves = true,
+            "--leaderboard" => opts.leaderboard = true,
             "--update" => {
                 use crate::update::Word;
                 let version = "0.6.0".to_string();
@@ -686,7 +692,13 @@ mod tests {
         assert!(o.race_select && o.class_select && o.saves);
         let o = p(&[]).unwrap();
         assert!(!o.race_select && !o.class_select && !o.saves);
-        for flag in ["--race-select", "--class-select", "--saves"] {
+        assert!(p(&["--leaderboard"]).unwrap().leaderboard && !o.leaderboard);
+        for flag in [
+            "--race-select",
+            "--class-select",
+            "--saves",
+            "--leaderboard",
+        ] {
             assert!(USAGE.contains(&format!("\n  {flag} ")), "{flag}");
             assert!(USAGE.contains(&format!("[{flag}]")), "{flag}");
         }
