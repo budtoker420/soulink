@@ -36,6 +36,7 @@ use crate::{
     enchants::Enchant,
     gear::{Base, Make},
     items::{BackKind, Consumable, Item, ItemKind, OffHandKind, Rarity, WeaponKind},
+    races::Race,
     rng::Rng,
     skills::{Refusal, Skill},
     world::Used,
@@ -2278,6 +2279,33 @@ pub struct Body<'a> {
     pub worn: &'a dyn Fn() -> Option<Make>,
     /// Their share of health left, from 0 to 1.
     pub health: f32,
+    /// Whose voice they have.
+    pub race: Race,
+}
+
+/// `cue` as one of `race` is heard to make it, if it is the player's own
+/// voice: in the race's own pitch. That goes further than [`VOICE_RATES`],
+/// for a gnome is meant to squeak. A skeleton has no throat to cry out with,
+/// and rattles as the dungeon's do.
+fn voiced(cue: Cue, race: Race) -> Cue {
+    let id = match (cue.id, race) {
+        (SoundId::PlayerHurt, Race::Skeleton) => SoundId::HurtSkeleton,
+        (SoundId::PlayerDeath, Race::Skeleton) => SoundId::DeathSkeleton,
+        (
+            SoundId::PlayerHurt
+            | SoundId::PlayerDeath
+            | SoundId::Breath
+            | SoundId::IronBreath
+            | SoundId::WarCry,
+            _,
+        ) => cue.id,
+        _ => return cue,
+    };
+    Cue {
+        id,
+        rate: cue.rate * race.def().voice,
+        ..cue
+    }
 }
 
 /// The player's foot landing on `ground` at `speed` tiles per second. A
@@ -2494,6 +2522,7 @@ impl Sfx {
         let mut apart = self.cries.tick(events, dt);
         apart.extend(self.hints.tick(events, dt));
         for cue in cues_for(events, hand).into_iter().chain(apart) {
+            let cue = voiced(cue, body.race);
             let blocked = cue.at.is_some_and(&occluded);
             self.play(cue, listener, blocked);
         }
@@ -7247,6 +7276,48 @@ mod tests {
     }
 
     #[test]
+    fn each_race_cries_out_in_its_own_voice() {
+        let heard = |event: Event, race: Race| -> Cue {
+            let cues = cues_for(&[event], Hand::Light);
+            voiced(cues[0], race)
+        };
+        let hurt = |race| heard(Event::PlayerHit { damage: 10.0 }, race);
+        let death = |race| heard(Event::PlayerDied, race);
+        for race in Race::ALL {
+            for cue in [hurt(race), death(race)] {
+                assert_eq!(cue.rate, race.def().voice, "{race:?}");
+                assert!(cue.at.is_none() && cue.gain > 0.0);
+            }
+        }
+        // Small ones high, the orc deep, and a man as he always was.
+        assert_eq!(death(Race::Human), Cue::new(SoundId::PlayerDeath));
+        assert!(hurt(Race::Gnome).rate > 1.2 && hurt(Race::Goblin).rate > 1.2);
+        assert!(hurt(Race::Orc).rate < 0.85);
+        // Bones, about as loud as a cry, and lower than any of the dungeon's
+        // own: an elite's are the lowest of theirs, at 0.92.
+        let bones = [hurt(Race::Skeleton), death(Race::Skeleton)];
+        assert_eq!(
+            bones.map(|c| c.id),
+            [SoundId::HurtSkeleton, SoundId::DeathSkeleton]
+        );
+        for (bone, cry) in bones
+            .into_iter()
+            .zip([hurt(Race::Human), death(Race::Human)])
+        {
+            assert!(bone.rate < 0.88, "{bone:?}");
+            assert!(
+                (heard_db(bone) - heard_db(cry)).abs() < 3.0,
+                "{} {}",
+                heard_db(bone),
+                heard_db(cry)
+            );
+        }
+        // Nothing else of theirs is their voice.
+        let swing = cues_for(&[Event::SwingStarted], Hand::Light)[0];
+        assert_eq!(voiced(swing, Race::Gnome), swing);
+    }
+
+    #[test]
     fn a_silent_player_takes_everything_and_does_nothing() {
         let mut sfx = Sfx::default();
         let me = Listener {
@@ -7262,6 +7333,7 @@ mod tests {
                 ground: &|| Ground::Stone,
                 worn: &|| Some(Make::Plate),
                 health: 0.1,
+                race: Race::Human,
             },
             1.0 / 60.0,
             |_| false,

@@ -76,7 +76,8 @@ pub struct RaceDef {
     pub light_tread: bool,
     /// How high its eyes are, in tiles.
     pub eyes: f32,
-    /// How much higher its voice is than a man's, as a multiple of pitch.
+    /// How much higher its voice is than a man's, or a skeleton's rattle
+    /// than the dungeon's skeletons', as a multiple of pitch.
     pub voice: f32,
     /// Names it may be given, to pick from at random.
     pub names: [&'static str; 8],
@@ -186,6 +187,8 @@ impl Race {
                 sigil: Sigil::Skeleton,
                 rules: SKELETON_RULES,
                 noticed_by_dead: 0.5,
+                // Lower than the bones of the dungeon's own dead.
+                voice: 0.82,
                 mending: 0.5,
                 names: [
                     "Ossian",

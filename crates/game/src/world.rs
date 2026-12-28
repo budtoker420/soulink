@@ -1174,6 +1174,7 @@ impl World {
                 crate::gear::Base::of_item(chest)?.def().make
             },
             health: self.combat.fighter.health / self.combat.fighter.max_health,
+            race: self.character.race,
         };
         self.sfx.hear(&self.events, hand, me, &body, dt, |p| {
             !combat::line_of_sight(floor, me.pos, p)

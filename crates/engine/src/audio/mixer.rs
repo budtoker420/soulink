@@ -1257,15 +1257,16 @@ mod tests {
 
     #[test]
     fn re_pitching_folds_back_little_in_the_game_s_range() {
-        // The game re-pitches by at most about a quarter, and its sounds
-        // keep their energy under about 8 kHz: what folds back stays more
-        // than 30 dB under what it came from (and that is already well
-        // down from the body of the sound).
+        // The game re-pitches by at most about a quarter, and a gnome's
+        // voice by two fifths, and its sounds keep their energy under about
+        // 8 kHz: what folds back stays more than 30 dB under what it came
+        // from (and that is already well down from the body of the sound).
         for (hz, rate) in [
             (4000.0, 1.04),
             (8000.0, 1.04),
             (8000.0, 1.12),
             (8000.0, 1.25),
+            (8000.0, 1.4),
         ] {
             let f = folded_back(hz, rate);
             assert!(f < -30.0, "{hz} Hz at {rate}: {f} dB");
