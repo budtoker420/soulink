@@ -2466,14 +2466,13 @@ mod tests {
             let k = f.k();
             let inside = f.panel.inset(4.0 * k);
             let plain_stock = stock_of(12, Class::Ranger);
-            let stock = Stock {
-                unknown: Vec::new(),
-                items: plain_stock
+            let stock = Stock::of(
+                plain_stock
                     .items
                     .iter()
                     .map(|i| with_enchants(i.clone(), 3))
                     .collect(),
-            };
+            );
             let mut ch = shopper(100_000);
             let mut rng = Rng::for_floor(3, 1, 0xCAFE);
             let mut ids = ItemIds::new();

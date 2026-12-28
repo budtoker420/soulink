@@ -1031,6 +1031,7 @@ impl Save {
                                 Ok(ItemId(id))
                             })
                             .collect::<Result<_, String>>()?,
+                        ..Stock::default()
                     }),
                 },
                 // Read since waystones came in; a file from before has no

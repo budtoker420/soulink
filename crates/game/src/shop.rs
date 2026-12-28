@@ -16,15 +16,15 @@
 //! - **Buying** a consumable costs its worth, a piece of gear twice its
 //!   worth. **Selling** anything pays an eighth of its worth, rounded down,
 //!   so nothing can be bought and sold back for a profit.
-//! - **Sold goods** join the merchant's and can be bought back, at the
-//!   merchant's asking price like everything else.
+//! - **Sold goods** are kept apart from the keeper's own ([`Stock::sold`])
+//!   and can be bought back for what was paid for them until the visit is
+//!   over ([`Keeper::buy_back`]).
 //! - **Lights.** A torch and a lantern are on the stall every visit, plain
 //!   tools at a fixed worth that does not grow with depth: a torch for 20
 //!   coin, a lantern for 150, a little less than the cheapest piece of gear
 //!   on the stall after the first layer.
 //! - **Waystones.** One to three are on the stall every visit, at their
-//!   worth. It never holds more than [`WAYSTONES`]: one sold to a merchant
-//!   who has that many is paid for and not put out.
+//!   worth.
 //! - **Who is across the counter.** [`Keeper`] is a table with a row for
 //!   each of the townsfolk who trade: what they will buy and for what share
 //!   of its worth, what they ask, and what they lay out. The merchant buys
@@ -43,8 +43,7 @@ use crate::{
     black_market,
     classes::Wearer,
     items::{
-        Attribute, BackKind, Character, Class, Consumable, Item, ItemId, ItemIds, ItemKind, Place,
-        Rarity, Slot,
+        Attribute, BackKind, Character, Class, Item, ItemId, ItemIds, ItemKind, Place, Rarity, Slot,
     },
     loot::{Smith, class_off_hand},
     rng::Rng,
@@ -252,9 +251,31 @@ impl Keeper {
         Ok(place)
     }
 
+    /// Buys back the `index`th of what this keeper was sold, for what they
+    /// paid. Coin only: treasure counts for more across the counter than it
+    /// sells for, so one who barters could otherwise sell a piece and have
+    /// it back for one worth half as much. Nothing changes if it fails.
+    pub fn buy_back(
+        self,
+        ch: &mut Character,
+        stock: &mut Stock,
+        index: usize,
+    ) -> Result<Place, TradeError> {
+        let item = stock.sold.get(index).ok_or(TradeError::Nothing)?;
+        let price = self.sell_price(item).ok_or(TradeError::Nothing)?;
+        let left = ch
+            .currency
+            .checked_sub(price)
+            .ok_or(TradeError::CannotAfford)?;
+        let place = crate::ground::stow(&mut ch.inventory, item.clone())
+            .map_err(|_| TradeError::PackFull)?;
+        stock.sold.remove(index);
+        ch.currency = left;
+        Ok(place)
+    }
+
     /// Sells what is at `place` to this keeper (see [`sell`]). What they
-    /// will not take stays where it was. What they have no room to show
-    /// ([`Keeper::puts_out`]) is paid for all the same.
+    /// will not take stays where it was.
     pub fn sell(
         self,
         ch: &mut Character,
@@ -265,16 +286,8 @@ impl Keeper {
         let paid = self.sell_price(item).ok_or(TradeError::NotWanted(self))?;
         let item = ch.inventory.take(place).map_err(|_| TradeError::Nothing)?;
         ch.currency = ch.currency.saturating_add(paid);
-        if self.puts_out(stock, &item) {
-            stock.items.push(item);
-        }
+        stock.sold.insert(0, item);
         Ok(paid)
-    }
-
-    /// Whether there is room for `item` among this keeper's goods: always,
-    /// but for a waystone when the merchant has [`WAYSTONES`] out already.
-    fn puts_out(self, stock: &Stock, item: &Item) -> bool {
-        self != Self::Merchant || !is_waystone(item) || stock.waystones() < WAYSTONES
     }
 }
 
@@ -405,12 +418,13 @@ pub fn sell_price(item: &Item) -> u64 {
     Keeper::Merchant.sell_price(item).unwrap_or(0)
 }
 
-/// The most waystones the merchant ever has out at once. At least one is
-/// laid out for each visit.
+/// The most waystones the merchant lays out for a visit. There is always at
+/// least one.
 pub const WAYSTONES: usize = 3;
 
+#[cfg(test)]
 fn is_waystone(item: &Item) -> bool {
-    item.kind == ItemKind::Consumable(Consumable::Waystone)
+    item.kind == ItemKind::Consumable(crate::items::Consumable::Waystone)
 }
 
 /// What the merchant has for sale on one visit to [Town].
@@ -421,6 +435,9 @@ pub struct Stock {
     /// they are bought ([`crate::black_market`]). None but at the black
     /// market.
     pub unknown: Vec<ItemId>,
+    /// What the player has sold here this visit, the latest first, to be
+    /// bought back ([`Keeper::buy_back`]). Never among `items`.
+    pub sold: Vec<Item>,
 }
 
 /// Salts the merchant's stream so it never lines up with a floor's.
@@ -436,7 +453,7 @@ impl Stock {
     pub fn of(items: Vec<Item>) -> Stock {
         Stock {
             items,
-            unknown: Vec::new(),
+            ..Stock::default()
         }
     }
 
@@ -446,21 +463,9 @@ impl Stock {
     }
 
     /// How many waystones are among the goods.
+    #[cfg(test)]
     fn waystones(&self) -> usize {
         self.items.iter().filter(|i| is_waystone(i)).count()
-    }
-
-    /// The merchant's goods as a save has them. A save from before the
-    /// stall had a limit may hold more waystones than [`WAYSTONES`]: those
-    /// past it are left out.
-    pub fn restored(items: &[Item]) -> Stock {
-        let mut stock = Stock::default();
-        for item in items {
-            if Keeper::Merchant.puts_out(&stock, item) {
-                stock.items.push(item.clone());
-            }
-        }
-        stock
     }
 
     /// `item`, one of the goods, as the buyer sees it.
@@ -638,14 +643,11 @@ pub fn buy(ch: &mut Character, stock: &mut Stock, index: usize) -> Result<Place,
     Keeper::Merchant.buy(ch, stock, index)
 }
 
-/// Sells what is at `place` in the character's inventory: it joins the
-/// merchant's goods and its price is added to the character's currency.
+/// Sells what is at `place` in the character's inventory: it goes to
+/// [`Stock::sold`] and its price is added to the character's currency.
 /// Returns the coin paid. Nothing changes if it fails.
 ///
 /// Worn gear can be sold too; the world brings the fight in line after.
-/// What is sold goes to the end of the merchant's goods and can be bought
-/// back at the merchant's asking price ([`buy_price`]), but for a waystone
-/// past the [`WAYSTONES`] the stall holds.
 #[cfg(test)]
 pub fn sell(ch: &mut Character, stock: &mut Stock, place: Place) -> Result<u64, TradeError> {
     Keeper::Merchant.sell(ch, stock, place)
@@ -655,7 +657,7 @@ pub fn sell(ch: &mut Character, stock: &mut Stock, place: Place) -> Result<u64, 
 mod tests {
     use super::*;
     use crate::{
-        items::{Attributes, BACKPACK_SIZE, BELT_SIZE, WeaponKind},
+        items::{Attributes, BACKPACK_SIZE, BELT_SIZE, Consumable, WeaponKind},
         loot::{self, Source},
     };
     use std::collections::HashSet;
@@ -800,15 +802,18 @@ mod tests {
                 }
             }
         }
-        // One sold joins the stall like anything else, and comes back dear.
+        // One sold can be had back like anything else, for what it fetched.
         let mut ch = shopper(0);
         let t = loot::trophy(Class::Ranger, 5, &mut Rng::new(2), &mut ItemIds::new());
         let at = ch.inventory.add(t.clone()).unwrap();
         let mut stock = Stock::default();
         assert_eq!(sell(&mut ch, &mut stock, at), Ok(sell_price(&t)));
-        assert_eq!(stock.items, vec![t.clone()]);
-        ch.currency = buy_price(&t) - 1;
-        assert_eq!(buy(&mut ch, &mut stock, 0), Err(TradeError::CannotAfford));
+        assert_eq!(stock.sold, vec![t.clone()]);
+        ch.currency = sell_price(&t) - 1;
+        assert_eq!(
+            Keeper::Merchant.buy_back(&mut ch, &mut stock, 0),
+            Err(TradeError::CannotAfford)
+        );
     }
 
     #[test]
@@ -851,64 +856,81 @@ mod tests {
     }
 
     #[test]
-    fn the_stall_never_holds_more_than_three_waystones() {
-        let mut ch = shopper(0);
-        let mut stock = Stock::default();
-        // Five sold, every one paid for; three of them put out.
-        for sold in 1..=5 {
-            let stone = consumable(Consumable::Waystone, 1);
-            let at = ch.inventory.add(stone).unwrap();
-            assert_eq!(sell(&mut ch, &mut stock, at), Ok(7));
-            assert_eq!(ch.currency, 7 * sold as u64);
-            assert!(ch.inventory.get(at).is_none(), "it changed hands");
-            assert_eq!(stock.items.len(), sold.min(WAYSTONES));
-        }
-        // Anything else still joins them.
-        let at = ch.inventory.add(sword(Rarity::Common, 1)).unwrap();
-        sell(&mut ch, &mut stock, at).unwrap();
-        assert_eq!(stock.items.len(), WAYSTONES + 1);
-        // One bought leaves room for one sold.
-        ch.currency = 60;
-        let at = buy(&mut ch, &mut stock, 0).unwrap();
-        assert_eq!((ch.currency, stock.waystones()), (0, WAYSTONES - 1));
-        sell(&mut ch, &mut stock, at).unwrap();
-        assert_eq!(stock.waystones(), WAYSTONES);
-        // On a stall as the merchant lays it out, too.
-        for seed in 0..20 {
-            let mut stock = Stock::for_visit(seed, 1, Class::Mage, &mut ItemIds::new());
-            for _ in 0..WAYSTONES {
-                let stone = consumable(Consumable::Waystone, 1);
-                let at = ch.inventory.add(stone).unwrap();
-                sell(&mut ch, &mut stock, at).unwrap();
+    fn what_is_sold_comes_back_for_what_it_fetched_at_every_keeper() {
+        for keeper in Keeper::ALL {
+            let mut ids = ItemIds::new();
+            let mut rng = Rng::new(6);
+            let mut smith = Smith::new(&mut rng, &mut ids, Class::Rogue, 7);
+            let wares = [
+                smith.jewel(ItemKind::Ring, Rarity::Epic),
+                smith.valuable_of(crate::items::Valuable::Goblet, Rarity::Rare),
+                smith.weapon(WeaponKind::Dagger, Rarity::Legendary),
+                smith.waystone(),
+            ];
+            let mut stock = keeper.for_visit(4, 2, Class::Rogue, &mut ids);
+            let goods = stock.items.clone();
+            let mut ch = shopper(50);
+            let mut paid = Vec::new();
+            for it in wares {
+                if keeper.sell_price(&it).is_some() {
+                    let at = ch.inventory.add(it.clone()).unwrap();
+                    let coin = keeper.sell(&mut ch, &mut stock, at).unwrap();
+                    // The latest first, and never among the keeper's own.
+                    assert_eq!(stock.sold[0], it);
+                    assert_eq!(stock.items, goods);
+                    paid.push(coin);
+                }
             }
-            assert_eq!(stock.waystones(), WAYSTONES, "seed {seed}");
+            assert!(paid.len() >= 2, "{keeper:?}");
+            assert_eq!(ch.currency, 50 + paid.iter().sum::<u64>());
+            while let Some(coin) = paid.pop() {
+                let (had, it) = (ch.currency, stock.sold[0].clone());
+                let at = keeper.buy_back(&mut ch, &mut stock, 0).unwrap();
+                assert_eq!(ch.inventory.get(at), Some(&it));
+                assert_eq!(ch.currency, had - coin);
+            }
+            assert_eq!(ch.currency, 50, "{keeper:?}: nothing made or lost");
+            assert!(stock.sold.is_empty());
+            assert_eq!(stock.items, goods);
         }
     }
 
     #[test]
-    fn a_stall_from_a_save_keeps_to_three_waystones_and_all_else() {
-        let stone = || consumable(Consumable::Waystone, 1);
-        let blade = || sword(Rarity::Common, 1);
-        let saved = [
-            stone(),
-            blade(),
-            stone(),
-            stone(),
-            stone(),
-            blade(),
-            stone(),
-        ];
-        let stock = Stock::restored(&saved);
-        assert_eq!(stock.items, [stone(), blade(), stone(), stone(), blade()]);
-        // One within the limit comes back just as it was.
-        let laid = Stock::for_visit(3, 2, Class::Mage, &mut ItemIds::new());
-        assert_eq!(Stock::restored(&laid.items), laid);
+    fn a_failed_buying_back_changes_nothing() {
+        use crate::items::Valuable;
+        let mut ids = ItemIds::new();
+        let mut rng = Rng::new(6);
+        let mut smith = Smith::new(&mut rng, &mut ids, Class::Rogue, 7);
+        let blade = smith.weapon(WeaponKind::Dagger, Rarity::Epic);
+        let circlet = smith.valuable_of(Valuable::Circlet, Rarity::Legendary);
+        let keeper = Keeper::Merchant;
+        let price = sell_price(&blade);
+        let mut stock = Stock {
+            sold: vec![blade],
+            ..Stock::default()
+        };
+        let mut refused = |ch: &mut Character, index: usize, why: TradeError| {
+            let before = (ch.clone(), stock.clone());
+            assert_eq!(keeper.buy_back(ch, &mut stock, index), Err(why));
+            assert_eq!((ch.clone(), stock.clone()), before);
+        };
+        // A coin short; and treasure is no help, even to one who barters.
+        let mut ch = Character::new("Test", Class::Rogue);
+        ch.run_trait = Some(crate::traits::Trait::Barter);
+        ch.currency = price - 1;
+        ch.inventory.add(circlet).unwrap();
+        refused(&mut ch, 0, TradeError::CannotAfford);
+        // Nothing there.
+        ch.currency = price;
+        refused(&mut ch, 1, TradeError::Nothing);
+        // No room.
+        fill(&mut ch, true);
+        refused(&mut ch, 0, TradeError::PackFull);
     }
 
     #[test]
     fn a_waystone_sells_for_an_eighth_and_can_be_bought_back() {
-        // One found on the first floor sells for an eighth of its worth;
-        // sold, it joins the stall and can be bought back at its worth.
+        // One found on the first floor sells for an eighth of its worth.
         let stone = consumable(Consumable::Waystone, 1);
         assert_eq!(value(&stone), Consumable::Waystone.def().worth);
         assert_eq!(sell_price(&stone), 7);
@@ -918,7 +940,7 @@ mod tests {
         let mut stock = Stock::default();
         assert_eq!(sell(&mut ch, &mut stock, at), Ok(7));
         assert_eq!(ch.currency, 7);
-        assert_eq!(stock.items, vec![stone]);
+        assert_eq!(stock.sold, vec![stone]);
     }
 
     #[test]
@@ -1027,10 +1049,7 @@ mod tests {
                     let place = buy(&mut ch, &mut stock, 0).unwrap();
                     let paid = sell(&mut ch, &mut stock, place).unwrap();
                     assert!(ch.currency < before, "{class:?} {seed}");
-                    assert_eq!(
-                        before - ch.currency,
-                        buy_price(stock.items.last().unwrap()) - paid
-                    );
+                    assert_eq!(before - ch.currency, buy_price(&stock.sold[0]) - paid);
                 }
             }
         }
@@ -1350,7 +1369,7 @@ mod tests {
     }
 
     #[test]
-    fn selling_pays_and_the_merchant_offers_it_again() {
+    fn selling_pays_and_it_can_be_bought_back() {
         let mut ids = ItemIds::new();
         let mut stock = Stock::for_visit(5, 1, Class::Mage, &mut ids);
         let mut ch = loot::starting_character(Class::Mage, 5, &mut ids);
@@ -1361,13 +1380,10 @@ mod tests {
         assert_eq!(paid, sell_price(&wand));
         assert_eq!(ch.currency, paid);
         assert!(ch.inventory.equipped(Slot::MainHand).is_none());
-        assert_eq!(stock.items.len(), n + 1);
-        assert_eq!(stock.items[n], wand);
-        // It is bought back at the merchant's asking price.
-        assert_eq!(buy(&mut ch, &mut stock, n), Err(TradeError::CannotAfford));
-        ch.currency = buy_price(&wand);
+        assert_eq!((stock.items.len(), &stock.sold), (n, &vec![wand]));
         // Into the pack, beside the torch the kit starts with.
-        assert_eq!(buy(&mut ch, &mut stock, n), Ok(Place::Backpack(1)));
+        let back = Keeper::Merchant.buy_back(&mut ch, &mut stock, 0);
+        assert_eq!(back, Ok(Place::Backpack(1)));
         assert_eq!(ch.currency, 0);
         // A full purse never overflows.
         ch.currency = u64::MAX;
@@ -1402,7 +1418,7 @@ mod tests {
                 assert!(matches!(at, Place::Backpack(_)), "{at:?}");
                 let paid = sell(&mut ch, &mut stock, at).unwrap();
                 assert_eq!(paid, worth / SELL_DIVISOR);
-                assert_eq!(stock.items.last(), Some(&it));
+                assert_eq!(stock.sold.first(), Some(&it));
             }
         }
         // The merchant pays a coin for a torch, nine for a lantern.
@@ -1730,15 +1746,14 @@ pub(crate) mod in_the_world {
             jeweller.sell(&mut ch, &mut stock, at),
             Err(TradeError::NotWanted(jeweller))
         );
-        assert_eq!((ch.currency, stock.items.len()), (10, 0));
+        assert_eq!((ch.currency, stock.sold.len()), (10, 0));
         assert_eq!(ch.inventory.get(at), Some(&sword));
-        // A valuable sells, joins the jeweller's goods, and costs more to
-        // buy back than it paid: nothing is made by passing it to and fro,
-        // nor by buying it from one keeper to sell to the other.
+        // A valuable sells, and nothing is made by buying a thing from one
+        // keeper to sell to another.
         let at = ch.inventory.add(brooch.clone()).unwrap();
         let paid = jeweller.sell(&mut ch, &mut stock, at).unwrap();
         assert_eq!(paid, value(&brooch) / 2);
-        assert_eq!(stock.items, [brooch.clone()]);
+        assert_eq!(stock.sold, [brooch.clone()]);
         for item in [&brooch, &ring, &sword, &potion, &trophy] {
             for seller in Keeper::ALL {
                 for buyer in Keeper::ALL {

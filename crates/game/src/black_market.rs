@@ -102,7 +102,11 @@ pub fn laid_out(rng: &mut Rng, depth: u32, who: Wearer, ids: &mut ItemIds) -> St
         }
         items.push(item);
     }
-    Stock { items, unknown }
+    Stock {
+        items,
+        unknown,
+        ..Stock::default()
+    }
 }
 
 /// `item` as it is shown while nobody has said what it is: named only for
