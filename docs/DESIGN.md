@@ -31,18 +31,18 @@ with several of each is one the player finds.
 
 | State | Made by | Cashed in by | Room for more |
 |---|---|---|---|
-| Staggered | Sundering, a parry, War Cry, heavy blows, Feint, Opening Move, Dirty Fighting, Deep Freeze, Showstopper | Cruel, the stagger bonus, Drumbeat, Executioner, Measured Blow, Long Wind, Festering | None: this is the model |
-| Unaware | Smoke Bomb, Shadowstep, distance, Vanish, Opportunist | Ambush, Assassin, Chain of Shadows | A maker that is not a Rogue |
+| Staggered | Sundering, a parry, War Cry, heavy blows, Feint, Opening Move, Dirty Fighting, Deep Freeze, Showstopper, an Orc's Blood Up | Cruel, the stagger bonus, Drumbeat, Executioner, Measured Blow, Long Wind, Festering | None: this is the model |
+| Unaware | Smoke Bomb, Shadowstep, distance, Vanish, Opportunist, an Elf's Light Foot, the dead to a Skeleton | Ambush, Assassin, Chain of Shadows, an Elf's Light Foot | Little |
 | Poisoned | A Rogue's blade, a Venom Vial, Plague Bearer, Black Tongue, Grave Rot | Coup de Grace, Contagion, Twist the Knife, Strong Brew | Little |
 | Bleeding | Heavy Hands, Cut and Thrust, Barbed Arrows | Butcher, Red Mist, Dirty Fighting, Thousand Cuts, Contagion | No gear makes it |
 | Chilled | Arcane Mastery, Pinning Shot, Strong Brew, Deep Freeze | Shatter, Deep Freeze, and whoever parries or dodges | Only magic cashes it in |
 | Death Marked | Death Mark, Quarry, Pressure Point, Perfected | More damage, raising, Contagion, Black Tongue | One payoff outside the Necromancer |
 | Edge | Thick Hide, Bulwark, Fleet Foot | The next blow: best on one that strikes many | No gear makes it |
-| Quickened | Light Step, Turned Blade, Quick Draw, Quick Tongue, Muscle Memory, Flow State, Red Mist | Flurry, whatever counts hits | Little |
-| Ward | Stone Body, Last Stand | Berserk: low, and not dead of it | Two makers |
+| Quickened | Light Step, Turned Blade, Quick Draw, Quick Tongue, Muscle Memory, Flow State, Red Mist, a Gnome's Tinker's Mind, an Orc's Blood Up | Flurry, whatever counts hits | Little |
+| Ward | Stone Body, Last Stand, a Human's Grit, a Skeleton's Put Back Together | Berserk: low, and not dead of it | One taker |
 | Just blocked | The guard | Thorns, Resolve, Bulwark, Unmoved | Little |
 | Just dodged | The dodge | Slipstream, Feint, Wellspring, Light Step, Fleet Foot, Skirmisher, Opportunist, Quick Reply | Little |
-| Low health | Being hit | Berserk, Blood Price, Vanish | Two classes |
+| Low health | Being hit | Berserk, Blood Price, Vanish, a Human's Grit, an Orc's Blood Up | Little |
 | Standing still | Choosing to | Steady, Stillness, Still Waters, Rooted | Little |
 
 When looking for the next thing to make, start from the last column.
@@ -50,11 +50,11 @@ When looking for the next thing to make, start from the last column.
 ## 3. One number, one home
 
 - A number that always counts is a field of `Boons` (`training.rs`), and
-  whatever moves it is an `Effect`, be it a perk, a passive, a trait or a
-  modifier.
+  whatever moves it is an `Effect`, be it a perk, a passive, a trait, a race
+  or a modifier.
 - Something that answers a moment is a field of `Gear` (`enchants.rs`), and
   says so with `Event::Proc` when it does its work.
-- A passive that answers a moment is a `Rule` (`combat/rules.rs`): when, what,
+- A passive or a race's gift that answers a moment is a `Rule` (`combat/rules.rs`): when, what,
   how often. What it leaves behind is one of the states above, so that the
   next thing made can use it. Only what no rule can say is a `Twist`.
 - Nothing keeps a multiplier of its own on the side.
