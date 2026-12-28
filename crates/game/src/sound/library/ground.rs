@@ -61,34 +61,36 @@ pub(super) fn step_stone(d: &mut Dice) -> Vec<f32> {
     done(l, 5000.0)
 }
 
-/// The player's foot in the caves: loose wet grit pressed down into the
-/// rock, crunching under the heel and again as the foot rolls off it. It is
-/// stones that crunch, each with a size and a knock of its own: grit fine
-/// enough to run together is only a hiss.
+/// The player's foot in the caves: packed earth with small stones in it. The
+/// heel sinks a little, which takes the edge off it, and what gives under it
+/// is clods: each a crumble of its own size at a moment of its own, soft and
+/// without a note. Little stones that ring, however quiet, are a tinkle, and
+/// a tinkle at every step grates.
 pub(super) fn step_grit(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
-    let f = d.range(190.0, 250.0);
-    l.add(&sole(d, f, 0.8, 0.7, 0.7), 0.0, 1.0);
+    let f = d.range(165.0, 215.0);
+    l.add(&sole(d, f, 0.45, 0.9, 0.5), 0.0, 1.0);
+    // The earth packing down under it.
+    l.add(&low_thump(d, 260.0, 140.0, 0.016), 0.004, 0.5);
     let ball = d.range(0.09, 0.125);
-    let end = ball + d.range(0.15, 0.19);
+    let end = ball + d.range(0.12, 0.16);
     // The heel presses into it, then the ball turns it over.
-    let (press, turn) = (d.range(0.6, 0.9), d.range(0.7, 1.0));
-    let crunch = move |t: f32| press * ad(t, 0.012, 0.03) + turn * bump(t, 0.05, ball, end);
-    l.add(
-        &grains(d, end, 130.0, (1700.0, 4600.0), 0.004, crunch),
-        0.0,
-        0.6,
-    );
-    // The bigger bits, knocking on each other, and the wet they sit in.
-    l.add(
-        &grains(d, end, 85.0, (600.0, 1700.0), 0.007, crunch),
-        0.0,
-        0.6,
-    );
-    l.add(&chafe(d, end, 280.0, &HIDE, crunch), 0.0, 0.25);
+    let turn = d.range(0.6, 0.85);
+    let crunch = |t: f32| ad(t, 0.012, 0.035) + turn * bump(t, 0.045, ball + 0.01, end);
+    let mut at = d.range(0.004, 0.01);
+    while at < end {
+        let (lo, tau) = (d.range(270.0, 720.0), d.range(0.003, 0.007));
+        let mut clod = noise(d, samples(7.0 * tau));
+        shape(&mut clod, |t| ad(t, 0.0015, tau));
+        // Mostly crumbs, now and then a lump.
+        let size = 0.3 + 0.7 * d.range(0.0, 1.0f32).powi(2);
+        l.add(&band4(&clod, lo, 2.0 * lo), at, 1.1 * size * crunch(at));
+        at += d.range(0.006, 0.028);
+    }
     let f = f * d.range(1.05, 1.25);
-    l.add(&sole(d, f, 0.4, 0.7, 0.7), ball - 0.02, d.range(0.3, 0.45));
-    done(l, 8000.0)
+    l.add(&sole(d, f, 0.3, 0.9, 0.5), ball - 0.01, d.range(0.3, 0.42));
+    drive(&mut l.buf, 1.5);
+    done(l, 2600.0)
 }
 
 /// The player's foot in the burning deep: dry clinker breaking under it,
@@ -252,11 +254,14 @@ mod tests {
             // The weight of a body in every one, and never a hiss.
             assert!(step.low > 0.25 && step.high < 0.4, "{step:?}");
         }
-        // Stone is the dullest, cobbles knock higher, cinders and grit
-        // crunch over both, and grit is the brighter.
+        // Stone is the dullest, cobbles knock higher, and cinders are the
+        // one crisp thing underfoot.
         assert!(cobble.centroid > 1.2 * stone.centroid, "{cobble:?}");
         assert!(cinder.centroid > 1.2 * cobble.centroid, "{cinder:?}");
-        assert!(grit.high > 1.2 * cinder.high, "{grit:?} {cinder:?}");
+        // Earth crunches over stone, but dully: with stones ringing over
+        // 2 kHz in it, it grated on every step through the caves.
+        assert!(grit.mid > 1.3 * stone.mid, "{grit:?} {stone:?}");
+        assert!(grit.high < 0.02, "{grit:?}");
         assert!(grit.seconds > stone.seconds + 0.015, "{grit:?} {stone:?}");
     }
 

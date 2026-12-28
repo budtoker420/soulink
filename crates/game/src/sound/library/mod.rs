@@ -530,7 +530,7 @@ pub enum SoundId {
     DropEpic,
     /// Something legendary falling to the floor: the best sound there is.
     DropLegendary,
-    /// The player's foot on the caves' wet grit and rock.
+    /// The player's foot on the caves' packed earth and loose stones.
     StepGrit,
     /// The player's foot on the burning deep's cinders.
     StepCinder,

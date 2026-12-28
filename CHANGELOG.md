@@ -38,6 +38,11 @@ figures quoted are the ones in force when that day's work landed; the spec
   Swashbuckler, who has neither, seldom sees it.
 - A Nova's kills count as magic for Powersurge.
 
+#### Easier on the ears
+
+- **Cave dirt no longer grates underfoot.** Its loose stones rang high and
+  bright at every step; now it is a boot on packed earth, with a dull crunch.
+
 ## 0.6.0, pre-alpha (27 December 2026)
 
 The eighth release, and still a pre-alpha. It is about gear: uncommon finds and
