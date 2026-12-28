@@ -3,15 +3,12 @@
 //! and the class emblems (spec 4.8: no painted art).
 //!
 //! An item's icon is a picture of its own model, taken at startup
-//! ([`crate::icon_sheet`]). The few marks that are not a thing are pictures
-//! 24 pixels square, written out a letter a pixel ([`crate::pixel_art`])
-//! and kept in [`art`]. Either fills a square [`GRID`] units a side, and the
-//! caller picks the size of a unit in screen pixels. Coin and the sight
-//! elixir have a second, small picture 12 pixels square, drawn when a unit
-//! is an odd number of pixels, so that at 1 they sit in a line of text.
-//!
-//! Class emblems are built from flat rectangles on a 16 x 16 grid
-//! ([`EMBLEM_GRID`]).
+//! ([`crate::icon_sheet`]). The few marks that are not a thing, and the class
+//! emblems, are carved ([`crate::etching`]). An icon fills a square [`GRID`]
+//! units a side, and the caller picks the size of a unit in screen pixels.
+//! The sight elixir has a second, small picture 12 pixels square, written
+//! out in [`art`] and drawn when a unit is an odd number of pixels, so that
+//! at 1 it sits in a line of text.
 
 pub(crate) mod art;
 
@@ -20,13 +17,15 @@ use engine::{Color, Ui};
 pub use crate::pixel_art::Style;
 use crate::{
     actors::ground_model,
-    etching::{self, Cells, Mark},
+    etching::{self, Mark},
     forms::Form,
     gear::Base,
     icon_sheet,
     items::{BackKind, Class, Consumable, Item, OffHandKind, Rarity, Slot, Valuable, WeaponKind},
     models::Model,
     pixel_art::{self, Inks},
+    relief::Piece,
+    sigils::signs,
     trophies::Trophy,
 };
 
@@ -35,13 +34,9 @@ pub const GRID: f32 = 12.0;
 /// Grid units across (and down) a class emblem.
 pub const EMBLEM_GRID: f32 = 16.0;
 
-/// Pixels across (and down) an item's picture: two to a grid unit.
-const ART: usize = 24;
 /// Pixels across (and down) a small picture: one to a grid unit.
 const SMALL: usize = 12;
 
-/// An item's picture: its rows from the top, a letter a pixel.
-pub(crate) type Art = [&'static str; ART];
 /// A small picture, for a line of text.
 type Small = [&'static str; SMALL];
 
@@ -96,7 +91,7 @@ pub fn slot_icon(slot: Slot) -> Icon {
 
 impl Icon {
     /// The model whose picture ([`crate::icon_sheet`]) it is; `None` for
-    /// the marks drawn by hand ([`Icon::art`]).
+    /// the marks that are not a thing ([`Icon::pieces`]).
     fn model(self) -> Option<Model> {
         Some(match self {
             Icon::Thing(model) => model,
@@ -136,32 +131,21 @@ impl Icon {
         })
     }
 
-    /// Its picture drawn by hand, for the marks that are not a thing.
-    fn art(self) -> Option<&'static Art> {
+    /// Its picture as pieces to be carved ([`crate::relief`]), for the marks
+    /// that are not a thing.
+    pub(crate) fn pieces(self) -> Option<Vec<Piece>> {
         match self {
-            Icon::Star => Some(&art::STAR),
-            Icon::Heart => Some(&art::HEART),
-            Icon::Drop => Some(&art::DROP),
-            Icon::Coins => Some(&art::COINS),
+            Icon::Star => Some(signs::star()),
+            Icon::Heart => Some(signs::heart()),
+            Icon::Drop => Some(signs::drop()),
+            Icon::Coins => Some(signs::coins()),
             _ => None,
         }
-    }
-
-    /// Its hand-drawn picture as a grid of colours, for [`crate::etching`].
-    pub(crate) fn cells(self) -> Option<Cells> {
-        let rows = self.art()?.iter();
-        Some(Cells {
-            across: ART,
-            cells: rows
-                .flat_map(|row| row.bytes().map(pixel_art::ink))
-                .collect(),
-        })
     }
 
     /// Its small picture, if it has one.
     fn small(self) -> Option<&'static Small> {
         match self {
-            Icon::Coins => Some(&art::COINS_SMALL),
             Icon::Potion(Consumable::SightElixir) => Some(&art::VIAL_SMALL),
             _ => None,
         }
@@ -177,56 +161,13 @@ pub fn draw(ui: &mut Ui, icon: Icon, x: f32, y: f32, u: f32, accent: Color, styl
         accent,
         liquid: Color::TRANSPARENT,
     };
-    // Two of a drawn picture's pixels to a grid unit.
-    let px = u / (ART as f32 / GRID);
-    if let Some(small) = icon.small().filter(|_| px.fract() != 0.0) {
+    if let Some(small) = icon.small().filter(|_| u % 2.0 != 0.0) {
         pixel_art::draw(ui, small, x, y, u, style, &inks);
     } else if let Some(model) = icon.model() {
         icon_sheet::draw(ui, model, x, y, u * GRID, accent, style);
-    } else if let Some(art) = icon.art() {
-        debug_assert_eq!(art.len(), ART);
+    } else {
         etching::draw(ui, Mark::Sign(icon), x, y, u * GRID, Color::WHITE, style);
     }
-}
-
-/// Which of an emblem's inks a [`Stroke`] is drawn in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ink {
-    /// The emblem's own colour.
-    Ink,
-    /// Its details.
-    Accent,
-    /// The dark of an eye socket or a pupil.
-    Hole,
-    /// A glint, always bone.
-    Bone,
-}
-
-/// One rectangle of an emblem, in grid units from its top-left: x, y,
-/// width, height and ink. An emblem is drawn stroke by stroke, in order.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Stroke(pub f32, pub f32, pub f32, pub f32, pub Ink);
-
-/// The emblem of `class` as a grid of colours, for [`crate::etching`]: two
-/// cells to a unit of the emblem's grid, bone with brass details.
-pub(crate) fn emblem_cells(class: Class) -> Cells {
-    let across = 2 * EMBLEM_GRID as usize;
-    let mut cells = vec![None; across * across];
-    for &Stroke(x, y, w, h, which) in class.def().emblem {
-        let c = match which {
-            Ink::Ink | Ink::Bone => [198, 186, 152],
-            Ink::Accent => [176, 146, 90],
-            Ink::Hole => [30, 12, 10],
-        };
-        let span =
-            |a: f32, len: f32| (2.0 * a).round() as usize..(2.0 * (a + len)).round() as usize;
-        for cy in span(y, h) {
-            for cx in span(x, w) {
-                cells[cy * across + cx] = Some(c);
-            }
-        }
-    }
-    Cells { across, cells }
 }
 
 /// Draws the emblem of `class` with its top-left at (`x`, `y`), `u` pixels
@@ -239,7 +180,7 @@ pub fn draw_emblem(ui: &mut Ui, class: Class, x: f32, y: f32, u: f32, tint: Colo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pixel_art::{OUTLINE, blocks, is_letter};
+    use crate::pixel_art::{blocks, is_letter};
 
     const MARKS: [Icon; 4] = [Icon::Star, Icon::Heart, Icon::Drop, Icon::Coins];
 
@@ -247,33 +188,6 @@ mod tests {
         let mut ui = Ui::new(128, 128);
         draw(&mut ui, icon, 0.0, 0.0, u, Color::WHITE, style);
         ui.quad_count()
-    }
-
-    #[test]
-    fn marks_are_square_in_known_letters_and_outlined_all_round() {
-        for icon in MARKS {
-            assert!(icon.model().is_none());
-            let mut arts: Vec<Vec<&str>> = vec![icon.art().unwrap().to_vec()];
-            arts.extend(icon.small().map(|s| s.to_vec()));
-            for art in arts {
-                let n = art.len();
-                let at = |x: usize, y: usize| art[y].as_bytes()[x];
-                for (y, row) in art.iter().enumerate() {
-                    assert_eq!(row.len(), n, "{icon:?} row {y}");
-                    for (x, l) in row.bytes().enumerate() {
-                        assert!(l == b'.' || is_letter(l), "{icon:?} {x},{y}");
-                        if l == b'.' || l == OUTLINE || n == SMALL {
-                            continue;
-                        }
-                        let inside = x > 0 && y > 0 && x + 1 < n && y + 1 < n;
-                        assert!(inside, "{icon:?} {x},{y} has no room for its line");
-                        for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
-                            assert_ne!(at(nx, ny), b'.', "{icon:?} {x},{y} is open");
-                        }
-                    }
-                }
-            }
-        }
     }
 
     #[test]
@@ -301,13 +215,17 @@ mod tests {
     }
 
     #[test]
-    fn coin_and_the_elixir_have_a_small_picture_for_a_line_of_text() {
-        for icon in [Icon::Coins, Icon::Potion(Consumable::SightElixir)] {
-            let n = blocks(icon.small().unwrap()).len();
-            assert_eq!(quads(icon, 1.0, Style::Full), n);
-            assert_eq!(quads(icon, 3.0, Style::Full), n);
-            assert_ne!(quads(icon, 2.0, Style::Full), n);
+    fn the_elixir_has_a_small_picture_for_a_line_of_text() {
+        let elixir = Icon::Potion(Consumable::SightElixir);
+        let art = elixir.small().unwrap();
+        for row in art {
+            assert_eq!(row.len(), SMALL, "{row}");
+            assert!(row.bytes().all(|l| l == b'.' || is_letter(l)), "{row}");
         }
-        assert!(Icon::Heart.small().is_none());
+        let n = blocks(art).len();
+        assert_eq!(quads(elixir, 1.0, Style::Full), n);
+        assert_eq!(quads(elixir, 3.0, Style::Full), n);
+        assert_ne!(quads(elixir, 2.0, Style::Full), n);
+        assert!(Icon::Coins.small().is_none());
     }
 }

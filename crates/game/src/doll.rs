@@ -176,7 +176,7 @@ const BODY_CLOTH: Cloth = Cloth {
 };
 
 /// The outline through `knots`, as short straight lines.
-fn outline(knots: &[Knot]) -> Vec<Vec2> {
+pub(crate) fn outline(knots: &[Knot]) -> Vec<Vec2> {
     const STEPS: usize = 6;
     let n = knots.len();
     let knot = |i: usize| {
@@ -212,7 +212,7 @@ fn outline(knots: &[Knot]) -> Vec<Vec2> {
 }
 
 /// How far `p` is outside `outline`, in units; inside it is below 0.
-fn outside(outline: &[Vec2], p: Vec2) -> f32 {
+pub(crate) fn outside(outline: &[Vec2], p: Vec2) -> f32 {
     let mut nearest = f32::MAX;
     let mut inside = false;
     let mut a = outline[outline.len() - 1];

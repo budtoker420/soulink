@@ -3,7 +3,7 @@
 //! rest of the game reads its facts from there (spec 4.6).
 //!
 //! To add a class: add its variant to [`Class`] and to [`Class::ALL`], write
-//! its row in [`Class::def`], and draw its emblem (a list of [`Stroke`]s).
+//! its row in [`Class::def`], and draw its emblem ([`crate::sigils::emblem`]).
 //! What other tables already keep by class stays there: its weapons
 //! ([`crate::weapons::WeaponDef::classes`]), its traits
 //! ([`crate::traits::TraitDef::class`]), the enchants that do not suit it
@@ -13,7 +13,6 @@
 
 use crate::{
     gear::Base,
-    inventory_icons::{Ink, Stroke},
     items::{AttackKind, Attribute, Attributes, BackKind, Character, OffHandKind, WeaponKind},
     mastery,
     traits::{self, Passive, Trait},
@@ -73,8 +72,6 @@ pub struct ClassDef {
     pub spends_mana: bool,
     /// What it has from the start whatever else is picked, if anything.
     pub passive: Option<&'static Passive>,
-    /// Its emblem, in strokes on a 16 x 16 grid.
-    pub emblem: &'static [Stroke],
     /// What a save from before perk keys meant by each number in its
     /// `trained` line: the keys of its perks as its list stood then.
     /// Pinned, so a list that grows or is put in another order still reads
@@ -114,7 +111,6 @@ impl Class {
                 potions: (2, 0),
                 spends_mana: false,
                 passive: None,
-                emblem: BARBARIAN_EMBLEM,
                 old_perks: &["thick-hide", "heavy-hands", "second-wind", "bulwark"],
             },
             Self::Ranger => &ClassDef {
@@ -133,7 +129,6 @@ impl Class {
                 potions: (2, 0),
                 spends_mana: false,
                 passive: None,
-                emblem: RANGER_EMBLEM,
                 old_perks: &["steady-aim", "fleet-foot", "quick-draw", "long-wind"],
             },
             Self::Mage => &ClassDef {
@@ -153,7 +148,6 @@ impl Class {
                 potions: (2, 1),
                 spends_mana: true,
                 passive: Some(&traits::CRACKED_THE_BOOKS),
-                emblem: MAGE_EMBLEM,
                 old_perks: &["deep-well", "quick-tongue", "wellspring", "arcane-mastery"],
             },
             // The class ideas document's: tanky, with limited weaponry. It
@@ -176,7 +170,6 @@ impl Class {
                 potions: (2, 0),
                 spends_mana: false,
                 passive: None,
-                emblem: MONK_EMBLEM,
                 old_perks: &[],
             },
             // The class ideas document's: a master of one. Good at nothing
@@ -196,7 +189,6 @@ impl Class {
                 potions: (2, 0),
                 spends_mana: false,
                 passive: Some(&traits::WEAPON_SPECIALIZATION),
-                emblem: APPRENTICE_EMBLEM,
                 old_perks: &[],
             },
             Self::Necromancer => &ClassDef {
@@ -215,7 +207,6 @@ impl Class {
                 potions: (2, 1),
                 spends_mana: true,
                 passive: Some(&traits::PUTRID_MAGIC),
-                emblem: NECROMANCER_EMBLEM,
                 old_perks: &[],
             },
             Self::Swashbuckler => &ClassDef {
@@ -233,7 +224,6 @@ impl Class {
                 potions: (2, 0),
                 spends_mana: false,
                 passive: Some(&traits::SEADOG),
-                emblem: SWASHBUCKLER_EMBLEM,
                 old_perks: &[],
             },
             Self::Rogue => &ClassDef {
@@ -251,7 +241,6 @@ impl Class {
                 potions: (2, 0),
                 spends_mana: false,
                 passive: Some(&traits::POISONED_WEAPON),
-                emblem: ROGUE_EMBLEM,
                 old_perks: &[],
             },
         }
@@ -357,193 +346,6 @@ impl From<Class> for Wearer {
     }
 }
 
-/// A horned skull.
-const BARBARIAN_EMBLEM: &[Stroke] = &[
-    Stroke(1.0, 1.0, 2.0, 4.0, Ink::Ink),
-    Stroke(2.0, 5.0, 3.0, 2.0, Ink::Ink),
-    Stroke(13.0, 1.0, 2.0, 4.0, Ink::Ink),
-    Stroke(11.0, 5.0, 3.0, 2.0, Ink::Ink),
-    Stroke(0.5, 0.0, 1.0, 1.0, Ink::Ink),
-    Stroke(14.5, 0.0, 1.0, 1.0, Ink::Ink),
-    Stroke(5.0, 3.0, 6.0, 1.0, Ink::Ink),
-    Stroke(4.0, 4.0, 8.0, 7.0, Ink::Ink),
-    Stroke(5.0, 11.0, 6.0, 3.0, Ink::Ink),
-    Stroke(5.0, 6.0, 2.0, 2.0, Ink::Hole),
-    Stroke(9.0, 6.0, 2.0, 2.0, Ink::Hole),
-    Stroke(5.5, 6.5, 1.0, 1.0, Ink::Accent),
-    Stroke(9.5, 6.5, 1.0, 1.0, Ink::Accent),
-    Stroke(7.5, 9.0, 1.0, 1.5, Ink::Hole),
-    // The teeth.
-    Stroke(6.0, 12.0, 0.5, 2.0, Ink::Hole),
-    Stroke(7.5, 12.0, 0.5, 2.0, Ink::Hole),
-    Stroke(9.0, 12.0, 0.5, 2.0, Ink::Hole),
-];
-
-/// A drawn bow with an arrow on the string.
-const RANGER_EMBLEM: &[Stroke] = &[
-    Stroke(6.0, 0.5, 2.0, 1.0, Ink::Ink),
-    Stroke(4.5, 1.5, 1.5, 2.0, Ink::Ink),
-    Stroke(3.5, 3.5, 1.5, 3.0, Ink::Ink),
-    Stroke(3.0, 6.5, 1.5, 3.0, Ink::Ink),
-    Stroke(3.5, 9.5, 1.5, 3.0, Ink::Ink),
-    Stroke(4.5, 12.5, 1.5, 2.0, Ink::Ink),
-    Stroke(6.0, 14.5, 2.0, 1.0, Ink::Ink),
-    Stroke(2.5, 7.0, 2.5, 2.0, Ink::Accent),
-    Stroke(7.5, 1.0, 0.5, 6.0, Ink::Accent),
-    Stroke(7.5, 9.0, 0.5, 6.0, Ink::Accent),
-    Stroke(8.0, 6.5, 1.0, 3.0, Ink::Accent),
-    Stroke(6.0, 7.5, 8.0, 1.0, Ink::Ink),
-    Stroke(13.0, 6.5, 1.0, 3.0, Ink::Ink),
-    Stroke(14.0, 7.0, 1.0, 2.0, Ink::Ink),
-    Stroke(15.0, 7.5, 0.75, 1.0, Ink::Ink),
-    Stroke(5.0, 6.0, 2.0, 1.5, Ink::Accent),
-    Stroke(5.0, 8.5, 2.0, 1.5, Ink::Accent),
-];
-
-/// An open eye under a crown of rays.
-const MAGE_EMBLEM: &[Stroke] = &[
-    Stroke(7.5, 0.5, 1.0, 3.0, Ink::Ink),
-    Stroke(3.0, 2.0, 1.0, 2.0, Ink::Ink),
-    Stroke(12.0, 2.0, 1.0, 2.0, Ink::Ink),
-    Stroke(0.5, 5.0, 2.0, 1.0, Ink::Ink),
-    Stroke(13.5, 5.0, 2.0, 1.0, Ink::Ink),
-    Stroke(2.0, 8.0, 12.0, 2.0, Ink::Ink),
-    Stroke(3.0, 7.0, 10.0, 4.0, Ink::Ink),
-    Stroke(5.0, 6.0, 6.0, 6.0, Ink::Ink),
-    Stroke(6.0, 7.0, 4.0, 4.0, Ink::Accent),
-    Stroke(7.0, 8.0, 2.0, 2.0, Ink::Hole),
-    Stroke(6.5, 7.5, 0.75, 0.75, Ink::Bone),
-    Stroke(6.0, 13.0, 4.0, 1.0, Ink::Ink),
-    Stroke(7.0, 14.0, 2.0, 1.5, Ink::Ink),
-];
-
-/// A raised fist, its wrist bound.
-const MONK_EMBLEM: &[Stroke] = &[
-    Stroke(4.0, 1.5, 8.0, 3.0, Ink::Ink),
-    Stroke(3.0, 3.5, 10.0, 6.5, Ink::Ink),
-    // Between the fingers, and the thumb across them.
-    Stroke(5.75, 1.5, 0.5, 2.5, Ink::Hole),
-    Stroke(7.75, 1.5, 0.5, 2.5, Ink::Hole),
-    Stroke(9.75, 1.5, 0.5, 2.5, Ink::Hole),
-    Stroke(3.0, 5.5, 6.0, 0.75, Ink::Hole),
-    Stroke(4.5, 2.0, 0.75, 0.75, Ink::Bone),
-    Stroke(6.5, 2.0, 0.75, 0.75, Ink::Bone),
-    Stroke(8.5, 2.0, 0.75, 0.75, Ink::Bone),
-    Stroke(10.5, 2.0, 0.75, 0.75, Ink::Bone),
-    // The wrist, and the wraps round it.
-    Stroke(4.5, 10.0, 7.0, 5.5, Ink::Ink),
-    Stroke(4.0, 10.0, 8.0, 1.25, Ink::Accent),
-    Stroke(4.25, 12.25, 7.5, 1.0, Ink::Accent),
-    Stroke(4.0, 14.25, 8.0, 1.25, Ink::Accent),
-];
-
-/// A sword stood point up over an open book.
-const APPRENTICE_EMBLEM: &[Stroke] = &[
-    // The blade, with a line down the middle, and its hilt.
-    Stroke(7.5, 0.0, 1.0, 1.0, Ink::Ink),
-    Stroke(7.0, 1.0, 2.0, 6.0, Ink::Ink),
-    Stroke(7.75, 1.5, 0.5, 5.5, Ink::Hole),
-    Stroke(4.5, 7.0, 7.0, 1.0, Ink::Accent),
-    Stroke(4.0, 6.5, 1.0, 1.0, Ink::Accent),
-    Stroke(11.0, 6.5, 1.0, 1.0, Ink::Accent),
-    Stroke(7.25, 8.0, 1.5, 2.0, Ink::Ink),
-    // The pages, lifting towards the outside, and the boards under them.
-    Stroke(1.0, 9.5, 4.5, 4.0, Ink::Ink),
-    Stroke(5.5, 10.0, 2.0, 4.0, Ink::Ink),
-    Stroke(10.5, 9.5, 4.5, 4.0, Ink::Ink),
-    Stroke(8.5, 10.0, 2.0, 4.0, Ink::Ink),
-    Stroke(2.0, 10.5, 3.5, 0.5, Ink::Hole),
-    Stroke(2.0, 12.0, 3.5, 0.5, Ink::Hole),
-    Stroke(10.5, 10.5, 3.5, 0.5, Ink::Hole),
-    Stroke(10.5, 12.0, 3.5, 0.5, Ink::Hole),
-    Stroke(0.5, 13.5, 6.5, 1.0, Ink::Accent),
-    Stroke(9.0, 13.5, 6.5, 1.0, Ink::Accent),
-    Stroke(6.0, 14.5, 4.0, 1.0, Ink::Accent),
-];
-
-/// A skull in a deep hood.
-const NECROMANCER_EMBLEM: &[Stroke] = &[
-    // The hood, and its fall to the shoulders.
-    Stroke(6.5, 0.0, 3.0, 1.0, Ink::Accent),
-    Stroke(4.5, 1.0, 7.0, 1.5, Ink::Accent),
-    Stroke(3.0, 2.5, 10.0, 2.0, Ink::Accent),
-    Stroke(2.0, 4.5, 12.0, 7.0, Ink::Accent),
-    Stroke(1.0, 11.5, 14.0, 2.0, Ink::Accent),
-    Stroke(0.5, 13.5, 15.0, 2.0, Ink::Accent),
-    Stroke(5.5, 2.5, 5.0, 1.0, Ink::Hole),
-    Stroke(4.5, 3.5, 7.0, 10.0, Ink::Hole),
-    Stroke(5.5, 13.5, 5.0, 1.0, Ink::Hole),
-    // The face in it.
-    Stroke(6.0, 4.0, 4.0, 1.0, Ink::Ink),
-    Stroke(5.5, 5.0, 5.0, 4.5, Ink::Ink),
-    Stroke(6.0, 9.5, 4.0, 2.5, Ink::Ink),
-    Stroke(6.0, 6.5, 1.5, 1.5, Ink::Hole),
-    Stroke(8.5, 6.5, 1.5, 1.5, Ink::Hole),
-    Stroke(7.5, 8.5, 1.0, 1.0, Ink::Hole),
-    Stroke(6.5, 10.5, 0.5, 1.5, Ink::Hole),
-    Stroke(7.75, 10.5, 0.5, 1.5, Ink::Hole),
-    Stroke(9.0, 10.5, 0.5, 1.5, Ink::Hole),
-];
-
-/// A captain's hat, its brim turned up and braided.
-const SWASHBUCKLER_EMBLEM: &[Stroke] = &[
-    // The crown.
-    Stroke(6.0, 1.0, 4.0, 1.0, Ink::Ink),
-    Stroke(4.5, 2.0, 7.0, 2.0, Ink::Ink),
-    Stroke(4.0, 4.0, 8.0, 3.0, Ink::Ink),
-    // The brim, its corners turned up either side.
-    Stroke(0.0, 2.5, 1.0, 3.0, Ink::Accent),
-    Stroke(1.0, 4.0, 1.0, 2.5, Ink::Accent),
-    Stroke(2.0, 5.5, 1.5, 2.0, Ink::Accent),
-    Stroke(3.5, 6.5, 1.5, 1.5, Ink::Accent),
-    Stroke(15.0, 2.5, 1.0, 3.0, Ink::Accent),
-    Stroke(14.0, 4.0, 1.0, 2.5, Ink::Accent),
-    Stroke(12.5, 5.5, 1.5, 2.0, Ink::Accent),
-    Stroke(11.0, 6.5, 1.5, 1.5, Ink::Accent),
-    Stroke(0.5, 5.5, 0.5, 5.0, Ink::Ink),
-    Stroke(1.0, 6.5, 1.0, 5.5, Ink::Ink),
-    Stroke(2.0, 7.5, 1.5, 5.0, Ink::Ink),
-    Stroke(3.5, 8.0, 9.0, 5.0, Ink::Ink),
-    Stroke(12.5, 7.5, 1.5, 5.0, Ink::Ink),
-    Stroke(14.0, 6.5, 1.0, 5.5, Ink::Ink),
-    Stroke(15.0, 5.5, 0.5, 5.0, Ink::Ink),
-    Stroke(2.0, 12.5, 12.0, 0.75, Ink::Accent),
-    Stroke(3.5, 13.0, 9.0, 1.0, Ink::Accent),
-    // His colours on the front.
-    Stroke(6.0, 4.5, 4.0, 3.0, Ink::Hole),
-    Stroke(6.5, 7.5, 3.0, 1.0, Ink::Hole),
-    Stroke(6.75, 5.5, 1.0, 1.0, Ink::Ink),
-    Stroke(8.25, 5.5, 1.0, 1.0, Ink::Ink),
-    Stroke(4.5, 8.5, 1.5, 1.0, Ink::Hole),
-    Stroke(10.0, 8.5, 1.5, 1.0, Ink::Hole),
-    Stroke(6.0, 9.0, 1.5, 1.0, Ink::Hole),
-    Stroke(8.5, 9.0, 1.5, 1.0, Ink::Hole),
-    Stroke(7.0, 9.5, 2.0, 1.0, Ink::Hole),
-    Stroke(6.0, 10.0, 1.5, 1.0, Ink::Hole),
-    Stroke(8.5, 10.0, 1.5, 1.0, Ink::Hole),
-    Stroke(4.5, 10.5, 1.5, 1.0, Ink::Hole),
-    Stroke(10.0, 10.5, 1.5, 1.0, Ink::Hole),
-];
-
-/// A dagger point down, and what drips from it.
-const ROGUE_EMBLEM: &[Stroke] = &[
-    Stroke(6.5, 0.0, 3.0, 1.5, Ink::Accent),
-    Stroke(7.0, 1.5, 2.0, 2.5, Ink::Ink),
-    Stroke(7.0, 2.0, 2.0, 0.5, Ink::Hole),
-    Stroke(7.0, 3.0, 2.0, 0.5, Ink::Hole),
-    Stroke(3.5, 4.0, 9.0, 1.25, Ink::Accent),
-    Stroke(3.0, 4.5, 1.0, 1.5, Ink::Accent),
-    Stroke(12.0, 4.5, 1.0, 1.5, Ink::Accent),
-    Stroke(6.0, 5.25, 4.0, 4.75, Ink::Ink),
-    Stroke(7.75, 5.25, 0.5, 5.25, Ink::Hole),
-    Stroke(6.5, 10.0, 3.0, 1.0, Ink::Ink),
-    Stroke(7.0, 11.0, 2.0, 1.0, Ink::Ink),
-    Stroke(7.5, 12.0, 1.0, 1.0, Ink::Ink),
-    Stroke(7.5, 14.0, 1.0, 1.75, Ink::Accent),
-    Stroke(4.0, 9.0, 1.0, 1.5, Ink::Accent),
-    Stroke(11.0, 11.0, 1.0, 1.5, Ink::Accent),
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -599,17 +401,10 @@ mod tests {
                 assert!(!d.backs[n + 1..].contains(back), "{c:?} {back:?} twice");
             }
             assert!(d.potions.0 >= 1, "{c:?} sets out with no health potion");
-            assert!(!d.emblem.is_empty(), "{c:?}");
-            for s in d.emblem {
-                // Inside the emblem's grid.
-                assert!(s.0 >= 0.0 && s.1 >= 0.0 && s.2 > 0.0 && s.3 > 0.0, "{c:?}");
-                assert!(s.0 + s.2 <= 16.0 && s.1 + s.3 <= 16.0, "{c:?} {s:?}");
-            }
             for other in &Class::ALL[i + 1..] {
                 let o = other.def();
                 assert_ne!(d.name, o.name, "{c:?} {other:?}");
                 assert_ne!(d.key, o.key, "{c:?} {other:?}");
-                assert_ne!(d.emblem, o.emblem, "{c:?} {other:?}");
             }
         }
         assert_eq!(Class::from_key("Barbarian"), None);

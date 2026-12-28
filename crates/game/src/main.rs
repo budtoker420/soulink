@@ -64,6 +64,7 @@ mod preview;
 mod purse;
 mod race_ui;
 mod races;
+mod relief;
 mod rest;
 mod revive;
 mod rng;
@@ -117,9 +118,9 @@ use engine::{
 use crate::{cli::Options, grid::TileGrid, player::Player, run::Run, world::World};
 
 const SCREENSHOT_SIZE: (u32, u32) = (1280, 720);
-/// Screen pixels to each of the window icon's own: 64 x 64, which the
-/// system halves cleanly for a title bar and a taskbar.
-const WINDOW_ICON_SCALE: u32 = 4;
+/// Pixels across the window's icon, which the system halves cleanly for a
+/// title bar and a taskbar.
+const WINDOW_ICON: u32 = 64;
 
 /// Gives a release build back the terminal it was started from, if it was
 /// started from one: a program without a console of its own (see the top of
@@ -732,7 +733,7 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
                 world.open_front();
             }
             let config = AppConfig {
-                icon: Some(sigils::window_icon(WINDOW_ICON_SCALE)),
+                icon: Some(sigils::window_icon(WINDOW_ICON)),
                 ..AppConfig::default()
             };
             or_tell(

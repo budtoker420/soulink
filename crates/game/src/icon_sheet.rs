@@ -45,13 +45,13 @@ const FADE: f32 = 0.16;
 /// The light a picture is taken by, linear: a fire up to the left and
 /// towards the eye, a cool faint fill from the right, and what is left in
 /// the shade. In the picture's own space: +X right, +Y up, +Z to the eye.
-const KEY_DIR: Vec3 = Vec3::new(-0.52, 0.62, 0.59);
-const KEY: Vec3 = Vec3::new(3.3, 2.85, 2.2);
-const FILL_DIR: Vec3 = Vec3::new(0.85, -0.1, 0.5);
-const FILL: Vec3 = Vec3::new(0.32, 0.36, 0.42);
-const SHADE: Vec3 = Vec3::new(0.62, 0.56, 0.48);
+pub(crate) const KEY_DIR: Vec3 = Vec3::new(-0.52, 0.62, 0.59);
+pub(crate) const KEY: Vec3 = Vec3::new(3.3, 2.85, 2.2);
+pub(crate) const FILL_DIR: Vec3 = Vec3::new(0.85, -0.1, 0.5);
+pub(crate) const FILL: Vec3 = Vec3::new(0.32, 0.36, 0.42);
+pub(crate) const SHADE: Vec3 = Vec3::new(0.62, 0.56, 0.48);
 /// The dark edge round a thing, sRGB.
-const EDGE: [u8; 3] = [14, 11, 8];
+pub(crate) const EDGE: [u8; 3] = [14, 11, 8];
 
 /// Which models have pictures: everything that can be an item.
 pub fn pictured() -> &'static [Model] {
@@ -555,7 +555,7 @@ fn sample_with_alpha(image: &Image, uv: Vec2) -> Option<(Vec3, f32)> {
     (alpha >= 0.5).then_some((colour, alpha))
 }
 
-fn linear(c: f32) -> f32 {
+pub(crate) fn linear(c: f32) -> f32 {
     if c <= 0.04045 {
         c / 12.92
     } else {
@@ -563,7 +563,7 @@ fn linear(c: f32) -> f32 {
     }
 }
 
-fn srgb8(l: f32) -> u8 {
+pub(crate) fn srgb8(l: f32) -> u8 {
     // A soft shoulder: a lit edge pales, it does not burn out to white.
     let l = l.max(0.0);
     let l = if l > 0.6 {
