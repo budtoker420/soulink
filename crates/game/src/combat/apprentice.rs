@@ -36,6 +36,10 @@ pub const HURRY: f32 = 2.5;
 /// over before it is ready again (docs/DESIGN.md, 7).
 pub const FLOW_ON: f32 = 0.5;
 pub const FLOW_MOST: f32 = 3.0;
+/// Flow State: how much faster each hit in Second Nature makes the player,
+/// and for how many seconds.
+pub const FLOW_HASTE: f32 = 0.25;
+pub const FLOW_FOR: f32 = 1.5;
 /// Echoing Stroke: seconds after a Master Stroke that it lands again, and
 /// how hard.
 pub const ECHO_AFTER: f32 = 0.35;
@@ -49,12 +53,13 @@ impl Fighter {
     }
 
     /// Flow State: an attack has landed while Second Nature is up, which
-    /// lasts the longer for it.
+    /// lasts the longer for it, and the next comes the sooner.
     pub(super) fn flow_on(&mut self, events: &mut Vec<Event>) {
-        let more = FLOW_ON.min(FLOW_MOST - self.knack.flowed);
-        if self.nature > 0.0 && more > 0.0 && self.has(Twist::FlowState) {
+        if self.nature > 0.0 && self.has(Twist::FlowState) {
+            let more = FLOW_ON.min(FLOW_MOST - self.knack.flowed);
             self.nature += more;
             self.knack.flowed += more;
+            self.quicken(FLOW_HASTE, FLOW_FOR);
             self.tell(Twist::FlowState, None, events);
         }
     }
@@ -838,7 +843,7 @@ mod tests {
             rules::tests::go(&mut c, Controls::tap(true), 0.6);
             lost(&c)
         };
-        assert!((dealt(20.0) / dealt(0.0) - 1.15).abs() < 1e-3);
+        assert!((dealt(6.0) / dealt(0.0) - 1.2).abs() < 1e-3);
     }
 
     #[test]

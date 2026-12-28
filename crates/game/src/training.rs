@@ -730,26 +730,36 @@ const APPRENTICE: &[PerkDef] = &[
     PerkDef {
         key: "measured-blow",
         name: "Measured Blow",
-        description: "A Master Stroke against the staggered gives its stamina back.",
+        description: "A Master Stroke against the staggered lands half as hard again, and gives its stamina back.",
         sigil: Sigil::MeasuredBlow,
-        rules: &[Rule::On(
-            on(When::Landed, Does::Stamina(15.0))
-                .by(By::Skill(Skill::MasterStroke))
-                .given(If::Staggered)
-                .every(0.5),
-        )],
+        rules: &[
+            Rule::More(
+                By::Skill(Skill::MasterStroke),
+                [If::Staggered, If::Always],
+                0.5,
+            ),
+            Rule::On(
+                on(When::Landed, Does::Stamina(15.0))
+                    .by(By::Skill(Skill::MasterStroke))
+                    .given(If::Staggered)
+                    .every(0.5),
+            ),
+        ],
         ..pick(0)
     },
     PerkDef {
         key: "opening-move",
         name: "Opening Move",
-        description: "A Master Stroke staggers an enemy at full health.",
+        description: "A Master Stroke on an enemy at full health lands half as hard again, and staggers it.",
         sigil: Sigil::OpeningMove,
-        rules: &[Rule::On(
-            on(When::Landed, Does::Stagger)
-                .by(By::Skill(Skill::MasterStroke))
-                .given(If::Whole),
-        )],
+        rules: &[
+            Rule::More(By::Skill(Skill::MasterStroke), [If::Whole, If::Always], 0.5),
+            Rule::On(
+                on(When::Landed, Does::Stagger)
+                    .by(By::Skill(Skill::MasterStroke))
+                    .given(If::Whole),
+            ),
+        ],
         ..pick(0)
     },
     PerkDef {
@@ -763,9 +773,9 @@ const APPRENTICE: &[PerkDef] = &[
     PerkDef {
         key: "unbroken",
         name: "Unbroken",
-        description: "15% more damage once 10 seconds have passed since you were last hurt.",
+        description: "20% more damage once 5 seconds have passed since you were last hurt.",
         sigil: Sigil::Unbroken,
-        rules: &[Rule::More(By::Any, [If::Unhurt(10.0), If::Always], 0.15)],
+        rules: &[Rule::More(By::Any, [If::Unhurt(5.0), If::Always], 0.2)],
         ..pick(1)
     },
     PerkDef {
@@ -782,7 +792,7 @@ const APPRENTICE: &[PerkDef] = &[
         description: "A Master Stroke bursts where it lands.",
         sigil: Sigil::WideLesson,
         rules: &[Rule::On(
-            on(When::Landed, Does::Burst(1.5, 1.0))
+            on(When::Landed, Does::Burst(1.5, 0.15))
                 .by(By::Skill(Skill::MasterStroke))
                 .every(0.5),
         )],
@@ -791,7 +801,7 @@ const APPRENTICE: &[PerkDef] = &[
     PerkDef {
         key: "flow-state",
         name: "Flow State",
-        description: "Every hit makes Second Nature last half a second longer, to 3 seconds more.",
+        description: "Every hit makes Second Nature last half a second longer, to 3 seconds more, and quickens you by 25%.",
         sigil: Sigil::FlowState,
         rules: &[Rule::Twist(Twist::FlowState)],
         ..pick(3)
@@ -799,11 +809,12 @@ const APPRENTICE: &[PerkDef] = &[
     PerkDef {
         key: "perfected",
         name: "Perfected",
-        description: "A Master Stroke leaves a Death Mark for 5 seconds.",
+        description: "A Master Stroke leaves a Death Mark for 5 seconds, and kills outright below a quarter of health. Not bosses.",
         sigil: Sigil::Perfected,
-        rules: &[Rule::On(
-            on(When::Landed, Does::Mark(5.0)).by(By::Skill(Skill::MasterStroke)),
-        )],
+        rules: &[
+            Rule::On(on(When::Landed, Does::Mark(5.0)).by(By::Skill(Skill::MasterStroke))),
+            Rule::Slay(By::Skill(Skill::MasterStroke), [If::Weak(0.25), If::Always]),
+        ],
         ..pick(3)
     },
 ];
@@ -861,7 +872,7 @@ const NECROMANCER: &[PerkDef] = &[
         price: PRICE_LEVEL_9,
         effects: &[Effect::SpellPower(0.15)],
         rules: &[Rule::On(
-            on(When::Landed, Does::Poison(1))
+            on(When::Landed, Does::Poison(2))
                 .by(By::Shot)
                 .given(If::Marked),
         )],
@@ -870,7 +881,7 @@ const NECROMANCER: &[PerkDef] = &[
     PerkDef {
         key: "legion",
         name: "Legion",
-        description: "One more of the raised may stand.",
+        description: "One more of the raised may stand, and your kills rise half again as often.",
         sigil: Sigil::Legion,
         rules: &[Rule::Twist(Twist::Legion)],
         ..pick(0)
@@ -878,7 +889,7 @@ const NECROMANCER: &[PerkDef] = &[
     PerkDef {
         key: "champion",
         name: "Champion",
-        description: "Only one may stand, with twice the health and twice the blows.",
+        description: "Only one may stand, with three times the health and blows three times as hard.",
         sigil: Sigil::Champion,
         rules: &[Rule::Twist(Twist::Champion)],
         ..pick(0)
@@ -886,7 +897,7 @@ const NECROMANCER: &[PerkDef] = &[
     PerkDef {
         key: "blood-tithe",
         name: "Blood Tithe",
-        description: "A tenth of what the raised deal heals you.",
+        description: "A quarter of what the raised deal heals you.",
         sigil: Sigil::BloodTithe,
         rules: &[Rule::Twist(Twist::BloodTithe)],
         ..pick(1)
@@ -896,7 +907,7 @@ const NECROMANCER: &[PerkDef] = &[
         name: "Grave Rot",
         description: "The blows of the raised poison.",
         sigil: Sigil::GraveRot,
-        rules: &[Rule::On(on(When::RaisedHit, Does::Poison(1)))],
+        rules: &[Rule::On(on(When::RaisedHit, Does::Poison(2)))],
         ..pick(1)
     },
     PerkDef {
@@ -930,7 +941,7 @@ const NECROMANCER: &[PerkDef] = &[
     PerkDef {
         key: "procession",
         name: "Procession",
-        description: "Each kill by the raised keeps all of them up 2 seconds longer.",
+        description: "Each kill by the raised keeps all of them up 5 seconds longer.",
         sigil: Sigil::Procession,
         rules: &[Rule::Twist(Twist::Procession)],
         ..pick(3)

@@ -39,11 +39,11 @@ pub const UNBIND_IMPACT: f32 = 30.0;
 pub const RITES_SHARE: f32 = 0.5;
 /// Champion: how many times the health and the blows of any other the one
 /// that may stand has.
-pub const CHAMPION: f32 = 2.0;
+pub const CHAMPION: f32 = 3.0;
 /// Blood Tithe: the share of what the raised deal that heals the player.
-pub const TITHE: f32 = 0.1;
+pub const TITHE: f32 = 0.25;
 /// Procession: seconds each kill of theirs keeps all of the raised up.
-pub const PROCESSION: f32 = 2.0;
+pub const PROCESSION: f32 = 5.0;
 /// Second Burial: the share of its health one gets up again with.
 pub const REBURIED: f32 = 0.5;
 
@@ -776,7 +776,7 @@ mod tests {
             };
             (c, events, left)
         };
-        // A blow that does not kill: a tenth of it heals, and it poisons.
+        // A blow that does not kill: a quarter of it heals, and it poisons.
         let (c, events, left) = serve(&keys, 1000.0);
         let dealt = 1000.0 - c.enemies[0].health;
         assert!(dealt > 0.0);
@@ -813,7 +813,7 @@ mod tests {
     }
 
     #[test]
-    fn a_champion_has_twice_the_health_and_strikes_twice_as_hard() {
+    fn a_champion_has_the_health_and_the_blows_of_three() {
         let risen = |keys: &[&str]| {
             let mut c = with(keys, RAISING);
             let at = HERE + NORTH * 3.0;

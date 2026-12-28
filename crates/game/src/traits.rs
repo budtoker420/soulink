@@ -139,6 +139,8 @@ pub const DISCIPLE_COIN: f32 = 1.0;
 
 /// The chance that one slain by the Necromancer's own blow gets up.
 pub const RAISE_CHANCE: f32 = 0.4;
+/// How many times as often a kill rises for one with Legion trained.
+pub const LEGION_RISES: f32 = 1.5;
 /// How many stand at once: this many for each point of Intelligence, and
 /// never fewer than one.
 pub const RAISED_PER_INTELLIGENCE: f32 = 0.2;
@@ -904,7 +906,11 @@ pub fn raising(ch: &Character) -> Option<Raising> {
         let most = ((mind * RAISED_PER_INTELLIGENCE + 1e-3) as usize).max(1);
         let has = |twist| training::rules(ch).any(|(_, rule)| rule == Rule::Twist(twist));
         Raising {
-            chance: RAISE_CHANCE,
+            chance: if has(Twist::Legion) {
+                RAISE_CHANCE * LEGION_RISES
+            } else {
+                RAISE_CHANCE
+            },
             most: if has(Twist::Champion) {
                 1
             } else {
