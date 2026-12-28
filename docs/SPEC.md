@@ -2530,9 +2530,10 @@ once, and leaves the character stronger for some minutes after.
     then the greatest net worth, then the latest. Over the list stand the
     bests of all the runs: how many there are, the deepest, the richest, the
     most slain and the longest.
-  - Up and Down, the wheel and the mouse choose a run, and the status bar
-    says more of it. Escape or the Back plate goes back to the characters
-    screen, with Leaderboard still picked there.
+  - Up and Down or a click choose a run, the wheel scrolls the list, and the
+    status bar says more of the run chosen or under the mouse. Escape, Enter
+    or the Back plate goes back to the characters screen, with Leaderboard
+    still picked there.
   - **(proposed)** A character who was deleted is not on it. Runs that ended
     before there was a leaderboard are not on it either, and the time played
     counts from then on for a character who already existed.
