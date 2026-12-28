@@ -1,4 +1,4 @@
-SOULINK 0.7.0 (pre-alpha)
+SOULINK 0.8.0 (pre-alpha)
 =========================
 
 Soulink is a real-time, first-person 3D roguelike dungeon crawler with a
@@ -126,9 +126,10 @@ until they learn one of the passives picked from level 11 on: older versions
 cannot read those. But it costs them. 0.5.2 and older take the modifiers and
 the newest enchants off their gear for good, and 0.6.0 takes Ambush off a
 dagger and forgets what you could have bought back. 0.7.0 and older forget a
-character's race, who is a Human from then on. One made with permadeath
-off should not be opened in 0.2.0: that version does not know of the switch,
-and death there is the end.
+character's race, who is a Human from then on, and the time they were played,
+and put nobody on the leaderboard. One made with permadeath off should not be
+opened in 0.2.0: that version does not know of the switch, and death there is
+the end.
 
 Your saves are in the "saves" folder beside Soulink.exe, and your settings
 in settings.cfg. Delete the game's folder and they go with it. Keep the game

@@ -6,7 +6,12 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
-## Unreleased
+## 0.8.0, pre-alpha (28 December 2026)
+
+The tenth release, and still a pre-alpha. It is about who your character is and
+what is left of them: a name and one of six races, a leaderboard of the runs
+that death has ended, blood that stays where it falls, and every sigil in the
+game carved anew.
 
 ### 28 December 2026
 
