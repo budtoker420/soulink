@@ -38,6 +38,8 @@ pub struct InputState {
     cursor: Option<Vec2>,
     /// Notches the mouse wheel was turned since the last tick.
     wheel: f32,
+    /// What was typed since the last tick.
+    typed: String,
 }
 
 impl InputState {
@@ -60,6 +62,19 @@ impl InputState {
         } else {
             self.held.remove(&key);
         }
+    }
+
+    /// What was typed since the last simulation tick, in order and with the
+    /// repeats of a key held down: the characters the keyboard's own layout
+    /// gives, a Backspace as `'\u{8}'`, and whatever other control characters
+    /// keys such as Enter make.
+    pub fn typed(&self) -> &str {
+        &self.typed
+    }
+
+    /// Records `text` being typed.
+    pub fn type_text(&mut self, text: &str) {
+        self.typed.push_str(text);
     }
 
     /// Records a key found to be down already, as when the window gets the
@@ -138,9 +153,11 @@ impl InputState {
         std::mem::take(&mut self.mouse_delta)
     }
 
-    /// Clears the per-tick "pressed" set and the wheel's turn. Called after each simulation tick.
+    /// Clears the per-tick "pressed" set, what was typed and the wheel's
+    /// turn. Called after each simulation tick.
     pub fn end_tick(&mut self) {
         self.pressed.clear();
+        self.typed.clear();
         self.buttons_pressed = 0;
         self.wheel = 0.0;
     }
@@ -151,6 +168,7 @@ impl InputState {
     pub fn clear(&mut self) {
         self.held.clear();
         self.pressed.clear();
+        self.typed.clear();
         self.mouse_delta = Vec2::ZERO;
         self.wheel = 0.0;
         self.release_mouse_buttons();
@@ -271,6 +289,19 @@ mod tests {
         i.mouse_wheel(3.0);
         i.clear();
         assert_eq!(i.wheel(), 0.0);
+    }
+
+    #[test]
+    fn what_is_typed_waits_for_one_tick_and_is_lost_with_the_focus() {
+        let mut i = InputState::default();
+        i.type_text("Or");
+        i.type_text("\u{8}");
+        assert_eq!(i.typed(), "Or\u{8}");
+        i.end_tick();
+        assert_eq!(i.typed(), "");
+        i.type_text("c");
+        i.clear();
+        assert_eq!(i.typed(), "");
     }
 
     #[test]

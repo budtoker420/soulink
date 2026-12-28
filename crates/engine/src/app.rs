@@ -607,11 +607,19 @@ impl<G: Game> App<G> {
         }
     }
 
-    /// A key went down or up. `synthetic` is one made up by the window
-    /// system as the focus comes or goes, for a key held at the time: it
-    /// was pressed in another window (the Escape that closed that one, say)
-    /// and is no press in this. True if it asks to quit.
-    fn key(&mut self, code: KeyCode, down: bool, repeat: bool, synthetic: bool) -> bool {
+    /// A key went down or up, and typed `text` if any. `synthetic` is one
+    /// made up by the window system as the focus comes or goes, for a key
+    /// held at the time: it was pressed in another window (the Escape that
+    /// closed that one, say) and is no press in this, nor types anything.
+    /// True if it asks to quit.
+    fn key(
+        &mut self,
+        code: KeyCode,
+        down: bool,
+        repeat: bool,
+        synthetic: bool,
+        text: Option<&str>,
+    ) -> bool {
         if down && synthetic {
             self.input.key_already_down(code);
             return false;
@@ -636,6 +644,15 @@ impl<G: Game> App<G> {
             }
         }
         self.input.key(code, down);
+        if down {
+            // Not every system makes the same text of Backspace.
+            let text = if code == KeyCode::Backspace {
+                Some("\u{8}")
+            } else {
+                text
+            };
+            self.input.type_text(text.unwrap_or_default());
+        }
         false
     }
 
@@ -875,7 +892,8 @@ impl<G: Game> ApplicationHandler for App<G> {
                     return;
                 };
                 let down = event.state == ElementState::Pressed;
-                if self.key(code, down, event.repeat, is_synthetic) {
+                let text = event.text.as_deref();
+                if self.key(code, down, event.repeat, is_synthetic, text) {
                     event_loop.exit();
                 }
             }
@@ -1170,20 +1188,53 @@ mod tests {
     fn keys_held_as_the_focus_comes_are_no_presses() {
         let mut app = App::new(AppConfig::default(), Closer::default());
         for key in [KeyCode::Escape, KeyCode::F11, KeyCode::KeyW] {
-            assert!(!app.key(key, true, false, true), "{key:?} does not quit");
+            assert!(
+                !app.key(key, true, false, true, None),
+                "{key:?} does not quit"
+            );
             assert!(app.input.is_held(key) && !app.input.was_pressed(key));
         }
         assert!(!app.game.fullscreen);
         // Let go, which may be told either way, and pressed for real.
         for (key, synthetic) in [(KeyCode::Escape, true), (KeyCode::KeyW, false)] {
-            app.key(key, false, false, synthetic);
+            app.key(key, false, false, synthetic, None);
             assert!(!app.input.is_held(key), "{key:?}");
         }
-        app.key(KeyCode::KeyW, true, false, false);
+        app.key(KeyCode::KeyW, true, false, false, None);
         assert!(app.input.was_pressed(KeyCode::KeyW));
-        app.key(KeyCode::F11, true, false, false);
+        app.key(KeyCode::F11, true, false, false, None);
         assert!(app.game.fullscreen);
-        assert!(app.key(KeyCode::Escape, true, false, false));
+        assert!(app.key(KeyCode::Escape, true, false, false, None));
+    }
+
+    #[test]
+    fn a_key_held_types_over_and_over_and_presses_once() {
+        let mut app = App::new(AppConfig::default(), Closer::default());
+        // Held as the focus came: typed in another window, not this.
+        app.key(KeyCode::KeyA, true, false, true, Some("a"));
+        assert_eq!(app.input.typed(), "");
+        for repeat in [false, true, true] {
+            app.key(KeyCode::KeyO, true, repeat, false, Some("o"));
+        }
+        app.key(KeyCode::KeyO, false, false, false, None);
+        // Whatever the system makes of it, and nothing made of the others.
+        for text in [Some("\u{7f}"), None] {
+            app.key(KeyCode::Backspace, true, true, false, text);
+        }
+        app.key(KeyCode::ShiftLeft, true, false, false, None);
+        app.key(KeyCode::F11, true, false, false, None);
+        assert_eq!(app.input.typed(), "ooo\u{8}\u{8}");
+        app.input.end_tick();
+        app.key(KeyCode::KeyO, true, false, false, Some("o"));
+        app.input.end_tick();
+        app.key(KeyCode::KeyO, true, true, false, Some("o"));
+        assert!(
+            !app.input.was_pressed(KeyCode::KeyO),
+            "a repeat is no press"
+        );
+        assert_eq!(app.input.typed(), "o");
+        app.focus(false);
+        assert_eq!(app.input.typed(), "");
     }
 
     #[test]
