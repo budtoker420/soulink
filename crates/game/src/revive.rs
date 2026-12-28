@@ -716,7 +716,7 @@ mod tests {
         assert_eq!(run.worth, 500 + carried);
         assert!((90..100).contains(&run.played), "{}", run.played);
         assert!(run.ended_at > 0);
-        let names = world.combat.enemies.iter().map(|e| e.kind.def().name);
+        let names = world.combat.enemies.iter().map(combat::Enemy::name);
         let slayer = run.slain_by.trim_start_matches("Elite ");
         assert!(names.into_iter().any(|name| name == slayer), "{run:?}");
 

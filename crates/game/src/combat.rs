@@ -932,6 +932,15 @@ pub struct Wound {
 }
 
 impl Enemy {
+    /// What it is called, elite or not. What a skeleton shoots with names
+    /// it: the player fights these differently.
+    pub fn name(&self) -> &'static str {
+        let shoots = self.weapon.and_then(|w| w.def().enemy_title);
+        shoots
+            .filter(|_| self.kind == EnemyKind::Skeleton)
+            .unwrap_or(self.kind.def().name)
+    }
+
     pub fn new(kind: EnemyKind, elite: bool, depth: u32, pos: Vec2) -> Self {
         let stats = enemy_stats(kind, elite, depth);
         Self {
@@ -1590,7 +1599,11 @@ pub enum Side {
 /// Whose blow the player takes, for telling what slew them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slayer {
-    Enemy { kind: EnemyKind, elite: bool },
+    /// By its [`Enemy::name`].
+    Enemy {
+        name: &'static str,
+        elite: bool,
+    },
     DartTrap,
     BurningGround,
 }
@@ -1598,7 +1611,7 @@ pub enum Slayer {
 impl Slayer {
     fn of(enemy: &Enemy) -> Self {
         Self::Enemy {
-            kind: enemy.kind,
+            name: enemy.name(),
             elite: enemy.elite,
         }
     }
@@ -1608,9 +1621,9 @@ impl std::fmt::Display for Slayer {
     /// As a list says it: "Elite Ghoul".
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Enemy { kind, elite } => {
+            Self::Enemy { name, elite } => {
                 let elite = if *elite { "Elite " } else { "" };
-                write!(f, "{elite}{}", kind.def().name)
+                write!(f, "{elite}{name}")
             }
             Self::DartTrap => f.write_str("Dart trap"),
             Self::BurningGround => f.write_str("Burning ground"),
@@ -6638,7 +6651,7 @@ impl Combat {
                 self.fighter
                     .receive(lob.damage, from, player_forward, events);
                 self.fighter.blame(Some(Slayer::Enemy {
-                    kind: lob.kind,
+                    name: lob.kind.def().name,
                     elite: lob.elite,
                 }));
             }
@@ -7406,7 +7419,7 @@ mod tests {
             run(&mut c, &g, &mut Vec2::new(5.5, 3.5), NORTH, false, DT);
         }
         c.enemies.clear();
-        assert_eq!(named(&mut c), "Elite Skeleton");
+        assert_eq!(named(&mut c), "Elite Skeleton Archer");
         // What bursts is dead already.
         let mut c = with_enemy(EnemyKind::Bloat, at);
         c.enemies[0].health = 0.0;

@@ -879,7 +879,10 @@ mod tests {
             let mut world = opened_on(Menu::Characters);
             world.draw_ui(&mut Ui::new(1280, 720));
             ticks(&mut world, &[], 30);
-            // Left from a reading before, and not in the store.
+            // One in the store, and others left from a reading before.
+            let run = save::past_samples().remove(1);
+            let id = SaveId("gone".to_string());
+            world.session.saves.record(&id, &run).unwrap();
             world.session.past_runs = save::past_samples();
             if by_mouse {
                 let l = saves_ui::SavesLayout::new(1280, 720);
@@ -892,7 +895,7 @@ mod tests {
                 ticks(&mut world, &[KeyCode::Enter], 1);
             }
             assert_eq!(world.session.menu, Some(Menu::Leaderboard));
-            assert_eq!(world.session.past_runs, world.session.saves.past_runs());
+            assert_eq!(world.session.past_runs, [run]);
             world.draw_ui(&mut Ui::new(1280, 720));
             // Back on its plate, not on the character last played.
             ticks(&mut world, &[KeyCode::Escape], 1);

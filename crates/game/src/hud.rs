@@ -22,8 +22,7 @@ use engine::{
 
 use crate::{
     combat::{
-        self, Enemy, EnemyKind, Fighter, IRON_TIME, PENT_TIME, SECOND_NATURE_TIME, Swing,
-        UNSEEN_TIME,
+        self, Enemy, Fighter, IRON_TIME, PENT_TIME, SECOND_NATURE_TIME, Swing, UNSEEN_TIME,
         rules::{EDGE_CAP, WARD_CAP},
     },
     enchants::{self, Enchant, Worn},
@@ -2389,18 +2388,11 @@ pub fn draw_notice(ui: &mut Ui, text: &str, alpha: f32) {
 
 /// The name of an enemy as the HUD shows it.
 pub fn enemy_name(enemy: &Enemy) -> String {
-    let kind = match enemy.kind {
-        // What it shoots with names it: the player fights these differently.
-        EnemyKind::Skeleton => enemy
-            .weapon
-            .and_then(|w| w.def().enemy_title)
-            .unwrap_or(enemy.kind.def().name),
-        kind => kind.def().name,
-    };
+    let name = enemy.name();
     if enemy.elite {
-        format!("Elite {kind}")
+        format!("Elite {name}")
     } else {
-        kind.to_string()
+        name.to_string()
     }
 }
 
@@ -2553,6 +2545,7 @@ pub(crate) fn level_up_bounds(w: u32, h: u32, level: u32) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::combat::EnemyKind;
     use crate::{
         grid::AsciiGrid,
         items::WeaponKind,
