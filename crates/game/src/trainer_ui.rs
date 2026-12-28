@@ -17,7 +17,8 @@
 //!
 //! Up and Down choose; Enter trains. A click picks an entry; a second click
 //! on it, or a right click, trains it. The list scrolls when there are more
-//! entries than fit. Drawn in the merchant's frame ([`TownFrame`]).
+//! entries than fit, with the wheel or its buttons. Drawn in the merchant's
+//! frame ([`TownFrame`]).
 //!
 //! The two of a pick ([`training::rival`]) stand together with an "or"
 //! between them. Learning one closes the other for good, so that asks first
@@ -38,7 +39,7 @@ use crate::{
     items::{Character, PerkState},
     shop_ui::{
         HEAD_H, ListLayout, Notice, Portrait, TownFrame, cost_note, draw_hover, draw_price,
-        draw_selection, max_scroll, scroll_to_show,
+        draw_selection, max_scroll, scroll_to_show, wheel_scroll,
     },
     sigils::{self, Sigil},
     skills::{Cost, KEY_NAMES, Needs, Skill},
@@ -421,6 +422,8 @@ pub struct TrainerScreen {
     selected: usize,
     /// The first entry on show.
     scroll: usize,
+    /// The part of a row the wheel has turned and the list not yet gone.
+    wheel: f32,
     notice: Notice,
     /// The entry under the mouse, while the mouse is the latest thing used.
     hovered: Option<usize>,
@@ -469,6 +472,7 @@ impl TrainerScreen {
         Self {
             selected: 0,
             scroll: 0,
+            wheel: 0.0,
             notice: Notice::default(),
             hovered: None,
             clicked: None,
@@ -562,13 +566,14 @@ impl TrainerScreen {
 
         // The mouse: hovering picks the status bar's subject; a click picks,
         // a second click or a right click trains.
+        let turned = wheel_scroll(&mut self.scroll, &mut self.wheel, input.wheel, visible, len);
         let mouse = input.cursor.map(|c| c / shrunk);
         let under = mouse.and_then(|c| layout.hit(c, self.scroll, len));
         let entry = |hit: Option<TrainerHit>| match hit {
             Some(TrainerHit::Entry(i)) => Some(i),
             _ => None,
         };
-        if input.cursor != self.cursor {
+        if input.cursor != self.cursor || turned {
             let over = entry(under);
             if over != self.hovered && over != self.asking {
                 self.asking = None;
@@ -1574,6 +1579,32 @@ mod tests {
             assert!(s.scroll() > 0);
             assert_eq!(s.selected(), defs.len() - 1, "paging leaves the choice");
         }
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_list_under_the_mouse() {
+        let l = TrainerLayout::new(1280, 720);
+        let len = long_catalogue().len();
+        let mut ch = Character::new("Tester", Class::Mage);
+        let mut s = TrainerScreen::new();
+        let row = l.list.rows[1].center();
+        let mut turn = |s: &mut TrainerScreen, notches: f32| {
+            let input = press(|i| {
+                i.cursor = Some(row);
+                i.wheel = notches;
+            });
+            s.update_len(&mut ch, len, &input, 0.016);
+        };
+        turn(&mut s, 0.0);
+        s.asking = Some(1);
+        turn(&mut s, -1.0);
+        assert_eq!((s.scroll(), s.selected()), (3, 0), "the selection stays");
+        assert_eq!(s.status_target(), 4, "what is under it now");
+        assert_eq!(s.asking, None, "turned off what was asked about");
+        turn(&mut s, -100.0);
+        assert_eq!(s.scroll(), len - l.list.visible());
+        turn(&mut s, 100.0);
+        assert_eq!(s.scroll(), 0);
     }
 
     #[test]
