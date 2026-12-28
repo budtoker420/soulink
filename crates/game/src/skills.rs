@@ -831,7 +831,11 @@ mod in_the_world {
     fn strengthening() -> [(Skill, f32); 5] {
         let on_guard = Skill::EnGarde.def().windup.seconds(0.0);
         [
-            (Skill::SecondNature, combat::SECOND_NATURE_TIME),
+            // With all that Flow State adds.
+            (
+                Skill::SecondNature,
+                combat::SECOND_NATURE_TIME + combat::FLOW_MOST,
+            ),
             (Skill::IronBody, combat::IRON_TIME),
             (Skill::Shadowstep, combat::UNSEEN_TIME),
             (Skill::WarCry, combat::WAR_CRY_STAGGER),

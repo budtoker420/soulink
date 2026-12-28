@@ -2263,6 +2263,7 @@ impl Fighter {
     fn flurry_hit(&mut self, events: &mut Vec<Event>) {
         self.unseen = 0.0;
         self.connected(events);
+        self.flow_on(events);
         if self.gear.flurry <= 0.0 {
             return;
         }
@@ -4460,12 +4461,29 @@ impl Combat {
             self.push_player_out(grid, player_pos);
         }
         self.separate(grid);
+        // Nothing answers the fall of one that a rule itself felled.
+        let own = events.len();
         self.do_deeds(grid, *player_pos, player_forward, dt, events);
+        let own = own..events.len();
         self.settle_marks();
         self.tick_bursts(grid, *player_pos, player_forward, dt, events);
         self.tick_lobs(grid, *player_pos, player_forward, dt, events);
         self.tick_blazes(grid, *player_pos, dt, events);
         self.tick_traps(grid, *player_pos, dt, events);
+        let fallen: Vec<Vec2> = (told..events.len())
+            .filter(|i| !own.contains(i))
+            .filter_map(|i| match events[i] {
+                Event::AllyFell { pos, .. } if self.fighter.raises.is_some() => Some(pos),
+                _ => None,
+            })
+            .collect();
+        for pos in fallen {
+            let told = Told {
+                at: Some(pos),
+                ..Told::ALONE
+            };
+            self.fighter.moment(When::RaisedFell, told, events);
+        }
 
         if self.fighter.is_dead() {
             self.fighter.health = 0.0;
@@ -16027,6 +16045,8 @@ pub use monk::{IRON_TIME, PENT_TIME};
 
 /// The Apprentice's skills: Master Stroke and Second Nature.
 mod apprentice;
+#[cfg(test)]
+pub use apprentice::FLOW_MOST;
 pub use apprentice::SECOND_NATURE_TIME;
 
 /// The Necromancer's skills: Death Mark and Unbind.

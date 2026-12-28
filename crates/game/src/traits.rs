@@ -17,7 +17,10 @@
 
 use crate::{
     allies::Raising,
-    combat::{EnemyKind, Rank},
+    combat::{
+        EnemyKind, Rank,
+        rules::{Rule, Twist},
+    },
     gear::Base,
     items::{Attribute, Attributes, Character, Class, WeaponKind},
     mastery, modifiers,
@@ -898,9 +901,15 @@ pub fn raising(ch: &Character) -> Option<Raising> {
     has.then(|| {
         let mind = ch.attributes().get(Attribute::Intelligence).max(0) as f32;
         let lord = live(ch) == Some(Trait::Gravelord);
+        let most = ((mind * RAISED_PER_INTELLIGENCE + 1e-3) as usize).max(1);
+        let has = |twist| training::rules(ch).any(|(_, rule)| rule == Rule::Twist(twist));
         Raising {
             chance: RAISE_CHANCE,
-            most: ((mind * RAISED_PER_INTELLIGENCE + 1e-3) as usize).max(1),
+            most: if has(Twist::Champion) {
+                1
+            } else {
+                most + usize::from(has(Twist::Legion))
+            },
             life: RAISED_LIFE + training::boons(ch).raised_life,
             elite: if lord { GRAVELORD_ELITE } else { 0.0 },
         }

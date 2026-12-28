@@ -10,8 +10,9 @@
 //! it stands, and what that slays is the Necromancer's own kill, so it may
 //! rise in its turn.
 
+use super::rules::{Deed, Does, Twist};
 use super::*;
-use crate::allies::{Bond, Slain};
+use crate::allies::{Ally, Bond, Slain};
 
 /// Death Mark: how far off the one marked may stand, in tiles (to its
 /// edge): as far as a staff's bolt flies.
@@ -33,6 +34,18 @@ pub const UNBIND_ELITE: f32 = 1.5;
 /// and how hard it lands against that footing.
 pub const UNBIND_KNOCKBACK: f32 = 0.8;
 pub const UNBIND_IMPACT: f32 = 30.0;
+/// Last Rites: how hard one whose time runs out bursts, as a share of an
+/// Unbind's.
+pub const RITES_SHARE: f32 = 0.5;
+/// Champion: how many times the health and the blows of any other the one
+/// that may stand has.
+pub const CHAMPION: f32 = 2.0;
+/// Blood Tithe: the share of what the raised deal that heals the player.
+pub const TITHE: f32 = 0.1;
+/// Procession: seconds each kill of theirs keeps all of the raised up.
+pub const PROCESSION: f32 = 2.0;
+/// Second Burial: the share of its health one gets up again with.
+pub const REBURIED: f32 = 0.5;
 
 impl Enemy {
     /// Whether a Death Mark is on it.
@@ -47,6 +60,63 @@ impl Enemy {
         } else {
             1.0
         }
+    }
+}
+
+impl Fighter {
+    /// What the health and the blows of the raised are multiplied by.
+    pub(crate) fn champion(&self) -> f32 {
+        if self.has(Twist::Champion) {
+            CHAMPION
+        } else {
+            1.0
+        }
+    }
+
+    /// The time of one of the raised has run out at `at`: with Last Rites it
+    /// bursts.
+    pub(crate) fn last_rites(&mut self, at: Vec2, events: &mut Vec<Event>) {
+        if self.has(Twist::LastRites) {
+            self.tell(Twist::LastRites, Some(at), events);
+            self.knack.deeds.push(Deed {
+                does: Does::Burst(UNBIND_RADIUS, UNBIND_CASTING * RITES_SHARE),
+                at: Some(at),
+                dir: Vec2::ZERO,
+                delay: 0.0,
+            });
+        }
+    }
+
+    /// A blow of one of the raised has taken `dealt` health from `enemy`,
+    /// which stood as `foe` before it: what the rules make of that. Returns
+    /// the seconds it keeps all of the raised up for.
+    pub(crate) fn served(
+        &mut self,
+        enemy: &mut Enemy,
+        foe: Foe,
+        dealt: f32,
+        events: &mut Vec<Event>,
+    ) -> f32 {
+        let slew = !enemy.is_alive();
+        let at = Some(enemy.pos);
+        if self.has(Twist::BloodTithe) && self.heal(dealt * TITHE) {
+            self.tell(Twist::BloodTithe, at, events);
+        }
+        for (when, so) in [(When::RaisedHit, true), (When::RaisedSlew, slew)] {
+            if so {
+                let told = Told {
+                    foe: Some((&mut *enemy, foe)),
+                    damage: dealt,
+                    ..Told::ALONE
+                };
+                self.moment(when, told, events);
+            }
+        }
+        if slew && self.has(Twist::Procession) {
+            self.tell(Twist::Procession, at, events);
+            return PROCESSION;
+        }
+        0.0
     }
 }
 
@@ -168,6 +238,28 @@ impl Combat {
         let attack = (weapon.windup + weapon.recover).max(0.05);
         let damage = weapon.damage / attack * UNBIND_CASTING;
         let mut bursts = Vec::new();
+        // Second Burial: an elite of them if there is one, else whoever had
+        // longest to go.
+        let left = |a: &Ally| match a.bond {
+            Bond::Raised { left } => left,
+            Bond::Deckhand { .. } => 0.0,
+        };
+        let again = (self.fighter.has(Twist::SecondBurial))
+            .then(|| {
+                let standing = self.crew.allies.iter().filter(|a| bound(a));
+                standing.max_by(|a, b| {
+                    let rank = a.body.elite.cmp(&b.body.elite);
+                    rank.then(left(a).total_cmp(&left(b)))
+                })
+            })
+            .flatten()
+            .cloned();
+        if let Some(ally) = again {
+            self.crew.bury_again(&ally, REBURIED);
+            self.fighter
+                .tell(Twist::SecondBurial, Some(ally.body.pos), events);
+        }
+        let slain = self.fighter.slain.len();
         for ally in self.crew.allies.iter_mut().filter(|a| bound(a)) {
             let body = &mut ally.body;
             body.mind = Mind::Dying { t: 0.0 };
@@ -203,6 +295,17 @@ impl Combat {
                 }
             }
         }
+        // No Rest: each it slew gets up, as many as there is room for.
+        if self.fighter.has(Twist::NoRest) {
+            let most = self.fighter.raises.map_or(0, |r| r.most);
+            let room = most.saturating_sub(self.crew.raised());
+            for body in self.fighter.slain.iter_mut().skip(slain).take(room) {
+                body.certain = true;
+            }
+            if self.fighter.slain.len() > slain && room > 0 {
+                self.fighter.tell(Twist::NoRest, None, events);
+            }
+        }
         // All of it is one hit to Flurry, however many burst and whoever
         // they caught; bursts that caught nobody are no miss.
         if caught {
@@ -221,8 +324,10 @@ pub(super) fn bound(ally: &crate::allies::Ally) -> bool {
 mod tests {
     use super::*;
     use crate::{
-        allies::{Raising, test_support::raise},
+        allies::{Harm, Raising, test_support::raise},
+        combat::rules::{self, tests::told},
         grid::AsciiGrid,
+        poison::Lasting,
     };
 
     const DT: f32 = 1.0 / 60.0;
@@ -602,5 +707,210 @@ mod tests {
         assert_eq!(c.fighter.flurry, 1);
         let standing: Vec<bool> = c.crew.allies.iter().map(|a| a.body.is_alive()).collect();
         assert_eq!(standing, [true, false]);
+    }
+
+    /// A Necromancer's fight with the perks `keys`, staff in hand.
+    fn with(keys: &[&str], raising: Raising) -> Combat {
+        let mut c = rules::tests::fight(keys, WeaponKind::Staff);
+        c.fighter.raises = Some(raising);
+        (c.fighter.mana_regen, c.fighter.mana) = (0.0, 10.0);
+        c.fighter.health = 100.0;
+        c
+    }
+
+    fn standing(c: &Combat) -> Vec<&Ally> {
+        c.crew.allies.iter().filter(|a| bound(a)).collect()
+    }
+
+    #[test]
+    fn one_whose_time_runs_out_bursts_and_its_fall_heals() {
+        let fall = |keys: &[&str]| {
+            let mut c = with(keys, BARREN);
+            raise(&mut c, EnemyKind::Skeleton, HERE + NORTH * 3.0, 0.1);
+            let at = HERE + NORTH * 4.0;
+            c.enemies.push(rules::tests::foe(EnemyKind::Skeleton, at));
+            let events = rules::tests::go(&mut c, Controls::default(), 0.2);
+            (c, events)
+        };
+        let (c, events) = fall(&["last-rites", "grave-cold"]);
+        assert_eq!(told(&events, "last-rites"), 1);
+        assert_eq!(told(&events, "grave-cold"), 1);
+        assert!((c.fighter.health - 108.0).abs() < 1e-3);
+        // Half of what an Unbind's burst deals.
+        let half = c.fighter.weapon_for(UNBIND_CASTING) * RITES_SHARE;
+        let took = 1000.0 - c.enemies[0].health;
+        assert!((took - half).abs() < 0.01, "{took}, not {half}");
+        // Nobody bursts whose time was not up when they were cut down.
+        let mut c = with(&["last-rites", "grave-cold"], BARREN);
+        raise(&mut c, EnemyKind::Skeleton, HERE + NORTH * 3.0, 60.0);
+        let wound = Harm {
+            id: c.crew.allies[0].id,
+            damage: 1.0e6,
+        };
+        c.crew.wound(wound, &mut Vec::new());
+        let events = rules::tests::go(&mut c, Controls::default(), 0.2);
+        assert_eq!(told(&events, "last-rites"), 0);
+    }
+
+    #[test]
+    fn what_the_raised_do_pays_the_one_who_raised_them() {
+        let keys = ["black-well", "blood-tithe", "grave-rot", "procession"];
+        let serve = |keys: &[&str], health: f32| {
+            let mut c = with(keys, BARREN);
+            raise(&mut c, EnemyKind::Skeleton, HERE + NORTH * 3.0, 30.0);
+            raise(&mut c, EnemyKind::Skeleton, HERE - NORTH * 3.0, 30.0);
+            let at = HERE + NORTH * 4.0;
+            let mut e = rules::tests::foe(EnemyKind::Skeleton, at);
+            e.health = health;
+            c.enemies.push(e);
+            let mut events = Vec::new();
+            let mut seconds = 0.0;
+            while !events.iter().any(|e| matches!(e, Event::AllyBlow { .. })) {
+                events.extend(rules::tests::go(&mut c, Controls::default(), DT));
+                seconds += DT;
+                assert!(seconds < 10.0, "it never struck");
+            }
+            let left = match c.crew.allies[1].bond {
+                Bond::Raised { left } => left + seconds,
+                Bond::Deckhand { .. } => unreachable!(),
+            };
+            (c, events, left)
+        };
+        // A blow that does not kill: a tenth of it heals, and it poisons.
+        let (c, events, left) = serve(&keys, 1000.0);
+        let dealt = 1000.0 - c.enemies[0].health;
+        assert!(dealt > 0.0);
+        let healed = c.fighter.health - 100.0;
+        assert!((healed - dealt * TITHE).abs() < 0.05, "{healed} of {dealt}");
+        assert!(c.enemies[0].ails.get(Lasting::Poison).is_some());
+        assert_eq!(told(&events, "black-well") + told(&events, "procession"), 0);
+        assert!((left - 30.0).abs() < 0.05, "{left}");
+        // One that does: mana, and both of them stay the longer.
+        let (c, events, left) = serve(&keys, 0.5);
+        assert_eq!(told(&events, "black-well"), 1);
+        assert!((c.fighter.mana - 16.0).abs() < 1e-3);
+        assert!((left - 30.0 - PROCESSION).abs() < 0.05, "{left}");
+        // And nothing of the kind untrained.
+        let (c, _, _) = serve(&[], 1000.0);
+        assert_eq!((c.fighter.health, c.fighter.mana), (100.0, 10.0));
+        assert!(c.enemies[0].ails.get(Lasting::Poison).is_none());
+    }
+
+    #[test]
+    fn black_tongue_poisons_the_marked_and_no_one_else() {
+        for marked in [0.0, 8.0] {
+            let mut c = with(&["black-tongue"], BARREN);
+            c.fighter.mana = 100.0;
+            let at = HERE + NORTH * 3.0;
+            let mut e = rules::tests::foe(EnemyKind::Skeleton, at);
+            e.marked = marked;
+            c.enemies.push(e);
+            rules::tests::go(&mut c, Controls::tap(true), 1.5);
+            assert!(c.enemies[0].health < 1000.0);
+            let poisoned = c.enemies[0].ails.get(Lasting::Poison).is_some();
+            assert_eq!(poisoned, marked > 0.0);
+        }
+    }
+
+    #[test]
+    fn a_champion_has_twice_the_health_and_strikes_twice_as_hard() {
+        let risen = |keys: &[&str]| {
+            let mut c = with(keys, RAISING);
+            let at = HERE + NORTH * 3.0;
+            c.enemies
+                .push(Enemy::new(EnemyKind::Skeleton, false, 1, at));
+            c.enemies[0].marked = 1.0;
+            hit(&mut c, &hall(), 0, 1.0e6);
+            wait(&mut c, &hall(), DEATH_TIME + 0.1);
+            let health = standing(&c)[0].body.stats.max_health;
+            c.enemies.clear();
+            c.enemies
+                .push(rules::tests::foe(EnemyKind::Skeleton, HERE + NORTH * 4.0));
+            for _ in 0..600 {
+                wait(&mut c, &hall(), DT);
+                if c.enemies[0].health < 1000.0 {
+                    break;
+                }
+            }
+            (health, 1000.0 - c.enemies[0].health)
+        };
+        let (plain, champion) = (risen(&[]), risen(&["champion"]));
+        assert!(plain.1 > 0.0);
+        assert!((champion.0 / plain.0 - CHAMPION).abs() < 0.01);
+        assert!((champion.1 / plain.1 - CHAMPION).abs() < 0.05);
+    }
+
+    #[test]
+    fn with_no_rest_what_unbind_slays_gets_up_while_there_is_room() {
+        for (keys, most, up) in [(&["no-rest"][..], 3, 2), (&["no-rest"], 1, 1), (&[], 3, 0)] {
+            let mut c = with(keys, Raising { most, ..BARREN });
+            raise(&mut c, EnemyKind::Skeleton, HERE + NORTH * 3.0, 60.0);
+            for x in [-0.8, 0.8] {
+                let at = HERE + NORTH * 3.0 + Vec2::X * x;
+                let mut e = rules::tests::foe(EnemyKind::Skeleton, at);
+                e.health = 0.1;
+                e.loot_seed = (x * 10.0 + 20.0) as u64;
+                c.enemies.push(e);
+            }
+            let events = land(&mut c, &hall(), Skill::Unbind);
+            assert_eq!(told(&events, "no-rest"), up.min(1));
+            wait(&mut c, &hall(), DEATH_TIME + 0.2);
+            assert_eq!(standing(&c).len(), up, "{keys:?}, {most} at most");
+        }
+    }
+
+    #[test]
+    fn a_second_burial_gives_one_of_the_unbound_back_at_half_health() {
+        for (keys, up) in [(&["second-burial"][..], 1), (&[], 0)] {
+            let mut c = with(keys, BARREN);
+            for x in [-1.0, 1.0] {
+                let at = HERE + NORTH * 3.0 + Vec2::X * x;
+                raise(&mut c, EnemyKind::Skeleton, at, 60.0);
+            }
+            let events = land(&mut c, &hall(), Skill::Unbind);
+            assert_eq!(told(&events, "second-burial"), up);
+            wait(&mut c, &hall(), DEATH_TIME + 0.2);
+            let back = standing(&c);
+            assert_eq!(back.len(), up);
+            for ally in back {
+                let share = ally.body.health / ally.body.stats.max_health;
+                assert!((share - REBURIED).abs() < 1e-3);
+            }
+        }
+    }
+
+    #[test]
+    fn a_scapegoat_falls_in_the_player_s_place_if_there_is_one() {
+        let mut c = with(&["scapegoat"], BARREN);
+        raise(&mut c, EnemyKind::Skeleton, HERE + NORTH * 3.0, 60.0);
+        rules::tests::go(&mut c, Controls::default(), DT);
+        let mut events = Vec::new();
+        c.fighter.receive(1.0e4, NORTH, NORTH, &mut events);
+        assert_eq!((c.fighter.health, told(&events, "scapegoat")), (1.0, 1));
+        rules::tests::go(&mut c, Controls::default(), 2.0 * DT);
+        assert!(standing(&c).is_empty());
+        // With nobody to stand in for them they die of it.
+        let mut c = with(&["scapegoat"], BARREN);
+        rules::tests::go(&mut c, Controls::default(), DT);
+        c.fighter.receive(1.0e4, NORTH, NORTH, &mut events);
+        assert!(c.fighter.is_dead());
+    }
+
+    #[test]
+    fn legion_lets_one_more_stand_and_champion_only_one() {
+        use crate::items::{Character, Class};
+        let most = |key: &str| {
+            let mut ch = Character::new("Test", Class::Necromancer);
+            ch.level = 20;
+            crate::training::refresh(&mut ch);
+            for i in 0..ch.perks.len() {
+                if crate::training::def_of(&ch, i).is_some_and(|d| d.key == key) {
+                    ch.perks[i].state = crate::items::PerkState::Trained;
+                }
+            }
+            crate::traits::raising(&ch).unwrap().most
+        };
+        assert_eq!(most("legion"), most("grave-cold") + 1);
+        assert_eq!(most("champion"), 1);
     }
 }

@@ -173,6 +173,8 @@ pub enum Does {
     /// share; and one of the raised falls in the player's place.
     Stand(f32),
     Scapegoat,
+    /// A Master Stroke's echo ([`Combat::echo_master_stroke`]).
+    Again,
     // To the enemy at hand, if it lives.
     Bleed(u8),
     Poison(u8),
@@ -354,6 +356,8 @@ pub struct Knack {
     pub dealing: Option<Skill>,
     /// Bolts loosed, for the one in five that comes twice.
     pub casts: u32,
+    /// Seconds Flow State has added to the Second Nature that is up.
+    pub flowed: f32,
     pub about: About,
     pub deeds: Vec<Deed>,
 }
@@ -634,6 +638,9 @@ impl Fighter {
             Does::Heal(share) => self.heal(share * self.max_health),
             Does::Stamina(points) => give(&mut self.stamina, points, self.max_stamina),
             Does::Mana(points) => give(&mut self.mana, points, self.max_mana),
+            // Not while a skill that strengthens the player is up: it would
+            // be ready again before it ran out.
+            Does::Hurry(_) if self.iron > 0.0 || self.nature > 0.0 => false,
             Does::Hurry(seconds) => {
                 let mut any = false;
                 for slot in 0..SLOTS {
@@ -671,7 +678,7 @@ impl Fighter {
                 self.put_off(does, told, 0.0);
                 true
             }
-            Does::Vanish(_) | Does::Loose => {
+            Does::Vanish(_) | Does::Loose | Does::Again => {
                 self.put_off(does, told, 0.0);
                 true
             }
@@ -966,6 +973,7 @@ impl Combat {
                     let dir = deed.dir.try_normalize().unwrap_or(player_forward);
                     self.fire(grid, kind, player_pos, dir, events);
                 }
+                Does::Again => self.echo_master_stroke(grid, player_pos, player_forward, events),
                 Does::Scapegoat => self.crew.make_way(events),
                 _ => {}
             }

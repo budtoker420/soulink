@@ -7,7 +7,10 @@
 //! ([`Fighter::own`]), and neither starts with any other in hand
 //! ([`crate::skills::Needs::Own`]).
 
-use super::*;
+use super::{
+    rules::{Deed, Does, Twist},
+    *,
+};
 
 /// The heavy a Master Stroke with a steel weapon is: one charged in full,
 /// without the charging.
@@ -28,11 +31,32 @@ pub const SECOND_NATURE_TIME: f32 = 8.0;
 /// cooldown runs three and a half times as fast as it would and no faster,
 /// however quick the hand.
 pub const HURRY: f32 = 2.5;
+/// Flow State: seconds each hit makes Second Nature last longer, and the
+/// most it is made to. With all there is to shorten its wait it is still
+/// over before it is ready again (docs/DESIGN.md, 7).
+pub const FLOW_ON: f32 = 0.5;
+pub const FLOW_MOST: f32 = 3.0;
+/// Echoing Stroke: seconds after a Master Stroke that it lands again, and
+/// how hard.
+pub const ECHO_AFTER: f32 = 0.35;
+pub const ECHO_SHARE: f32 = 0.5;
 
 impl Fighter {
     /// Second Nature takes hold, for [`SECOND_NATURE_TIME`] seconds.
     pub(super) fn begin_second_nature(&mut self) {
         self.nature = SECOND_NATURE_TIME;
+        self.knack.flowed = 0.0;
+    }
+
+    /// Flow State: an attack has landed while Second Nature is up, which
+    /// lasts the longer for it.
+    pub(super) fn flow_on(&mut self, events: &mut Vec<Event>) {
+        let more = FLOW_ON.min(FLOW_MOST - self.knack.flowed);
+        if self.nature > 0.0 && more > 0.0 && self.has(Twist::FlowState) {
+            self.nature += more;
+            self.knack.flowed += more;
+            self.tell(Twist::FlowState, None, events);
+        }
     }
 
     /// Second Nature running out, told of as it does.
@@ -109,6 +133,14 @@ impl Combat {
         forward: Vec2,
         events: &mut Vec<Event>,
     ) {
+        if self.fighter.has(Twist::EchoingStroke) {
+            self.fighter.knack.deeds.push(Deed {
+                does: Does::Again,
+                at: None,
+                dir: forward,
+                delay: ECHO_AFTER,
+            });
+        }
         let weapon = self.fighter.weapon;
         let kind = match weapon.attack {
             Attack::Melee => {
@@ -127,12 +159,64 @@ impl Combat {
         self.shots.push(shot);
         self.shot_fired(kind, events);
     }
+
+    /// Echoing Stroke: the Master Stroke lands again from where the player
+    /// now stands, [`ECHO_SHARE`] as hard. With steel it is no blow of the
+    /// weapon's own, so no enchant and no rule answers it; an arrow or a
+    /// bolt is one like any other once it is loosed.
+    pub(super) fn echo_master_stroke(
+        &mut self,
+        grid: &impl TileGrid,
+        from: Vec2,
+        forward: Vec2,
+        events: &mut Vec<Event>,
+    ) {
+        self.fighter.tell(Twist::EchoingStroke, None, events);
+        let weapon = self.fighter.weapon;
+        let kind = match weapon.attack {
+            Attack::Melee => {
+                let arc = weapon.half_arc + MASTER_HEAVY.extra_arc();
+                let blow = weapon.blow(MASTER_HEAVY, Vec2::ZERO);
+                let forward = forward.try_normalize().unwrap_or(Vec2::NEG_Y);
+                for i in 0..self.enemies.len() {
+                    let e = &self.enemies[i];
+                    let offset = e.pos - from;
+                    let toward = offset.try_normalize().unwrap_or(forward);
+                    if !e.is_alive()
+                        || offset.length() - e.stats.radius > weapon.reach
+                        || forward.dot(toward) < arc.cos()
+                        || !line_of_sight(grid, from, e.pos)
+                    {
+                        continue;
+                    }
+                    let blow = Blow {
+                        damage: blow.damage * ECHO_SHARE,
+                        impact: blow.impact * ECHO_SHARE,
+                        knockback: 0.0,
+                        dir: toward,
+                    };
+                    self.strike_and_reap(grid, i, blow, events);
+                }
+                return;
+            }
+            Attack::Ranged => ShotKind::Arrow,
+            Attack::Magic => ShotKind::Bolt,
+        };
+        let mut shot = self.shot_along(grid, kind, from, forward);
+        shot.damage *= MASTER_SHOT_DAMAGE * ECHO_SHARE;
+        shot.impact *= MASTER_SHOT_IMPACT * ECHO_SHARE;
+        self.shots.push(shot);
+        self.shot_fired(kind, events);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::grid::AsciiGrid;
+    use crate::{
+        combat::rules::{self, tests::told},
+        grid::AsciiGrid,
+    };
 
     const DT: f32 = 1.0 / 60.0;
     const NORTH: Vec2 = Vec2::NEG_Y;
@@ -637,5 +721,176 @@ mod tests {
             });
             assert!((3..=4).contains(&strokes), "{kind:?}: {strokes}");
         }
+    }
+
+    /// An Apprentice with the perks `keys` and their own sword, a dummy of
+    /// 1000 health in reach, and the enemies' blows out of it.
+    fn schooled(keys: &[&str], kind: WeaponKind) -> Combat {
+        let mut c = rules::tests::fight(keys, kind);
+        c.fighter.own = true;
+        c.fighter.learn(KNOWN);
+        (c.fighter.stamina_regen, c.fighter.mana_regen) = (0.0, 0.0);
+        let at = HERE + NORTH * 0.9;
+        c.enemies.push(rules::tests::foe(EnemyKind::Skeleton, at));
+        c
+    }
+
+    /// A Master Stroke landing now, and what follows of it.
+    fn stroke(c: &mut Combat) -> Vec<Event> {
+        let mut events = Vec::new();
+        let mut pos = HERE;
+        let none = Controls::default();
+        let skill = Skill::MasterStroke;
+        c.land_skill(&hall(), skill, &mut pos, NORTH, none, &mut events);
+        events.extend(rules::tests::go(c, none, 0.8));
+        events
+    }
+
+    fn lost(c: &Combat) -> f32 {
+        1000.0 - c.enemies[0].health
+    }
+
+    #[test]
+    fn by_rote_the_fourth_hit_in_a_row_is_the_harder_one() {
+        let hits = |keys: &[&str]| {
+            let mut c = schooled(keys, WeaponKind::Mace);
+            let mut had = 0.0;
+            [(); 5].map(|()| {
+                c.fighter.stamina = c.fighter.max_stamina;
+                c.enemies[0].pos = HERE + NORTH * 0.9;
+                rules::tests::go(&mut c, Controls::tap(true), 1.2);
+                let took = lost(&c) - had;
+                had = lost(&c);
+                took
+            })
+        };
+        // Against the same stroke of the chain without it.
+        for (n, (hit, plain)) in hits(&["by-rote"]).iter().zip(hits(&[])).enumerate() {
+            let share = if n == 3 { 1.4 } else { 1.0 };
+            assert!(plain > 0.0, "hit {n} never landed");
+            assert!(
+                (hit / plain - share).abs() < 1e-3,
+                "hit {n}: {hit}, {plain}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_kill_with_their_own_weapon_pays_and_one_with_another_does_not() {
+        for (own, more) in [(true, 8.0), (false, 0.0)] {
+            let mut c = schooled(&["long-hours"], WeaponKind::Sword);
+            c.fighter.own = own;
+            c.enemies[0].health = 1.0;
+            (c.fighter.stamina, c.fighter.mana) = (50.0, 50.0);
+            let mut events = Vec::new();
+            c.land_master_stroke(&hall(), HERE, NORTH, &mut events);
+            assert!(!c.enemies[0].is_alive());
+            assert_eq!(c.fighter.stamina, 50.0 + more);
+            assert_eq!(c.fighter.mana, 50.0 + more);
+        }
+    }
+
+    #[test]
+    fn a_masterpiece_is_soon_ready_again_if_it_kills() {
+        for (health, wait) in [(1.0, 2.0), (1000.0, 9.0)] {
+            let mut c = schooled(&["masterpiece"], WeaponKind::Sword);
+            c.enemies[0].health = health;
+            (c.fighter.cooldowns[0], c.fighter.cooldown_lengths[0]) = (9.0, 9.0);
+            stroke(&mut c);
+            let left = c.fighter.cooldowns[0];
+            assert!((left - (wait - 0.8)).abs() < 0.05, "{left}");
+        }
+    }
+
+    #[test]
+    fn a_master_stroke_answers_the_staggered_and_the_whole() {
+        // Measured Blow: its stamina back, from the staggered alone.
+        for staggered in [true, false] {
+            let mut c = schooled(&["measured-blow"], WeaponKind::Sword);
+            c.fighter.stamina = 50.0;
+            if staggered {
+                c.enemies[0].mind = Mind::Staggered {
+                    t: 0.0,
+                    length: 60.0,
+                };
+            }
+            stroke(&mut c);
+            let given = if staggered { 15.0 } else { 0.0 };
+            assert_eq!(c.fighter.stamina, 50.0 + given);
+        }
+        // Opening Move: off its feet if nothing had hurt it yet.
+        for whole in [true, false] {
+            let mut c = schooled(&["opening-move"], WeaponKind::Sword);
+            c.enemies[0].health -= if whole { 0.0 } else { 100.0 };
+            let events = stroke(&mut c);
+            assert_eq!(told(&events, "opening-move"), usize::from(whole));
+        }
+    }
+
+    #[test]
+    fn a_skill_quickens_and_going_unhurt_strengthens() {
+        let mut c = schooled(&["muscle-memory"], WeaponKind::Sword);
+        rules::tests::go(&mut c, press(0), 0.1);
+        assert_eq!(c.fighter.knack.quick, 0.25);
+        let dealt = |unhurt: f32| {
+            let mut c = schooled(&["unbroken"], WeaponKind::Sword);
+            c.fighter.knack.unhurt = unhurt;
+            rules::tests::go(&mut c, Controls::tap(true), 0.6);
+            lost(&c)
+        };
+        assert!((dealt(20.0) / dealt(0.0) - 1.15).abs() < 1e-3);
+    }
+
+    #[test]
+    fn an_echoing_stroke_lands_again_half_as_hard() {
+        for kind in [WeaponKind::Sword, WeaponKind::Bow, WeaponKind::Staff] {
+            let dealt = |keys: &[&str]| {
+                let mut c = schooled(keys, kind);
+                let events = stroke(&mut c);
+                (lost(&c), told(&events, "echoing-stroke").min(1))
+            };
+            let (once, twice) = (dealt(&[]), dealt(&["echoing-stroke"]));
+            assert_eq!((once.1, twice.1), (0, 1), "{kind:?}");
+            let share = twice.0 / once.0;
+            assert!((share - 1.0 - ECHO_SHARE).abs() < 0.01, "{kind:?}: {share}");
+        }
+    }
+
+    #[test]
+    fn a_wide_lesson_reaches_those_round_the_one_struck() {
+        let aside = |keys: &[&str]| {
+            let mut c = schooled(keys, WeaponKind::Bow);
+            c.enemies[0].pos = HERE + NORTH * 3.0;
+            let at = HERE + NORTH * 3.0 + Vec2::X * 1.2;
+            c.enemies.push(rules::tests::foe(EnemyKind::Skeleton, at));
+            stroke(&mut c);
+            1000.0 - c.enemies[1].health
+        };
+        assert_eq!(aside(&[]), 0.0);
+        assert!(aside(&["wide-lesson"]) > 0.0);
+    }
+
+    #[test]
+    fn hits_carry_second_nature_on_and_only_so_far() {
+        let mut c = schooled(&["flow-state"], WeaponKind::Sword);
+        let mut events = Vec::new();
+        c.fighter.flow_on(&mut events);
+        assert_eq!(c.fighter.nature, 0.0, "nothing to carry on");
+        c.fighter.begin_second_nature();
+        rules::tests::go(&mut c, Controls::tap(true), 0.5);
+        let left = SECOND_NATURE_TIME + FLOW_ON - 0.5;
+        assert!((c.fighter.nature - left).abs() < 0.05);
+        for _ in 0..20 {
+            c.fighter.flow_on(&mut events);
+        }
+        assert!((c.fighter.nature - left - FLOW_MOST + FLOW_ON).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_perfected_stroke_marks_whom_it_strikes() {
+        let mut c = schooled(&["perfected"], WeaponKind::Sword);
+        let events = stroke(&mut c);
+        assert_eq!(told(&events, "perfected"), 1);
+        assert!(c.enemies[0].is_marked());
     }
 }

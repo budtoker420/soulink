@@ -25,7 +25,7 @@ use crate::{
     collision,
     combat::{
         Blow, Combat, DEATH_TIME, Enemy, Event, Flow, Lair, Mind, RISE_TIME, clear_walk,
-        enemy_stats, line_of_sight, solid_in_the_way, strike, tile_centre,
+        enemy_stats, line_of_sight, rules::Foe, solid_in_the_way, strike, tile_centre,
     },
     grid::TileGrid,
     items::{AttackKind, WeaponKind},
@@ -142,9 +142,9 @@ pub struct Ally {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Crew {
     pub allies: Vec<Ally>,
-    /// Those about to get up, once the body has settled: seconds to go, and
-    /// whether as an elite.
-    due: Vec<(f32, Slain, bool)>,
+    /// Those about to get up, once the body has settled: seconds to go,
+    /// whether as an elite, and with what share of its health.
+    due: Vec<(f32, Slain, bool, f32)>,
     /// Seconds before a Captain's deckhand turns up.
     deckhand_wait: f32,
     /// How many there have been.
@@ -248,8 +248,17 @@ impl Crew {
         }
     }
 
+    /// `ally` gets up once more after it has fallen, with `health` a share of
+    /// what it had when it first did.
+    pub(crate) fn bury_again(&mut self, ally: &Ally, health: f32) {
+        if let Some(body) = Slain::of(&ally.body) {
+            let elite = ally.body.elite;
+            self.due.push((DEATH_TIME, body, elite, health));
+        }
+    }
+
     /// How many of the raised stand or are about to.
-    fn raised(&self) -> usize {
+    pub(crate) fn raised(&self) -> usize {
         let up = |a: &&Ally| a.body.is_alive() && matches!(a.bond, Bond::Raised { .. });
         self.allies.iter().filter(up).count() + self.due.len()
     }
@@ -354,6 +363,7 @@ impl Combat {
 
         let weapon = self.fighter.weapon.damage;
         let solids: Vec<(Vec2, f32)> = self.solids().collect();
+        let mut kept = 0.0;
         for ally in &mut crew.allies {
             if !ally.body.is_alive() {
                 continue;
@@ -363,6 +373,7 @@ impl Combat {
                 *left -= dt;
                 if *left <= 0.0 {
                     fall(&mut ally.body, events);
+                    self.fighter.last_rites(ally.body.pos, events);
                     continue;
                 }
             }
@@ -376,8 +387,22 @@ impl Combat {
                 forward,
                 dt,
             };
-            let blow = blow_of(ally, weapon) * self.fighter.companions;
-            think(ally, &mut self.enemies, &around, blow, events);
+            let raised = matches!(ally.bond, Bond::Raised { .. });
+            let might = if raised { self.fighter.champion() } else { 1.0 };
+            let blow = blow_of(ally, weapon) * self.fighter.companions * might;
+            let landed = think(ally, &mut self.enemies, &around, blow, events);
+            if raised && let Some((i, foe, dealt)) = landed {
+                let e = &mut self.enemies[i];
+                kept += self.fighter.served(e, foe, dealt, events);
+            }
+        }
+        // Procession: what one of them kills keeps every one of them up.
+        for ally in &mut crew.allies {
+            if let Bond::Raised { left } = &mut ally.bond
+                && ally.body.is_alive()
+            {
+                *left += kept;
+            }
         }
         crew.make_room(grid, &self.enemies, &solids, player_pos);
         self.crew = crew;
@@ -400,7 +425,7 @@ impl Combat {
             }
             if body.certain || (rises && crew.raised() < raising.most) {
                 // The body falls and settles first.
-                crew.due.push((DEATH_TIME, body, elite));
+                crew.due.push((DEATH_TIME, body, elite, 1.0));
             }
         }
     }
@@ -409,17 +434,18 @@ impl Combat {
     fn send_up_the_due(&mut self, crew: &mut Crew, dt: f32, events: &mut Vec<Event>) {
         let life = self.fighter.raises.map_or(0.0, |r| r.life);
         let mut up = Vec::new();
-        crew.due.retain_mut(|(wait, body, elite)| {
+        crew.due.retain_mut(|(wait, body, elite, health)| {
             *wait -= dt;
             if *wait <= 0.0 {
-                up.push((*body, *elite));
+                up.push((*body, *elite, *health));
             }
             *wait > 0.0
         });
-        for (s, elite) in up {
+        let might = self.fighter.champion();
+        for (s, elite, health) in up {
             let mut body = climbing(s.kind, elite, s.depth, s.pos, s.yaw, s.weapon);
-            body.stats.max_health *= RAISED_HEALTH;
-            body.health = body.stats.max_health;
+            body.stats.max_health *= RAISED_HEALTH * might;
+            body.health = body.stats.max_health * health;
             crew.join(
                 body,
                 Bond::Raised {
@@ -553,14 +579,17 @@ fn quarry<G: TileGrid>(bond: Bond, pos: Vec2, enemies: &[Enemy], at: &Around<G>)
         .map(|(i, ..)| i)
 }
 
-/// What `ally` does this tick; a blow of its deals `damage`.
+/// What `ally` does this tick; a blow of its deals `damage`. Returns whom
+/// a blow of its landed on, how that one stood before it, and the health it
+/// took.
 fn think<G: TileGrid>(
     ally: &mut Ally,
     enemies: &mut [Enemy],
     at: &Around<G>,
     damage: f32,
     events: &mut Vec<Event>,
-) {
+) -> Option<(usize, Foe, f32)> {
+    let mut told = None;
     let foe = quarry(ally.bond, ally.body.pos, enemies, at);
     let body = &mut ally.body;
     match body.mind {
@@ -573,7 +602,7 @@ fn think<G: TileGrid>(
             let t = t + at.dt;
             if t < body.stats.windup {
                 body.mind = Mind::WindingUp { t };
-                return;
+                return None;
             }
             let landed = foe.filter(|&i| in_reach(body, &enemies[i]));
             events.push(Event::AllyBlow {
@@ -590,7 +619,8 @@ fn think<G: TileGrid>(
                     knockback: 0.1,
                     impact: 5.0,
                 };
-                strike(at.grid, e, blow, events);
+                let was = Foe::of(e, blow.dir);
+                told = Some((i, was, strike(at.grid, e, blow, events)));
                 if !e.is_alive()
                     && let Bond::Raised { left } = &mut ally.bond
                 {
@@ -621,7 +651,7 @@ fn think<G: TileGrid>(
                 body.face(offset);
                 if in_reach(body, e) {
                     body.mind = Mind::WindingUp { t: 0.0 };
-                    return;
+                    return None;
                 }
                 body.mind = Mind::Chasing;
                 body.running = offset.length() > CATCH_UP;
@@ -634,6 +664,7 @@ fn think<G: TileGrid>(
             None => follow(body, if ally.id % 2 == 0 { 1.0 } else { -1.0 }, at),
         },
     }
+    told
 }
 
 /// Whether a blow of `body`'s, as it stands and faces, reaches `foe`.

@@ -791,7 +791,7 @@ const APPRENTICE: &[PerkDef] = &[
     PerkDef {
         key: "flow-state",
         name: "Flow State",
-        description: "Every hit makes Second Nature last half a second longer, to 4 seconds more.",
+        description: "Every hit makes Second Nature last half a second longer, to 3 seconds more.",
         sigil: Sigil::FlowState,
         rules: &[Rule::Twist(Twist::FlowState)],
         ..pick(3)
@@ -914,7 +914,7 @@ const NECROMANCER: &[PerkDef] = &[
     PerkDef {
         key: "no-rest",
         name: "No Rest",
-        description: "Whatever Unbind kills rises, if it can.",
+        description: "Whatever Unbind kills rises, as long as there is room for it.",
         sigil: Sigil::NoRest,
         rules: &[Rule::Twist(Twist::NoRest)],
         ..pick(2)
