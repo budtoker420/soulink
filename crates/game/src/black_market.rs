@@ -9,8 +9,9 @@
 //! four come with no questions answered. Such a piece is shown as [`masked`] makes
 //! it: the kind of thing it is and what it was made as (a dagger, a kris),
 //! and nothing of its rarity, its numbers or its enchants. Its price is the
-//! same for every piece of its base, two and a half times what a common
-//! one with no bonus is worth, so the price gives nothing away either. What
+//! same for every piece of its base made for the same layer
+//! ([`unknown_price`]), so the price gives nothing away either. The deeper
+//! the layer the better the odds ([`UNKNOWN_RARITY`]), and the dearer. What
 //! turns up is worth about that on average (see
 //! `an_unidentified_piece_is_worth_its_price_on_average`), where the
 //! trader's other goods cost half as much again as they are worth: a
@@ -21,8 +22,8 @@ use crate::{
     forms::Form,
     gear::Base,
     item_facts,
-    items::{Attributes, BackKind, Item, ItemIds, ItemKind, Rarity, Slot},
-    loot::{Smith, class_off_hand},
+    items::{Attribute, Attributes, BackKind, Item, ItemIds, ItemKind, Rarity, Slot},
+    loot::{Smith, class_off_hand, mean_bonus},
     rng::Rng,
     shop::{GEAR_RARITY, Keeper, Stock, layer_row, value},
 };
@@ -31,13 +32,15 @@ use crate::{
 /// them are unidentified.
 pub const PIECES: usize = 10;
 pub const UNKNOWN: usize = 4;
-/// What an unidentified piece costs, against what a common one like it is
-/// worth with no bonus: a numerator and a divisor.
-pub const UNKNOWN_PRICE: (u64, u64) = (5, 2);
-/// An unidentified piece's rarity weights, in [`Rarity::ALL`]'s order, the
-/// same on every layer: far better odds than the merchant's stall gives
-/// before the first, and a legendary once in a long while.
-const UNKNOWN_RARITY: [f32; 5] = [40.0, 32.0, 20.0, 7.0, 1.0];
+/// An unidentified piece's rarity weights, laid out as [`GEAR_RARITY`] and
+/// better than it on every layer. Each row comes to 100.
+const UNKNOWN_RARITY: [[f32; 5]; 5] = [
+    [40.0, 32.0, 20.0, 7.0, 1.0],
+    [30.0, 32.0, 25.0, 11.0, 2.0],
+    [18.0, 30.0, 31.0, 16.0, 5.0],
+    [8.0, 25.0, 35.0, 23.0, 9.0],
+    [2.0, 17.0, 36.0, 31.0, 14.0],
+];
 
 /// What the honest keepers say to a Thief, each their own.
 pub const MERCHANT_REFUSES: &str = "\"Closed. For you, always. Do mind the step.\"";
@@ -84,7 +87,7 @@ pub fn laid_out(rng: &mut Rng, depth: u32, who: Wearer, ids: &mut ItemIds) -> St
     let mut unknown = Vec::new();
     for (i, dark) in dark.into_iter().enumerate() {
         let weights = if dark {
-            UNKNOWN_RARITY
+            UNKNOWN_RARITY[row]
         } else {
             GEAR_RARITY[row]
         };
@@ -169,11 +172,35 @@ pub fn masked(item: &Item) -> Item {
     }
 }
 
-/// What the trader asks for `item` unidentified: the same for all of its
-/// kind.
+/// What the trader asks for `item` unidentified: what a piece of its kind
+/// made for its layer is worth on average, by the odds it was rolled with.
+/// The same for all of them, so it tells nothing of this one.
 pub fn unknown_price(item: &Item) -> u64 {
-    let (times, over) = UNKNOWN_PRICE;
-    value(&masked(item)).saturating_mul(times) / over
+    let plain = masked(item);
+    let odds = UNKNOWN_RARITY[layer_row(item.item_level)];
+    // What it was made as may always carry one bonus more, and that shows.
+    let own = Form::of_item(item)
+        .map(|form| form.def().own)
+        .or_else(|| Base::of_item(item).map(|base| base.def().own))
+        .flatten();
+    let mean: f32 = Rarity::ALL
+        .into_iter()
+        .zip(odds)
+        .map(|(rarity, weight)| {
+            // A modifier is worth the bonus it took the place of.
+            let count = rarity.def().bonuses + rarity.def().modifiers + usize::from(own.is_some());
+            let points = mean_bonus(rarity, item.item_level) * count as f32;
+            let mut bonuses = Attributes::ZERO;
+            bonuses.set(Attribute::Strength, points.round() as i32);
+            let typical = Item {
+                rarity,
+                bonuses,
+                ..plain.clone()
+            };
+            weight / 100.0 * value(&typical) as f32
+        })
+        .sum();
+    mean.round() as u64
 }
 
 /// What an unidentified `item` is, without a word on how good: "Dagger,
@@ -314,11 +341,12 @@ mod tests {
 
     #[test]
     fn an_unidentified_piece_is_worth_its_price_on_average() {
-        // Over what the trader really lays out, and for each sort of piece
-        // by itself.
-        let mut sorts: HashMap<std::mem::Discriminant<ItemKind>, (u64, u64)> = HashMap::new();
-        for seed in 0..1500 {
-            for layer in [1, 3] {
+        // Over what the trader really lays out before each layer, and for
+        // each sort of piece by itself, and well past the last change in
+        // the odds.
+        for layer in [1, 2, 3, 4, 5, 9, 12] {
+            let mut sorts: HashMap<std::mem::Discriminant<ItemKind>, (u64, u64)> = HashMap::new();
+            for seed in 0..1500 {
                 let stock = goods(seed, layer);
                 for item in stock.items.iter().filter(|i| stock.is_unknown(i)) {
                     let sum = sorts.entry(std::mem::discriminant(&item.kind)).or_default();
@@ -326,18 +354,40 @@ mod tests {
                     sum.1 += value(item);
                 }
             }
-        }
-        assert_eq!(sorts.len(), 7);
-        let share = |(price, worth): (u64, u64)| price as f32 / worth as f32;
-        for &sum in sorts.values() {
+            assert_eq!(sorts.len(), 7);
+            let share = |(price, worth): (u64, u64)| price as f32 / worth as f32;
+            let all = sorts.values().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
             // The trader's known goods cost one and a half times their
             // worth; these are a better bargain for every sort, and not
             // given away.
-            println!("asked {:.2} of the worth", share(sum));
-            assert!((0.75..=1.2).contains(&share(sum)), "{}", share(sum));
+            let each = sorts.values().map(|&sum| share(sum));
+            let (lo, hi) = each.fold((f32::MAX, 0.0f32), |(lo, hi), x| (lo.min(x), hi.max(x)));
+            println!(
+                "layer {layer}: asked {:.3} of the worth, {lo:.2} to {hi:.2}",
+                share(all)
+            );
+            assert!(lo >= 0.9 && hi <= 1.1, "layer {layer}: {lo} to {hi}");
+            assert!((0.97..=1.03).contains(&share(all)), "layer {layer}");
         }
-        let all = sorts.values().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
-        assert!((0.85..=1.1).contains(&share(all)), "{}", share(all));
+    }
+
+    #[test]
+    fn the_unidentified_are_rarer_than_the_known_and_rarer_the_deeper() {
+        let mean = |weights: [f32; 5]| {
+            assert_eq!(weights.iter().sum::<f32>(), 100.0);
+            weights
+                .iter()
+                .zip(0..)
+                .map(|(w, tier)| w * tier as f32)
+                .sum::<f32>()
+        };
+        let odds = UNKNOWN_RARITY.map(mean);
+        assert!(odds.windows(2).all(|w| w[0] < w[1]), "{odds:?}");
+        assert!(
+            odds.iter()
+                .zip(GEAR_RARITY)
+                .all(|(&u, known)| u > mean(known))
+        );
     }
 
     #[test]
