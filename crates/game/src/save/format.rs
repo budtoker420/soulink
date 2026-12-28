@@ -1516,6 +1516,32 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_character_from_before_the_picks_has_their_rules_and_the_first_pick_open() {
+        use crate::training::{PICK_LEVELS, def_of, train};
+        for class in Class::ALL {
+            // As 0.6.0 wrote a level 13 character with all there then was.
+            let mut save = sample(class);
+            save.character.level = 13;
+            let first = crate::training::catalogue(class).iter();
+            let first = first.filter(|d| d.level < PICK_LEVELS[0]);
+            let keys: Vec<&str> = first.map(|d| d.key).collect();
+            let text = with_trained(&save.to_text(), &keys.join(" "));
+            let mut world = crate::world::World::from_save(&Save::parse(&text).unwrap());
+            assert!(!world.combat.fighter.knack.rules.is_empty(), "{class:?}");
+            let ch = &mut world.character;
+            let open: Vec<usize> = (0..ch.perks.len())
+                .filter(|&i| ch.perks[i].state == PerkState::Trainable)
+                .collect();
+            assert_eq!(open.len(), 2, "{class:?}");
+            assert!(open.iter().all(|&i| def_of(ch, i).unwrap().level == 11));
+            // And one of the two can be had.
+            ch.currency = 4000;
+            train(ch, open[1]).unwrap();
+            assert_eq!(ch.perks[open[0]].state, PerkState::Closed);
+        }
+    }
+
+    #[test]
     fn a_save_that_names_perks_by_number_still_reads() {
         // Before perks had keys, a file named each learned perk by its
         // place in the class's list: these, in this order.
