@@ -48,7 +48,7 @@ const TORCH_FROM: f32 = 0.7;
 const FITTING_FROM: f32 = 0.3;
 
 /// The rock about one corner of the tiles.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct Corner {
     /// Away from the walls that meet here: a unit out from a straight one,
     /// slantwise and less from a corner, nothing in the open.
@@ -60,7 +60,7 @@ struct Corner {
 }
 
 /// The shape of a floor's rock.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Rock {
     /// By corner, a row of `across` for each line of tiles.
     corners: Vec<Corner>,
@@ -172,6 +172,44 @@ impl Rock {
         let hang = DROOP * 2.0 * about.walls + HANG * (lumps(p * 1.9 + 31.7) - 0.35);
         let push = about.push * (out * k);
         Vec3::new(p.x + push.x, p.y - hang * k * high * high, p.z + push.y)
+    }
+
+    /// Whether anything fixed to a wall hangs over a point of it.
+    pub fn hung(&self, p: Vec3) -> bool {
+        self.clear(p) <= 0.0
+    }
+
+    /// Where a point `p` of a flat wall that looks along `out` is seen: on
+    /// one of the flat triangles a face of rock is cut into ([`LINES`]),
+    /// which lies a little off the bend itself.
+    pub fn face(&self, p: Vec3, out: Vec3) -> Vec3 {
+        // As the mesh is built: left to right seen from before it, and up.
+        let along = Vec3::new(out.z, 0.0, -out.x);
+        let cell = |x: f32| {
+            let i = LINES.iter().rposition(|&l| l <= x).unwrap_or(0);
+            let (lo, hi) = (
+                LINES[i.min(LINES.len() - 2)],
+                LINES[(i + 1).min(LINES.len() - 1)],
+            );
+            (lo, hi, (x - lo) / (hi - lo))
+        };
+        let (u, v) = (
+            p.dot(along).rem_euclid(1.0),
+            (p.y / WALL_HEIGHT).clamp(0.0, 1.0),
+        );
+        let ((u0, u1, a), (v0, v1, b)) = (cell(u), cell(v));
+        let at = |to_u: f32, to_v: f32| {
+            self.bend(p + along * (to_u - u) + Vec3::Y * ((to_v - v) * WALL_HEIGHT))
+        };
+        let (near, far) = (at(u0, v0), at(u1, v1));
+        // Cut from the foot of its left side to the head of its right.
+        if a >= b {
+            let foot = at(u1, v0);
+            near + (foot - near) * a + (far - foot) * b
+        } else {
+            let head = at(u0, v1);
+            near + (head - near) * b + (far - head) * a
+        }
     }
 
     /// Bends the vertices of `mesh` from the `first` on, which must have
@@ -325,6 +363,47 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_point_on_a_face_of_rock_is_on_the_mesh_that_is_drawn() {
+        let (grid, rock) = (cave(), rock(&[]));
+        let mesh = crate::floor_mesh::build_finished(&grid, &[], |_, _| strata::finish(11, None));
+        let corner = |i: &u32| Vec3::from(mesh.vertices[*i as usize].position);
+        let triangles: Vec<_> = mesh
+            .indices
+            .chunks(3)
+            .map(|t| {
+                let [a, b, c] = [corner(&t[0]), corner(&t[1]), corner(&t[2])];
+                (a, b, c, (b - a).cross(c - a).normalize_or_zero())
+            })
+            .collect();
+        // How far the nearest triangle that `p` is over is from it.
+        let off = |p: Vec3| {
+            let over = triangles.iter().filter(|&&(a, b, c, n)| {
+                let inside = |a: Vec3, b: Vec3| (b - a).cross(p - a).dot(n) >= -1e-4;
+                n != Vec3::ZERO && inside(a, b) && inside(b, c) && inside(c, a)
+            });
+            over.map(|&(a, _, _, n)| (p - a).dot(n).abs())
+                .fold(f32::MAX, f32::min)
+        };
+        let mut bent = 0;
+        for (foot, out) in [
+            (Vec3::new(2.0, 0.0, 1.0), Vec3::Z),
+            (Vec3::new(2.0, 0.0, 5.0), Vec3::NEG_Z),
+            (Vec3::new(1.0, 0.0, 2.0), Vec3::X),
+            (Vec3::new(3.0, 0.0, 4.0), Vec3::NEG_X),
+        ] {
+            let along = Vec3::new(out.z, 0.0, -out.x).abs();
+            for i in 0..100 {
+                let (a, b) = ((i % 10) as f32, (i / 10) as f32);
+                let p = foot + along * (0.05 + 0.09 * a) + Vec3::Y * (0.07 + 0.14 * b);
+                let q = rock.face(p, out);
+                bent += usize::from(q.distance(p) > 0.02);
+                assert!(off(q) < 1e-3, "{p} is seen at {q}, {} off", off(q));
+            }
+        }
+        assert!(bent > 200, "{bent}");
     }
 
     #[test]

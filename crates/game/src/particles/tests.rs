@@ -86,6 +86,12 @@ fn every_row_is_small_short_lived_and_sane() {
                 assert_eq!(def.look, Look::Lit, "{effect:?}");
                 assert!(def.gravity > 1.0, "{effect:?}");
             }
+            Landing::Stains { wide } => {
+                assert!((2.0..=8.0).contains(&wide), "{effect:?}");
+                assert!(def.gravity > 1.0 && def.look == Look::Lit, "{effect:?}");
+                // All the way down from the head of the tallest, thrown up.
+                assert!(def.life.0 >= 1.3, "{effect:?}");
+            }
             Landing::Gone => {}
         }
         match def.look {
@@ -110,7 +116,14 @@ fn blood_is_dull_and_red_and_never_bright() {
 fn there_are_never_more_than_the_most_and_no_memory_is_asked_for() {
     let grid = rooms();
     let mut p = Particles::default();
-    let (live, asked) = (p.live.capacity(), p.asked.capacity());
+    let room = |p: &Particles| {
+        [
+            p.live.capacity(),
+            p.asked.capacity(),
+            p.stains.list.capacity(),
+        ]
+    };
+    let had = room(&p);
     for i in 0..300 {
         for _ in 0..2 * MOST_ASKED {
             p.burst(Effect::ALL[i % Effect::ALL.len()], before(), Vec3::Y, 9.0);
@@ -120,7 +133,7 @@ fn there_are_never_more_than_the_most_and_no_memory_is_asked_for() {
         assert!(p.len() <= MOST);
     }
     assert_eq!(p.len(), MOST);
-    assert_eq!((p.live.capacity(), p.asked.capacity()), (live, asked));
+    assert_eq!(room(&p), had);
     // The newest are thrown even so: the oldest made way for them.
     p.burst(Effect::Raise, before(), Vec3::Y, 1.0);
     let before = p.count(Effect::Raise);
@@ -199,6 +212,12 @@ fn every_one_is_gone_when_its_time_is_up_and_what_lies_lasts_longer() {
                 run(&mut p, &grid, seconds);
                 assert_eq!(p.len(), 0, "{effect:?}");
             }
+            // None of these lie as flecks: see `stains`.
+            Landing::Stains { .. } => {
+                run(&mut p, &grid, def.life.1 + 0.1);
+                assert_eq!(p.len(), 0, "{effect:?}");
+                assert!(!p.stains.list.is_empty(), "{effect:?}: none lie");
+            }
         }
     }
 }
@@ -206,7 +225,7 @@ fn every_one_is_gone_when_its_time_is_up_and_what_lies_lasts_longer() {
 #[test]
 fn they_dwindle_and_never_wink_out() {
     let grid = rooms();
-    let mut p = thrown(Effect::Blood, 1.0);
+    let mut p = thrown(Effect::Splinter, 1.0);
     let mut last = f32::MAX;
     for _ in 0..1200 {
         p.step(&grid, EYE, DT);
@@ -264,7 +283,7 @@ fn nothing_is_thrown_far_off_or_behind_a_wall() {
 #[test]
 fn what_the_player_has_walked_away_from_is_not_drawn() {
     let grid = rooms();
-    let mut p = thrown(Effect::Blood, 2.0);
+    let mut p = thrown(Effect::Splinter, 2.0);
     run(&mut p, &grid, 1.5);
     let drawn = |p: &Particles, eye: Vec3, forward: Vec2| {
         let mut scene = Scene::new();
@@ -303,6 +322,10 @@ fn however_near_they_come_they_hide_next_to_nothing() {
                 let at = i.transform.transform_point3(Vec3::ZERO);
                 let off = at.distance(EYE);
                 assert!(off >= NEAR, "{effect:?} against the eye");
+                // One that landed under their feet lies there, out of the way.
+                if at.y < 0.01 {
+                    continue;
+                }
                 let across = i.transform.x_axis.length().max(i.transform.y_axis.length());
                 let most = match effect {
                     Effect::Grain => WIDEST * DRAWN_OUT,
@@ -499,6 +522,11 @@ fn the_cost_at_the_cap() {
         full.burst(Effect::Haze, before(), Vec3::Y, 3.0);
         full.step(&grid, EYE, 1e-5);
     }
+    for i in 0..stains::MOST {
+        let k = i as f32 / 997.0;
+        let at = Vec2::new(1.2 + 6.6 * k, 1.2 + 2.6 * (k * 31.0).fract());
+        full.pool(&grid, Effect::Blood, at, 0.05);
+    }
     let rounds = 4000;
     let mut scene = Scene::new();
     let models = ModelSet::empty();
@@ -524,8 +552,9 @@ fn the_cost_at_the_cap() {
     let worst = clock.elapsed() * 10;
     let us = |d: std::time::Duration| d.as_secs_f64() * 1e6 / f64::from(rounds);
     println!(
-        "{} flecks: a tick {:.1} us, a frame {:.1} us ({} drawn), a tick asked for all it takes {:.1} us",
+        "{} flecks and {} stains: a tick {:.1} us, a frame {:.1} us ({} drawn), a tick asked for all it takes {:.1} us",
         full.len(),
+        full.stains.list.len(),
         us(step),
         us(draw),
         scene.len(),

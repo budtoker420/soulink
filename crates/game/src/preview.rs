@@ -196,7 +196,7 @@ pub fn stage(
         Model::Gem => (0.15, true),
         Model::FocusEyes | Model::WaystoneRune => (0.3, true),
         Model::Glint => (0.35, true),
-        Model::Fleck => (1.8, true),
+        Model::Fleck | Model::Stain(_) => (1.8, true),
         Model::Arm(form, _) | Model::ArmGlow(form, _) => (form.kind().def().preview, true),
         m if m.is_ground_item() => (0.5, false),
         Model::Brute

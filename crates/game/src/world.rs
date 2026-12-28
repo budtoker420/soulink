@@ -755,9 +755,9 @@ impl World {
 
     fn upload_floor(&mut self, gpu: &Gpu, renderer: &mut Renderer) {
         renderer.clear_meshes();
-        let mesh = if self.town.is_some() {
+        let (mesh, rock) = if self.town.is_some() {
             // The town is built its own way: no ceiling, house fronts.
-            crate::town_mesh::build(&dungeon::town())
+            (crate::town_mesh::build(&dungeon::town()), None)
         } else {
             let soot: Vec<_> = self.torches.iter().map(|t| (t.tile, t.wall)).collect();
             let themes = decor::themes(&self.floor, self.run.seed);
@@ -771,9 +771,11 @@ impl World {
             // hang off nothing.
             let first = mesh.vertices.len();
             decor::bake(&mut mesh, &self.litter);
-            crate::rock::Rock::new(&self.floor, &soot, finish).bend_mesh(&mut mesh, first);
-            mesh
+            let rock = crate::rock::Rock::new(&self.floor, &soot, finish);
+            rock.bend_mesh(&mut mesh, first);
+            (mesh, Some(rock))
         };
+        self.particles.bend(rock);
         renderer.add_static_mesh(gpu, &mesh);
         self.mesh_dirty = false;
     }

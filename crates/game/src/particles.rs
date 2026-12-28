@@ -12,8 +12,9 @@
 //! They are for the eye alone. The pool rolls dice of its own, never the
 //! game's, is in no save, and nothing in the fight reads it.
 //!
-//! Restraint is the rule (docs/ART.md 2.4): small, short-lived and few. No
-//! fleck is ever drawn against the eye or larger in the view than
+//! Restraint is the rule (docs/ART.md 2.4): small, short-lived and few, but
+//! for blood, which stays where it comes down ([`stains`]). No fleck is ever
+//! drawn against the eye or larger in the view than
 //! [`WIDEST`], and there are never more than [`MOST`]. The one thing let off
 //! is what a pistol blows about ([`Look::Puff`]).
 
@@ -28,11 +29,15 @@ use crate::{
     actors::{ModelSet, linear},
     combat::line_of_sight,
     grid::TileGrid,
-    models::{Blaze, Model},
+    models::{Blaze, Blot, Model},
     rng::Rng,
+    rock::Rock,
 };
 
 mod hooks;
+mod stains;
+
+use stains::{Stains, wall_met};
 
 /// The most there are at once. Past it, the oldest make way.
 pub const MOST: usize = 512;
@@ -54,6 +59,8 @@ const DRAWN_OUT: f32 = 2.5;
 /// How dark the paint of a lit fleck is against its row's colour, which is
 /// what it is to be seen as: a fire close by makes that much of it again.
 const PAINT: f32 = 0.55;
+/// The same of what is wet, and shines.
+const WET: f32 = 1.0;
 /// How many times as wide a puff is at its last as at its first.
 const SWELL: f32 = 5.0;
 /// How wide the picture of one is as it is modelled ([`Blaze::Smoke`]).
@@ -102,6 +109,9 @@ pub enum Landing {
     /// It lies there this many seconds, dwindling at the last, `wide` times
     /// as large as it flew: a drop spreads, a chip does not.
     Lies { seconds: f32, wide: f32 },
+    /// It leaves a mark there about `wide` times as large as it flew, and on
+    /// a wall it meets, until the player leaves the floor ([`stains`]).
+    Stains { wide: f32 },
 }
 
 /// Everything that is one effect's own. Lengths are in tiles (a tile is
@@ -257,23 +267,20 @@ impl Effect {
     pub const fn def(self) -> &'static EffectDef {
         match self {
             Effect::Blood => &EffectDef {
-                count: 8.0,
-                speed: (0.5, 1.9),
-                spread: 0.85,
-                from: 0.05,
+                count: 18.0,
+                speed: (0.6, 3.0),
+                spread: 0.75,
+                from: 0.06,
                 gravity: 5.5,
-                drag: 0.6,
-                life: (0.7, 1.0),
-                size: (0.010, 0.023),
-                long: 1.3,
-                streak: 0.0,
+                drag: 0.5,
+                life: (1.4, 1.5),
+                size: (0.008, 0.028),
+                long: 1.2,
+                streak: 0.015,
                 gathers: 0.0,
-                colours: [0x7a1a14, 0x4e120e, 0x661812],
+                colours: [0x7a1a14, 0x5c1510, 0x6c1812],
                 look: Look::Lit,
-                landing: Landing::Lies {
-                    seconds: 8.0,
-                    wide: 1.8,
-                },
+                landing: Landing::Stains { wide: 6.5 },
             },
             Effect::Bone => &EffectDef {
                 count: 5.0,
@@ -295,23 +302,20 @@ impl Effect {
                 },
             },
             Effect::Ichor => &EffectDef {
-                count: 8.0,
-                speed: (0.4, 1.6),
+                count: 9.0,
+                speed: (0.4, 2.2),
                 spread: 1.0,
                 from: 0.06,
                 gravity: 5.0,
                 drag: 0.8,
-                life: (0.7, 1.0),
-                size: (0.014, 0.030),
+                life: (1.4, 1.5),
+                size: (0.012, 0.030),
                 long: 1.3,
-                streak: 0.0,
+                streak: 0.015,
                 gathers: 0.0,
                 colours: [0x7c8030, 0x5c5a38, 0x8f8a3a],
                 look: Look::Lit,
-                landing: Landing::Lies {
-                    seconds: 6.0,
-                    wide: 1.8,
-                },
+                landing: Landing::Stains { wide: 4.5 },
             },
             Effect::Wisp => &EffectDef {
                 count: 7.0,
@@ -846,6 +850,8 @@ struct Asked {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Particles {
     live: Vec<Particle>,
+    /// What blood has left on the floor and the walls.
+    stains: Stains,
     asked: Vec<Asked>,
     /// The next to make way while the pool is full: the first thrown, or
     /// near enough.
@@ -865,6 +871,7 @@ impl Default for Particles {
         Self {
             // All the memory it will ever have.
             live: Vec::with_capacity(MOST),
+            stains: Stains::default(),
             asked: Vec::with_capacity(MOST_ASKED),
             next: 0,
             rng: Rng::for_floor(SEED, 0, SEED),
@@ -947,8 +954,24 @@ impl Particles {
     /// Lets everything go: the player is on another floor.
     pub fn clear(&mut self) {
         self.live.clear();
+        self.stains.clear();
         self.asked.clear();
         self.shown.clear();
+    }
+
+    /// The walls of the floor the player is on are bent as `rock` has it,
+    /// or not at all: what is on them is laid anew.
+    pub fn bend(&mut self, rock: Option<Rock>) {
+        self.stains.bend(rock);
+    }
+
+    /// A pool of what `effect` throws spreads over the floor at `pos`,
+    /// `across` tiles wide when it is done. Whether the player sees it or
+    /// not: it is there when they come.
+    fn pool(&mut self, grid: &impl TileGrid, effect: Effect, pos: Vec2, across: f32) {
+        let hue = colour(*self.rng.pick(&effect.def().colours)) * WET;
+        self.stains
+            .pool(grid, &mut self.rng, (effect, hue), pos, across);
     }
 
     /// The world is standing still: everything is drawn where it is until
@@ -962,7 +985,9 @@ impl Particles {
     /// sight of it.
     pub fn step(&mut self, grid: &impl TileGrid, eye: Vec3, dt: f32) {
         self.still = false;
-        self.live.retain_mut(|p| fly(p, grid, eye, dt));
+        self.stains.tick(grid, dt);
+        let (stains, rng) = (&mut self.stains, &mut self.rng);
+        self.live.retain_mut(|p| fly(p, grid, eye, dt, stains, rng));
         for i in 0..self.asked.len() {
             self.asked[i].wait -= dt;
             let ask = self.asked[i];
@@ -982,9 +1007,10 @@ impl Particles {
         let count = (def.count * ask.strength + self.rng.unit()) as usize;
         let (side, over) = ask.dir.any_orthonormal_pair();
         let haste = 0.8 + 0.2 * ask.strength;
-        let glow = match def.look {
-            Look::Lit => PAINT,
-            Look::Glow(bright) | Look::Puff(bright) => bright,
+        let glow = match (def.look, def.landing) {
+            (_, Landing::Stains { .. }) => WET,
+            (Look::Lit, _) => PAINT,
+            (Look::Glow(bright) | Look::Puff(bright), _) => bright,
         };
         for _ in 0..count {
             let rng = &mut self.rng;
@@ -1037,7 +1063,9 @@ impl Particles {
         alpha: f32,
         brightness: f32,
     ) {
+        self.stains.draw(scene, models, eye, forward);
         let mesh = models.id(Model::Fleck);
+        let drop = models.id(Model::Stain(Blot::Drop));
         let alpha = if self.still { 1.0 } else { alpha };
         for p in self.live.iter().filter(|p| p.seen) {
             let at = p.prev.lerp(p.pos, alpha);
@@ -1050,6 +1078,10 @@ impl Particles {
             // Light can fade; a solid thing cannot, so it dwindles.
             match p.effect.def().look {
                 Look::Lit if share > 0.0 => {
+                    let mesh = match p.effect.def().landing {
+                        Landing::Stains { .. } => drop,
+                        _ => mesh,
+                    };
                     scene.draw(mesh, pose(p, at, to_eye / off, off, share), p.colour);
                 }
                 Look::Lit => {}
@@ -1088,8 +1120,16 @@ impl Particles {
     }
 }
 
-/// Moves one fleck on by a tick. False once it is done with.
-fn fly(p: &mut Particle, grid: &impl TileGrid, eye: Vec3, dt: f32) -> bool {
+/// Moves one fleck on by a tick. False once it is done with, one that left
+/// its mark among them.
+fn fly(
+    p: &mut Particle,
+    grid: &impl TileGrid,
+    eye: Vec3,
+    dt: f32,
+    stains: &mut Stains,
+    rng: &mut Rng,
+) -> bool {
     p.age += dt;
     if p.age >= p.life {
         return false;
@@ -1113,6 +1153,9 @@ fn fly(p: &mut Particle, grid: &impl TileGrid, eye: Vec3, dt: f32) -> bool {
     let next = p.pos + p.vel * dt;
     let (x, z) = tile(next);
     if grid.blocks(x, z) {
+        if wall_met(grid, p.pos, next).is_some_and(|met| stains.splat(grid, rng, p, met)) {
+            return false;
+        }
         // Off the wall, and down it.
         p.vel.x *= -WALL_BOUNCE;
         p.vel.z *= -WALL_BOUNCE;
@@ -1125,6 +1168,11 @@ fn fly(p: &mut Particle, grid: &impl TileGrid, eye: Vec3, dt: f32) -> bool {
     }
     match def.landing {
         Landing::Gone => false,
+        Landing::Stains { .. } => {
+            let at = Vec3::new(p.pos.x, 0.0, p.pos.z);
+            stains.splat(grid, rng, p, (at, Vec3::Y));
+            false
+        }
         Landing::Lies { seconds, wide } => {
             p.pos.y = LIE + LIE_SPREAD * (p.roll / TAU);
             p.vel = Vec3::ZERO;
@@ -1162,12 +1210,18 @@ fn pose(p: &Particle, at: Vec3, to_eye: Vec3, off: f32, share: f32) -> Mat4 {
         Effect::Grain => WIDEST * DRAWN_OUT,
         _ => WIDEST,
     };
-    let share = match def.look {
-        Look::Puff(_) => share,
-        _ => share * (most * off / tall.max(p.size)).min(1.0),
+    let held = |long: f32| (most * off / long).min(1.0);
+    let (wide, tall) = match (def.look, def.landing) {
+        (Look::Puff(_), _) => (p.size, tall),
+        // A drop near by is only drawn out less: thinner, it would be lost.
+        (_, Landing::Stains { .. }) => (p.size * held(p.size), tall * held(tall)),
+        _ => {
+            let held = held(tall.max(p.size));
+            (p.size * held, tall * held)
+        }
     };
     Mat4::from_cols(
-        (left * (p.size * share)).extend(0.0),
+        (left * (wide * share)).extend(0.0),
         (up * (tall * share)).extend(0.0),
         left.cross(up).extend(0.0),
         at.extend(1.0),

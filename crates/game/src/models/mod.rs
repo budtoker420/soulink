@@ -81,6 +81,7 @@ pub use self::flintlock::FLINTLOCK_MUZZLE;
 pub use self::gaoler::{CHAIN_RUN, GAOLER_HIP, HOOK_EYE, gaoler_grip};
 pub use self::imp::IMP_PALM;
 pub use self::lights::HAND_TORCH_FLAME_BASE;
+pub use self::loot::{Blot, RUNS_FROM};
 pub use self::portal::PORTAL_CENTRE;
 #[cfg(test)]
 pub use self::portal::VEIL_RADIUS;
@@ -212,6 +213,10 @@ pub enum Model {
     /// A fleck of anything ([`crate::particles`]): a flat square one unit
     /// across about the origin, in the plane z = 0 and facing -Z, all tint.
     Fleck,
+    /// A drop, what it leaves where it lands, or a body where it falls
+    /// ([`crate::particles`]): a flat shape as large and turned as
+    /// [`Model::Fleck`], all tint.
+    Stain(Blot),
     /// A banded wooden barrel standing on end. Breaks (see
     /// [`crate::decor`]); stands on y = 0 about the origin, like every
     /// piece of furniture here.
@@ -445,7 +450,7 @@ impl Look {
 }
 
 impl Model {
-    /// Every model there is: [`Model::ALL`], then the cards of fire, every
+    /// Every model there is: [`Model::ALL`], then the cards of fire, the stains, every
     /// weapon's form and every base of gear as each rarity is made, every
     /// valuable and trophy, and what glows on any of those. In a fixed order, so a place in it names a
     /// model for the life of the program.
@@ -454,6 +459,7 @@ impl Model {
         EVERY.get_or_init(|| {
             let mut all = Model::ALL.to_vec();
             all.extend(Blaze::ALL.iter().map(|&b| Model::Fire(b)));
+            all.extend(Blot::ALL.map(Model::Stain));
             for &f in Form::ALL {
                 all.extend(Rarity::ALL.map(|r| Model::Arm(f, r)));
             }
@@ -714,6 +720,7 @@ impl Model {
             Model::WaystoneRune => "waystone-rune",
             Model::Glint => "glint",
             Model::Fleck => "fleck",
+            Model::Stain(blot) => blot.name(),
             Model::Barrel => "barrel",
             Model::Crate => "crate",
             Model::Urn => "urn",
@@ -1112,6 +1119,7 @@ pub fn build(model: Model) -> MeshData {
         Model::WaystoneRune => waystone_rune(&mut art),
         Model::Glint => glint(&mut art),
         Model::Fleck => fleck(&mut art),
+        Model::Stain(blot) => stain(&mut art, blot),
         Model::Barrel => barrel(&mut art),
         Model::Crate => crate_box(&mut art),
         Model::Urn => urn(&mut art),

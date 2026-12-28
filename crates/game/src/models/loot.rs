@@ -1,6 +1,7 @@
 //! Loot lying on the floor.
 
 use super::*;
+use crate::rng::Rng;
 use crate::textures::gear::{
     BELT, BOOT, CLOAK, CLOAK_DYE, CUIRASS, CUIRASS_BOX, FLASK, FLASK_LEVEL, FOOT, FOOT_BOX,
     GAUNTLET, GAUNTLET_BOX, HELM, HELM_BAND, LABEL, QUIVER, SHIELD, SHIELD_BOSS, SHIELD_BOX,
@@ -1115,6 +1116,248 @@ pub(super) fn fleck(art: &mut Art) {
         ],
         Mat::new(layer::PLAIN, 1.0, 1.0, 1.0),
     );
+}
+
+/// A drop in the air, the shapes one leaves where it lands, and the one a
+/// body does where it falls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Blot {
+    /// A drop in flight, up +Y, its tail behind it.
+    Drop,
+    /// A drop come straight down: a ragged round.
+    Splash,
+    /// One come down hard: long points, and what flew off them.
+    Burst,
+    /// Several small ones close together.
+    Spatter,
+    /// One that came in along the surface: it tapers off the way it was
+    /// going, up +Y.
+    Tail,
+    /// A lobed pool.
+    Pool,
+    /// A splash on a wall, at the top, with what runs down out of it.
+    Runs,
+    /// The same, and less of it runs.
+    Trickle,
+}
+
+impl Blot {
+    pub const ALL: [Blot; 8] = [
+        Blot::Drop,
+        Blot::Splash,
+        Blot::Burst,
+        Blot::Spatter,
+        Blot::Tail,
+        Blot::Pool,
+        Blot::Runs,
+        Blot::Trickle,
+    ];
+
+    /// What `--model` calls it.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Blot::Drop => "drop",
+            Blot::Splash => "stain-splash",
+            Blot::Burst => "stain-burst",
+            Blot::Spatter => "stain-spatter",
+            Blot::Tail => "stain-tail",
+            Blot::Pool => "stain-pool",
+            Blot::Runs => "stain-runs",
+            Blot::Trickle => "stain-trickle",
+        }
+    }
+}
+
+/// How dark a stain is in its thick middle, against its thin edge.
+const THICK: f32 = 0.72;
+/// How far one part of a stain stands over another, in tiles: about half of
+/// what stains lie over each other by ([`crate::particles`]).
+const STAIN_THICK: f32 = 7e-5;
+/// How far up [`Blot::Runs`] the middle of the splash is.
+pub const RUNS_FROM: f32 = 0.26;
+
+/// A stain, or the drop that leaves one: flat shapes, each a fan about its
+/// middle, in the plane z = 0 and facing -Z.
+pub(super) fn stain(art: &mut Art, blot: Blot) {
+    // Rolled, for nothing drawn by rule looks spilt; and the same each time.
+    let mut rng = Rng::for_floor(0x5b10, 0, blot as u64);
+    let around = |n: usize| (0..n).map(move |k| TAU * k as f32 / n as f32);
+    let small = |x: f32, y: f32, w: f32, h: f32| {
+        let rim = around(7).map(|a| Vec2::new(x + w * a.cos(), y + h * a.sin()));
+        rim.collect::<Vec<_>>()
+    };
+    match blot {
+        Blot::Drop => {
+            let half = [
+                (0.0, 0.5),
+                (-0.36, 0.36),
+                (-0.5, 0.12),
+                (-0.3, -0.16),
+                (0.0, -0.5),
+            ];
+            let other = [(0.3, -0.16), (0.5, 0.12), (0.36, 0.36)];
+            let rim: Vec<_> = half.into_iter().chain(other).map(Vec2::from).collect();
+            spill(art, 0.0, Vec2::ZERO, &rim);
+        }
+        Blot::Splash => {
+            spill(art, 0.0, Vec2::ZERO, &ragged(&mut rng, 0.29, 0.44, 9));
+            spill(
+                art,
+                0.0,
+                Vec2::new(0.44, -0.30),
+                &small(0.44, -0.30, 0.04, 0.045),
+            );
+            spill(
+                art,
+                0.0,
+                Vec2::new(-0.30, -0.44),
+                &small(-0.30, -0.44, 0.05, 0.04),
+            );
+        }
+        Blot::Burst => {
+            let edge = ragged(&mut rng, 0.17, 0.46, 12);
+            spill(art, 0.0, Vec2::ZERO, &edge);
+            // What came off the ends of the longest points.
+            let long = edge.iter().filter(|p| (0.26..0.42).contains(&p.length()));
+            for tip in long.step_by(3).take(6) {
+                let p = *tip * (0.46 / tip.length());
+                let r = rng.range(0.015, 0.032);
+                spill(art, 0.0, p, &small(p.x, p.y, r, r));
+            }
+        }
+        Blot::Spatter => {
+            for (x, y, w, h) in [
+                (-0.12, 0.05, 0.13, 0.10),
+                (0.24, 0.20, 0.08, 0.10),
+                (0.17, -0.21, 0.10, 0.07),
+                (-0.31, -0.27, 0.06, 0.07),
+                (-0.26, 0.36, 0.07, 0.05),
+                (0.42, -0.06, 0.04, 0.04),
+                (0.02, 0.43, 0.03, 0.04),
+                (-0.05, -0.42, 0.045, 0.03),
+                (0.40, -0.40, 0.03, 0.025),
+            ] {
+                spill(art, 0.0, Vec2::new(x, y), &small(x, y, w, h));
+            }
+        }
+        Blot::Tail => {
+            let middle = Vec2::new(0.0, -0.24);
+            // Thrown forward, up +Y, where it was going.
+            let rim: Vec<_> = ragged(&mut rng, 0.19, 0.25, 7)
+                .into_iter()
+                .map(|p| {
+                    let on = ((p.y - 0.02) / 0.2).clamp(0.0, 1.0);
+                    middle + p * Vec2::new(1.0 - 0.85 * on, 1.0 + 1.9 * on)
+                })
+                .collect();
+            spill(art, 0.0, middle, &rim);
+            spill(
+                art,
+                0.0,
+                Vec2::new(0.13, 0.30),
+                &small(0.13, 0.30, 0.025, 0.05),
+            );
+            spill(
+                art,
+                0.0,
+                Vec2::new(-0.12, 0.43),
+                &small(-0.12, 0.43, 0.02, 0.04),
+            );
+        }
+        Blot::Pool => {
+            let rim: Vec<_> = around(44)
+                .map(|a| {
+                    let lobes = 0.036 * (2.0 * a + 1.0).sin()
+                        + 0.036 * (3.0 * a + 4.0).sin()
+                        + 0.028 * (5.0 * a + 2.0).sin()
+                        + 0.016 * (9.0 * a + 0.6).sin();
+                    Vec2::from_angle(a) * (0.37 + lobes + rng.range(-0.008, 0.008))
+                })
+                .collect();
+            spill(art, 0.0, Vec2::ZERO, &rim);
+            for (x, y, r) in [
+                (0.42, -0.21, 0.035),
+                (-0.12, 0.45, 0.03),
+                (-0.45, -0.14, 0.022),
+            ] {
+                spill(art, 0.0, Vec2::new(x, y), &small(x, y, r, 0.8 * r));
+            }
+        }
+        Blot::Runs | Blot::Trickle => {
+            let middle = Vec2::new(0.0, RUNS_FROM);
+            let rim: Vec<_> = ragged(&mut rng, 0.30, 0.46, 10)
+                .into_iter()
+                .map(|p| middle + p * Vec2::new(1.0, 0.5))
+                .collect();
+            spill(art, 0.0, middle, &rim);
+            // Each hangs from the splash, thins, and swells where it stopped.
+            // They lie over it a hair nearer, or the two would flicker.
+            let runs = [
+                (-0.24, 0.022, -0.16),
+                (-0.11, 0.030, -0.33),
+                (0.05, 0.034, -0.49),
+                (0.16, 0.020, -0.10),
+                (0.25, 0.026, -0.26),
+                (-0.07, 0.036, -0.48),
+                (0.12, 0.022, -0.13),
+            ];
+            let few = blot == Blot::Trickle;
+            for &(x, w, low) in if few { &runs[5..] } else { &runs[..5] } {
+                let middle = Vec2::new(x, low + 0.12);
+                let half = [
+                    (1.4, 0.24),
+                    (1.1, 0.06),
+                    (0.8, low + 0.12),
+                    (1.3, low + 0.04),
+                ];
+                let left = half.map(|(k, y)| Vec2::new(x - k * w, y));
+                let right = half.map(|(k, y)| Vec2::new(x + k * w, y));
+                let mut rim: Vec<_> = left.into_iter().filter(|p| p.y > low).collect();
+                rim.push(Vec2::new(x, low));
+                rim.extend(right.into_iter().rev());
+                spill(art, -STAIN_THICK, middle, &rim);
+            }
+        }
+    }
+}
+
+/// A flat shape `z` along, seen from -Z: a fan about `middle` out to `rim`,
+/// which goes round it anticlockwise as drawn with +X to the right.
+fn spill(art: &mut Art, z: f32, middle: Vec2, rim: &[Vec2]) {
+    let first = art.mesh.vertices.len();
+    let m = Mat::new(layer::PLAIN, 1.0, 1.0, 1.0);
+    for (k, &a) in rim.iter().enumerate() {
+        let b = rim[(k + 1) % rim.len()];
+        art.tri(middle.extend(z), b.extend(z), a.extend(z), m);
+    }
+    let thick = middle.extend(z);
+    // What lies over the rest of it is thick all through.
+    art.bake(
+        first,
+        |_, p| if z < 0.0 || p == thick { THICK } else { 1.0 },
+    );
+}
+
+/// The rim of a round about `base` out with `points` thin points on it, some
+/// of them as far out as `reach`.
+fn ragged(rng: &mut Rng, base: f32, reach: f32, points: usize) -> Vec<Vec2> {
+    let step = TAU / points as f32;
+    let mut rim = Vec::new();
+    for k in 0..points {
+        let turn = step * (k as f32 + rng.range(-0.22, 0.22));
+        // Most are short.
+        let long = base + (reach - base) * rng.range(0.1, 1.0).powi(2);
+        let thin = rng.range(0.10, 0.17) * step;
+        for (aside, out) in [
+            (-0.27 * step, base * rng.range(0.88, 1.06)),
+            (-thin, base + 0.45 * (long - base)),
+            (0.0, long),
+            (thin, base + 0.4 * (long - base)),
+        ] {
+            rim.push(Vec2::from_angle(turn + aside) * out);
+        }
+    }
+    rim
 }
 
 /// The glint over an item on the floor: a tall thin spindle crossed by two

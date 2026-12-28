@@ -26,6 +26,8 @@ fn budget(m: Model) -> usize {
         // The well is a kerb, a windlass and a roof; the cart has two
         // spoked wheels and a load; a heap is several props in one.
         Model::Well | Model::Cart | Model::Stack => 800,
+        // Hundreds lie on a floor.
+        Model::Stain(_) => 100,
         // The chest and the weapons.
         _ => 500,
     }
@@ -88,6 +90,7 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
         Model::GaolerChain => (Vec3::new(-0.03, -0.01, -0.03), Vec3::new(0.03, 0.17, 0.03)),
         // Scaled down to its size by whoever draws it.
         Model::Fleck => (Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0)),
+        Model::Stain(_) => (Vec3::new(-0.5, -0.5, -1e-4), Vec3::new(0.5, 0.5, 0.0)),
         // A flat card, standing on the origin or about it.
         Model::Fire(_) => (Vec3::new(-0.11, -0.06, 0.0), Vec3::new(0.11, 0.3, 0.0)),
         // On the origin against the wall behind it, and its arm up from its

@@ -4,10 +4,10 @@
 
 use engine::glam::{Vec2, Vec3};
 
-use super::{Effect, FAR, Particles, colour};
+use super::{Effect, FAR, Landing, Particles, colour};
 use crate::{
     actors::{SHOT_HEIGHT, linear},
-    combat::{Combat, EnemyKind, Event, Feat, ShotKind},
+    combat::{Combat, Enemy, EnemyKind, Event, Feat, ShotKind, line_of_sight},
     decor::{PropKind, Stuff},
     enchants::{self, Enchant},
     flintlock,
@@ -57,6 +57,11 @@ const LOW: f32 = 0.42;
 /// The radius of a body that bleeds as its row says: a skeleton's or a
 /// ghoul's. A rat does less, and a troll more.
 const BULK: f32 = 0.26;
+/// How much more of it a killing blow throws, against a blow that takes all
+/// the health there is and is worth 1.5.
+const KILL: f32 = 1.5;
+/// How wide the pool under a body of [`BULK`] spreads, in tiles.
+const POOL: f32 = 0.95;
 /// How far in front of the eye a blow is met on the guard.
 const GUARD: f32 = 0.5;
 
@@ -83,6 +88,11 @@ fn over(p: Vec2, high: f32) -> Vec3 {
 /// The middle of what a creature of `kind` is struck in: over half way up.
 fn chest_height(kind: EnemyKind) -> f32 {
     0.62 * models::bounds(kind.def().rig.model).1.y
+}
+
+/// How much a body of `radius` bleeds against one of [`BULK`].
+fn bulk(radius: f32) -> f32 {
+    (radius / BULK).clamp(0.6, 1.6)
 }
 
 /// What comes off a prop of `kind` struck.
@@ -161,7 +171,33 @@ impl Me {
     }
 }
 
+/// Where the body of a `kind` slain at `pos` lies: the blow may drive it on
+/// a little first.
+fn comes_to_rest(kind: EnemyKind, pos: Vec2, grid: &impl TileGrid, combat: &Combat) -> Vec2 {
+    let far = |e: &&Enemy| e.pos.distance_squared(pos);
+    let slain = combat
+        .enemies
+        .iter()
+        .filter(|e| !e.is_alive() && e.kind == kind);
+    let body = slain.min_by(|a, b| far(a).total_cmp(&far(b)));
+    let rest = body.map_or(pos, |e| e.pos + e.knock);
+    if line_of_sight(grid, pos, rest) {
+        rest
+    } else {
+        pos
+    }
+}
+
 impl Particles {
+    /// The pool under the body of a `kind` at `pos`, if it has blood in it.
+    fn spill(&mut self, kind: EnemyKind, pos: Vec2, grid: &impl TileGrid) {
+        let sheds = kind.def().sheds;
+        if let Landing::Stains { .. } = sheds.def().landing {
+            let across = POOL * bulk(kind.base().radius) * self.between(0.85, 1.15);
+            self.pool(grid, sheds, pos, across);
+        }
+    }
+
     /// Throws what the fight's `events` of this tick call for.
     fn see(&mut self, events: &[Event], grid: &impl TileGrid, combat: &Combat, me: &Me) {
         let guard = over(me.pos + me.forward * GUARD, EYE_HEIGHT - 0.1);
@@ -176,9 +212,8 @@ impl Particles {
                     continue;
                 };
                 let (dir, radius) = (wound.dir, enemy.stats.radius);
-                let bulk = (radius / BULK).clamp(0.6, 1.6);
                 let slain = if enemy.is_alive() { 0.0 } else { 1.0 };
-                let strength = (0.5 + wound.share.min(1.0) + slain) * bulk;
+                let strength = (0.5 + wound.share.min(1.0) + KILL * slain) * bulk(radius);
                 let high = chest_height(enemy.kind);
                 let at = over(enemy.pos - dir * radius * 0.6, high);
                 let way = over(dir, 0.45 + 0.35 * slain);
@@ -193,6 +228,12 @@ impl Particles {
                     let at = over(pos, chest_height(kind));
                     self.burst(kind.def().sheds, at, Vec3::Y, 3.0);
                     self.round(kind.def().sheds, pos, 0.2, 0.5, 0.6);
+                    self.spill(kind, pos, grid);
+                }
+                // However it died: of poison and bleeding too. One that is
+                // to burst has yet to.
+                Event::EnemyDied { kind, pos, .. } if kind.burst().is_none() => {
+                    self.spill(kind, comes_to_rest(kind, pos, grid, combat), grid);
                 }
                 Event::EnemyFeatDone {
                     kind,
@@ -233,7 +274,7 @@ impl Particles {
                 Event::PlayerHit { damage } if damage > 0.0 => {
                     let bad = (damage / me.health.max(1.0)).min(1.0);
                     let at = over(me.pos + me.forward * BEFORE, LOW);
-                    self.burst(Effect::Blood, at, over(me.forward, 0.3), 0.4 + 1.2 * bad);
+                    self.burst(Effect::Blood, at, over(me.forward, 0.3), 0.3 + 0.9 * bad);
                 }
                 Event::Blocked { .. } if me.rings => {
                     self.burst(Effect::Spark, guard, back, 0.8);
@@ -260,7 +301,7 @@ impl Particles {
                 }
                 Event::AllyStruck { kind, pos } => {
                     let at = over(pos, chest_height(kind));
-                    self.burst(kind.def().sheds, at, Vec3::Y, 0.6);
+                    self.burst(kind.def().sheds, at, Vec3::Y, 0.4);
                 }
                 Event::AllyFell { kind, pos } => {
                     let at = over(pos, 0.7 * chest_height(kind));
@@ -341,10 +382,11 @@ impl Particles {
                     let at = over(pos, chest_height(kind));
                     self.burst(Effect::Poison, at, Vec3::Y, 0.6);
                 }
-                // A drop or two wherever it stands: what it sheds to a blow.
+                // A drop or two let fall wherever it stands, which makes a trail
+                // of them where it goes.
                 Event::Bled { kind, pos } => {
                     let at = over(pos, chest_height(kind));
-                    self.burst(kind.def().sheds, at, Vec3::Y, 0.25);
+                    self.burst(kind.def().sheds, at, Vec3::NEG_Y, 0.12);
                 }
                 // A passive at its work on someone: a few motes in the
                 // colour of its own sigil, which lights by the skill wells.

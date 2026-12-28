@@ -1,6 +1,7 @@
 use engine::{InputState, KeyCode, Scene};
 
 use super::*;
+use crate::particles::stains::Stain;
 use crate::{
     actors::{FlashKind, ModelSet},
     combat::{Enemy, Mind, Wound},
@@ -129,8 +130,8 @@ fn a_worse_blow_draws_more_along_it_and_a_kill_the_most() {
     let of = |share, slain| flecks(&struck(kind, share, slain), Effect::Blood);
     let (light, heavy, kill) = (of(0.1, false), of(0.9, false), of(0.9, true));
     assert!(light < heavy && heavy < kill, "{light} {heavy} {kill}");
-    // Not too much, even so: a couple of dozen drops.
-    assert!(kill < 26.0, "{kill}");
+    // Plainly more, and still no cloud to hide the next one behind.
+    assert!(kill > 1.8 * heavy && kill < 56.0, "{heavy} {kill}");
     // A blow that took nothing draws nothing.
     assert_eq!(of(0.0, false), 0.0);
     // Thrown the way the blow went, at the height of the body.
@@ -172,7 +173,7 @@ fn the_player_s_own_blood_is_a_little_and_low() {
     let (scratch, blow) = (hurt(4.0), hurt(60.0));
     let of = |p: &Particles| flecks(p, Effect::Blood);
     assert!(of(&scratch) > 0.0 && of(&scratch) < of(&blow));
-    assert!(of(&blow) < 14.0, "{}", of(&blow));
+    assert!(of(&blow) < 17.0, "{}", of(&blow));
     // Well under the middle of the view, ahead of the player.
     let at = blow.asked[0].pos;
     assert!(EYE_HEIGHT - at.y >= 0.6 * BEFORE && at.z < 3.5);
@@ -386,6 +387,52 @@ fn a_bloat_bursts_in_ichor_and_a_slam_in_dust() {
     for p in [&slam, &dodge] {
         assert!(!p.asked.is_empty() && p.asked.iter().all(|a| a.pos.y < 0.1));
     }
+}
+
+/// The tick's `events` seen with `enemies` about, and the pools they leave.
+fn spilt(events: &[Event], enemies: Vec<Enemy>) -> Vec<Stain> {
+    let mut combat = Combat::new();
+    combat.enemies = enemies;
+    let mut p = Particles::default();
+    p.see(events, &room(), &combat, &me());
+    p.stains.list
+}
+
+#[test]
+fn a_body_with_blood_in_it_leaves_one_pool_however_it_died() {
+    let pos = Vec2::new(3.5, 2.5);
+    let died = |kind| Event::EnemyDied {
+        kind,
+        elite: false,
+        pos,
+        loot_seed: 0,
+    };
+    for kind in EnemyKind::ALL {
+        let bleeds = matches!(kind.def().sheds, Effect::Blood | Effect::Ichor);
+        // Struck down, and of poison, with no blow to tell of.
+        let by_blow = spilt(&[Event::Struck { kind, pos }, died(kind)], Vec::new());
+        let by_poison = spilt(&[Event::PoisonBit { kind, pos }, died(kind)], Vec::new());
+        // One that swells first leaves its own as it bursts.
+        let bursts = kind.burst().is_some();
+        let pools = usize::from(bleeds && !bursts);
+        assert_eq!((by_blow.len(), by_poison.len()), (pools, pools), "{kind:?}");
+        if bursts {
+            let burst = spilt(&[Event::EnemyBurst { kind, pos }], Vec::new());
+            assert_eq!(burst.len(), usize::from(bleeds), "{kind:?}");
+        }
+        assert!(by_blow.iter().all(|s| s.effect == kind.def().sheds));
+    }
+    // One of the raised has bled already.
+    let kind = EnemyKind::Ghoul;
+    assert!(spilt(&[Event::AllyFell { kind, pos }], Vec::new()).is_empty());
+    // Under where the blow leaves the body, and the bigger that is the wider.
+    let mut body = Enemy::new(kind, false, 1, pos);
+    body.mind = Mind::Dying { t: 0.0 };
+    body.knock = Vec2::new(0.0, -0.6);
+    let pool = spilt(&[died(kind)], vec![body])[0];
+    assert!((pool.at.z - 1.9).abs() < 1e-3, "{}", pool.at);
+    let of = |kind| spilt(&[died(kind)], Vec::new())[0].size.x;
+    assert!(of(EnemyKind::Rat) < of(kind) && of(kind) < of(EnemyKind::CaveTroll));
 }
 
 #[test]
@@ -712,9 +759,12 @@ fn a_secret_door_lets_grit_fall_and_the_next_floor_starts_clean() {
     let door = Used::SecretDoor(ahead.x as u32, ahead.y as u32);
     world.tick_particles(door, DT);
     assert!(world.particles.count(Effect::Grit) > 10);
+    let here = world.player.pos;
+    world.particles.pool(&world.floor, Effect::Blood, here, 0.5);
     let floor = world.run.generate_floor();
     world.set_floor(floor);
     assert_eq!(world.particles.len(), 0);
+    assert!(world.particles.stains.list.is_empty());
 }
 
 #[test]
@@ -765,6 +815,10 @@ fn a_bolt_leaves_a_trail_and_an_arrow_none() {
 fn the_dungeon_paused_holds_them_where_they_are() {
     let mut world = quiet();
     world.gain_xp(100_000);
+    let ahead = world.player.pos + world.player.forward();
+    world
+        .particles
+        .pool(&world.floor, Effect::Blood, ahead, 0.5);
     ticks(&mut world, &[], 10);
     let flying = world.particles.clone();
     assert!(flying.len() > 0);
@@ -772,6 +826,9 @@ fn the_dungeon_paused_holds_them_where_they_are() {
     assert!(world.inventory_open);
     let held = &world.particles;
     assert_eq!(held.live, flying.live);
+    // Nor does a pool spread any further.
+    assert_eq!(held.stains.list.len(), 1);
+    assert_eq!(held.stains, flying.stains);
     let draw = |alpha| {
         let mut scene = Scene::new();
         let eye = over(world.player.pos, EYE_HEIGHT);
