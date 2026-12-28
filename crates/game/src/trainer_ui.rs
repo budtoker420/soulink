@@ -430,6 +430,8 @@ pub struct TrainerScreen {
     /// The entry of a pick the screen is asking about: asked for again it is
     /// learned, for good.
     asking: Option<usize>,
+    /// Seconds since it was asked.
+    asked: f32,
     cursor: Option<Vec2>,
     /// The screen size at the last draw, for the mouse in `update`.
     screen_size: Cell<(u32, u32)>,
@@ -440,6 +442,9 @@ impl Default for TrainerScreen {
         Self::new()
     }
 }
+
+/// Seconds the question of a pick has to stand before it can be answered.
+const TIME_TO_READ: f32 = 0.4;
 
 /// The key hints, and a shorter line for a small window.
 pub const TRAINER_HINTS: &str =
@@ -468,6 +473,7 @@ impl TrainerScreen {
             hovered: None,
             clicked: None,
             asking: None,
+            asked: 0.0,
             cursor: None,
             screen_size: Cell::new((crate::inventory_ui::DESIGN_W, crate::inventory_ui::DESIGN_H)),
         }
@@ -527,6 +533,7 @@ impl TrainerScreen {
     ) -> TrainerOutcome {
         let mut out = TrainerOutcome::default();
         self.notice.tick(dt);
+        self.asked += dt;
         if input.close {
             out.close = true;
             return out;
@@ -610,6 +617,10 @@ impl TrainerScreen {
             return;
         }
         let before = ch.currency;
+        // The end of a double click is no answer to what it has just asked.
+        if self.asking == Some(i) && self.asked < TIME_TO_READ {
+            return;
+        }
         let asked = self.asking.take() == Some(i);
         if !asked
             && let Some(def) = training::catalogue(ch.class).get(i)
@@ -618,6 +629,7 @@ impl TrainerScreen {
             && before >= def.price
         {
             self.asking = Some(i);
+            self.asked = 0.0;
             return;
         }
         match training::train(ch, i) {
@@ -1024,7 +1036,7 @@ mod tests {
             assert_eq!(ch.currency, before.currency);
             assert_eq!(s.asking, Some(i));
         }
-        let out = s.update(ch, &press(|i| i.activate = true), 0.016);
+        let out = s.update(ch, &press(|i| i.activate = true), TIME_TO_READ);
         assert_eq!(*ch, want);
         match result {
             Ok(()) => {
@@ -1374,9 +1386,23 @@ mod tests {
             !s.update(&mut ch, &press(|i| i.activate = true), 0.016)
                 .trained
         );
+        // Asked for again at once, as by a double click, nothing is learned
+        // and the question stands.
+        let (mut ch, mut s) = ready();
+        for button in [
+            press(|i| i.activate = true),
+            press(|i| i.right_click = true),
+        ] {
+            let input = ScreenInput {
+                cursor: Some(row(&s, first)),
+                ..button
+            };
+            assert!(!s.update(&mut ch, &input, 0.1).trained);
+            assert_eq!(s.asking, Some(first));
+        }
         // Asked for again it is learned, and the other closed for good.
         let (mut ch, mut s) = ready();
-        let out = s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        let out = s.update(&mut ch, &press(|i| i.activate = true), TIME_TO_READ);
         assert!(out.trained);
         assert_eq!(ch.perks[first].state, PerkState::Trained);
         assert_eq!(ch.perks[first + 1].state, PerkState::Closed);
@@ -1584,7 +1610,7 @@ mod tests {
                 let out = s.update(&mut ch, &click(row, true), 0.016);
                 assert_eq!((s.asking, out.trained), (Some(last), false), "{w}x{h}");
             }
-            let out = s.update(&mut ch, &click(row, true), 0.016);
+            let out = s.update(&mut ch, &click(row, true), TIME_TO_READ);
             assert!(out.trained && out.spent == defs[last].price, "{w}x{h}");
             // A right click trains at once.
             let row = on(l.list.rows[0]);
