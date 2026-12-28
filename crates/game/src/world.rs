@@ -3051,7 +3051,7 @@ mod tests {
         };
         update(&mut world, &[], 1);
         let shown = |world: &World| world.discord.shown().unwrap().details.clone();
-        assert_eq!(shown(&world), "Layer 1, floor 1 of 5");
+        assert_eq!(shown(&world), "Layer 1: Floor 1/5");
         for floor in 2..=3 {
             world.combat.enemies.clear();
             world.player = Player::new(centre(world.floor.stairs), 0.0);
@@ -3059,8 +3059,11 @@ mod tests {
             update(&mut world, &[], ticks_for(FADE_TIME) * 2);
             assert_eq!(world.run.depth, floor);
         }
-        assert_eq!(shown(&world), "Layer 1, floor 3 of 5");
-        assert_eq!(world.discord.shown().unwrap().state, "Level 1 Barbarian");
+        assert_eq!(shown(&world), "Layer 1: Floor 3/5");
+        assert_eq!(
+            world.discord.shown().unwrap().state,
+            "Lv. 1 Human Barbarian"
+        );
         assert!(!world.discord.is_live());
     }
 

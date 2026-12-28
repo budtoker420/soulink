@@ -3,16 +3,18 @@
 //! [`engine::discord`] whenever it changes.
 //!
 //! Nothing that could tell anyone who the player is goes in: no character
-//! or save names, no seed, no paths. Only where they are, the class and the
-//! level.
+//! or save names, no seed, no paths. Only where they are, and the level,
+//! trait, race and class.
 
 use engine::discord::{Activity, Presence};
 
 use crate::{
     items::Class,
     menu::Menu,
+    races::Race,
     run::FLOORS_PER_LAYER,
     town::{self, Role},
+    traits::Trait,
     world::{Phase, World},
 };
 
@@ -21,10 +23,14 @@ use crate::{
 /// (`discord_app_id`) in their settings file.
 pub const APP_ID: u64 = 1_584_693_609_557_528_658;
 
-/// Who is being played, as the profile says it: "Level 4 Barbarian".
+/// Who is being played, as the profile says it: "Lv. 12 Captain Skeleton
+/// Swashbuckler".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Who {
     pub level: u32,
+    /// The run's trait, if one was picked.
+    pub run_trait: Option<Trait>,
+    pub race: Race,
     pub class: Class,
 }
 
@@ -74,6 +80,8 @@ impl Doing {
         }
         let who = Who {
             level: world.character.level,
+            run_trait: world.character.run_trait,
+            race: world.character.race,
             class: world.character.class,
         };
         let at = if world.town.is_some() {
@@ -126,14 +134,14 @@ impl Doing {
             Self::Playing {
                 at: Where::Floor { layer, floor, kind },
                 ..
-            } => floor_words("Layer", layer, floor, kind),
+            } => floor_words(layer, floor, kind),
             Self::Dead {
                 at: Where::Town, ..
             } => format!("Died in {}", town::NAME),
             Self::Dead {
                 at: Where::Floor { layer, floor, kind },
                 ..
-            } => format!("Died on {}", floor_words("layer", layer, floor, kind)),
+            } => format!("Died on {}", floor_words(layer, floor, kind)),
         }
     }
 
@@ -142,7 +150,14 @@ impl Doing {
         match self {
             Self::Choosing(_) => String::new(),
             Self::Playing { who, .. } | Self::Dead { who, .. } => {
-                format!("Level {} {}", who.level, who.class.name())
+                let the_trait = who
+                    .run_trait
+                    .map_or(String::new(), |t| format!("{} ", t.name()));
+                format!(
+                    "Lv. {} {the_trait}{}",
+                    who.level,
+                    who.race.and_class(who.class)
+                )
             }
         }
     }
@@ -157,15 +172,15 @@ impl Doing {
     }
 }
 
-/// "Layer 2, floor 3 of 5", and what the floor holds if it is not an
-/// ordinary one: `word` is "Layer" to start a line, "layer" within one.
-fn floor_words(word: &str, layer: u32, floor: u32, kind: Kind) -> String {
+/// "Layer 2: Floor 3/5", and what the floor holds if it is not an ordinary
+/// one.
+fn floor_words(layer: u32, floor: u32, kind: Kind) -> String {
     let holds = match kind {
         Kind::Normal => "",
         Kind::SubBoss => " (sub-boss floor)",
         Kind::Boss => " (boss floor)",
     };
-    format!("{word} {layer}, floor {floor} of {FLOORS_PER_LAYER}{holds}")
+    format!("Layer {layer}: Floor {floor}/{FLOORS_PER_LAYER}{holds}")
 }
 
 /// The running game's link to Discord, and what it was last told. Off by
@@ -290,6 +305,8 @@ mod tests {
         assert!(level > 1);
         let who = Who {
             level,
+            run_trait: None,
+            race: Race::Human,
             class: Class::Barbarian,
         };
         let (doing, details, state) = lines(&world);
@@ -302,7 +319,7 @@ mod tests {
             }
         );
         assert_eq!(details, "In Town");
-        assert_eq!(state, format!("Level {level} Barbarian"));
+        assert_eq!(state, format!("Lv. {level} Human Barbarian"));
         world.dealing = Some(Role::Merchant);
         let (doing, details, state) = lines(&world);
         assert_eq!(
@@ -314,11 +331,11 @@ mod tests {
             }
         );
         assert_eq!(details, "Trading with the merchant");
-        assert_eq!(state, format!("Level {level} Barbarian"));
+        assert_eq!(state, format!("Lv. {level} Human Barbarian"));
         world.dealing = Some(Role::Trainer);
         let (_, details, state) = lines(&world);
         assert_eq!(details, "Learning from the trainer");
-        assert_eq!(state, format!("Level {level} Barbarian"));
+        assert_eq!(state, format!("Lv. {level} Human Barbarian"));
     }
 
     #[test]
@@ -336,22 +353,36 @@ mod tests {
                 dealing: None,
                 who: Who {
                     level: 1,
+                    run_trait: None,
+                    race: Race::Human,
                     class: Class::Mage
                 },
             }
         );
-        assert_eq!(details, "Layer 1, floor 1 of 5");
-        assert_eq!(state, "Level 1 Mage");
+        assert_eq!(details, "Layer 1: Floor 1/5");
+        assert_eq!(state, "Lv. 1 Human Mage");
         let world = World::with_class(Run::at_depth(3, 2), Class::Ranger);
-        assert_eq!(lines(&world).1, "Layer 1, floor 2 of 5 (sub-boss floor)");
-        assert_eq!(lines(&world).2, "Level 1 Ranger");
+        assert_eq!(lines(&world).1, "Layer 1: Floor 2/5 (sub-boss floor)");
+        assert_eq!(lines(&world).2, "Lv. 1 Human Ranger");
         let world = World::new(Run::at_depth(3, 5));
-        assert_eq!(lines(&world).1, "Layer 1, floor 5 of 5 (boss floor)");
+        assert_eq!(lines(&world).1, "Layer 1: Floor 5/5 (boss floor)");
         // Deeper down.
         let world = World::new(Run::at_depth(3, 8));
-        assert_eq!(lines(&world).1, "Layer 2, floor 3 of 5");
+        assert_eq!(lines(&world).1, "Layer 2: Floor 3/5");
         let world = World::new(Run::at_depth(3, 14));
-        assert_eq!(lines(&world).1, "Layer 3, floor 4 of 5 (sub-boss floor)");
+        assert_eq!(lines(&world).1, "Layer 3: Floor 4/5 (sub-boss floor)");
+    }
+
+    #[test]
+    fn who_is_played_is_told_by_level_trait_race_and_class() {
+        let mut world = World::with_class(Run::at_depth(3, 6), Class::Swashbuckler);
+        world.character.level = 12;
+        world.character.race = Race::Skeleton;
+        assert_eq!(lines(&world).2, "Lv. 12 Skeleton Swashbuckler");
+        world.character.run_trait = Some(Trait::Captain);
+        let (_, details, state) = lines(&world);
+        assert_eq!(details, "Layer 2: Floor 1/5");
+        assert_eq!(state, "Lv. 12 Captain Skeleton Swashbuckler");
     }
 
     #[test]
@@ -360,8 +391,8 @@ mod tests {
         world.die();
         let (doing, details, state) = lines(&world);
         assert!(matches!(doing, Doing::Dead { .. }));
-        assert_eq!(details, "Died on layer 2, floor 2 of 5 (sub-boss floor)");
-        assert_eq!(state, "Level 1 Barbarian");
+        assert_eq!(details, "Died on Layer 2: Floor 2/5 (sub-boss floor)");
+        assert_eq!(state, "Lv. 1 Human Barbarian");
         let mut world = World::new(Run::at_depth(3, 1));
         world.enter_town(1);
         world.dealing = Some(Role::Trainer);
@@ -381,7 +412,12 @@ mod tests {
         ];
         for class in Class::ALL {
             for level in levels {
-                let who = Who { level, class };
+                let who = Who {
+                    level,
+                    run_trait: None,
+                    race: Race::Human,
+                    class,
+                };
                 let mut places = vec![Where::Town];
                 for depth in depths {
                     for kind in kinds {
@@ -404,6 +440,21 @@ mod tests {
                         all.push(Doing::Playing { at, dealing, who });
                     }
                 }
+            }
+        }
+        for run_trait in Trait::ALL {
+            for race in Race::ALL {
+                let who = Who {
+                    level: u32::MAX,
+                    run_trait: Some(run_trait),
+                    race,
+                    class: run_trait.class(),
+                };
+                all.push(Doing::Playing {
+                    at: Where::Town,
+                    dealing: None,
+                    who,
+                });
             }
         }
         for doing in all {
@@ -429,7 +480,7 @@ mod tests {
         let deeper = Doing::of(&World::new(Run::at_depth(3, 5)));
         link.tell(true, deeper);
         let shown = link.shown().expect("told");
-        assert_eq!(shown.details, "Layer 1, floor 5 of 5 (boss floor)");
+        assert_eq!(shown.details, "Layer 1: Floor 5/5 (boss floor)");
         assert_eq!(shown.since, Some(1_700_000_000), "the clock runs on");
     }
 

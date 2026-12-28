@@ -3297,16 +3297,18 @@ once, and leaves the character stronger for some minutes after.
   - The first says where: "Choosing a character" or, at the race and the
     class screen alike, "Choosing a class" before a run; "In Town"; "Trading with the merchant",
     "Learning from the trainer" or "Trading with the jeweller" while their
-    screen is up; "Layer 2, floor
-    3 of 5" on a floor, with "(sub-boss floor)" or "(boss floor)" after it
-    on those; "Died on layer 2, floor 3 of 5" or "Died in Town" while the
+    screen is up; "Layer 2: Floor
+    3/5" on a floor, with "(sub-boss floor)" or "(boss floor)" after it
+    on those; "Died on Layer 2: Floor 3/5" or "Died in Town" while the
     death screen is up.
-  - The second says who: "Level 4 Barbarian". It is left out at the
-    screens before a run, where nobody is being played.
+  - The second says who, by level, trait, race and class: "Lv. 12 Captain
+    Skeleton Swashbuckler", or "Lv. 12 Skeleton Swashbuckler" with no
+    trait. It is left out at the screens before a run, where nobody is
+    being played.
   - The clock counts from when the game was opened and does not start
     again with a floor, a run or a death.
 - Nothing else is sent, and nothing that says who the player is: no
-  character or save name, no race, no seed, no path. Discord's answers are read and
+  character or save name, no seed, no path. Discord's answers are read and
   thrown away.
 - Told once when the game opens and again whenever either line changes.
   Discord takes five changes in twenty seconds, so one that comes within 4

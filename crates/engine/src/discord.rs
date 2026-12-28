@@ -738,21 +738,21 @@ mod tests {
 
     #[test]
     fn an_activity_is_its_lines_and_its_clock() {
-        let mut a = act("Layer 2, floor 3 of 5", "Level 4 Barbarian");
+        let mut a = act("Layer 2: Floor 3/5", "Lv. 4 Human Barbarian");
         assert_eq!(
             a.to_json(),
-            r#"{"details":"Layer 2, floor 3 of 5","state":"Level 4 Barbarian"}"#
+            r#"{"details":"Layer 2: Floor 3/5","state":"Lv. 4 Human Barbarian"}"#
         );
         a.since = Some(1_700_000_000);
         assert_eq!(
             a.to_json(),
-            r#"{"details":"Layer 2, floor 3 of 5","state":"Level 4 Barbarian","timestamps":{"start":1700000000000}}"#,
+            r#"{"details":"Layer 2: Floor 3/5","state":"Lv. 4 Human Barbarian","timestamps":{"start":1700000000000}}"#,
             "the clock goes in milliseconds"
         );
         a.state.clear();
         assert_eq!(
             a.to_json(),
-            r#"{"details":"Layer 2, floor 3 of 5","timestamps":{"start":1700000000000}}"#,
+            r#"{"details":"Layer 2: Floor 3/5","timestamps":{"start":1700000000000}}"#,
             "an empty line is left out"
         );
         assert_eq!(act("", "").to_json(), "{}");
@@ -823,7 +823,7 @@ mod tests {
 
     #[test]
     fn it_shakes_hands_then_sets_the_activity() {
-        let (mut worker, wire) = worker(act("In the town", "Level 1 Mage"));
+        let (mut worker, wire) = worker(act("In the town", "Lv. 1 Human Mage"));
         wire.ready();
         wire.ok();
         let t0 = Instant::now();
@@ -839,7 +839,7 @@ mod tests {
             (
                 OP_FRAME,
                 format!(
-                    r#"{{"cmd":"SET_ACTIVITY","args":{{"pid":{},"activity":{{"details":"In the town","state":"Level 1 Mage"}}}},"nonce":"1"}}"#,
+                    r#"{{"cmd":"SET_ACTIVITY","args":{{"pid":{},"activity":{{"details":"In the town","state":"Lv. 1 Human Mage"}}}},"nonce":"1"}}"#,
                     std::process::id()
                 )
             )
@@ -1069,7 +1069,7 @@ mod tests {
         let mut presence = Presence::default();
         assert!(!presence.is_live());
         assert_eq!(presence.shown(), None);
-        let a = act("In the town", "Level 1 Mage");
+        let a = act("In the town", "Lv. 1 Human Mage");
         presence.show(&a);
         assert_eq!(presence.shown(), Some(&a));
         presence.clear();
@@ -1095,7 +1095,7 @@ mod tests {
         let mut presence = Presence::open_with(APP, wire.clone());
         assert!(presence.is_live());
         assert_eq!(wire.dials(), 0, "nothing is looked for until asked");
-        let a = act("In the town", "Level 1 Mage");
+        let a = act("In the town", "Lv. 1 Human Mage");
         presence.show(&a);
         presence.show(&a);
         wait_for("the activity", || {

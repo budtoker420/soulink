@@ -1377,7 +1377,7 @@ mod tests {
         world.begin(Class::Ranger);
         updates(&mut world, &[], 1);
         assert_eq!(details(&world).as_deref(), Some("In Town"));
-        assert_eq!(world.discord.shown().unwrap().state, "Level 1 Ranger");
+        assert_eq!(world.discord.shown().unwrap().state, "Lv. 1 Human Ranger");
         assert_eq!(since(&world), Some(42));
         // The main menu.
         world.open_characters();
@@ -1391,7 +1391,7 @@ mod tests {
         world.die();
         updates(&mut world, &[], 70);
         assert_eq!(details(&world).as_deref(), Some("Died in Town"));
-        assert_eq!(world.discord.shown().unwrap().state, "Level 1 Mage");
+        assert_eq!(world.discord.shown().unwrap().state, "Lv. 1 Human Mage");
         updates(&mut world, &[KeyCode::Enter], 1);
         assert_eq!(world.session.menu, Some(Menu::Races));
         assert_eq!(details(&world).as_deref(), Some("Choosing a class"));

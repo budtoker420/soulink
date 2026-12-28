@@ -34,6 +34,8 @@ figures quoted are the ones in force when that day's work landed; the spec
 - **The characters you already have are Human**, and so gain the ward, the
   experience and the cheaper trainer.
 - After a death both screens come up filled in as the fallen was.
+- **Discord shows your race and trait too**, as in "Lv. 12 Captain Skeleton
+  Swashbuckler", and the floor as "Layer 2: Floor 3/5".
 - An older version opens a character of another race as a Human, for good.
 
 #### Blood that stays

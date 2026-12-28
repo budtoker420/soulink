@@ -135,8 +135,8 @@ DISCORD
 -------
 
 If Discord is running on this PC, your profile there shows that you are
-playing, with your class and level, where you are and for how long. This is
-on to begin with: "Discord" on the pause screen turns it off.
+playing, with your level, trait, race and class, where you are and for how
+long. This is on to begin with: "Discord" on the pause screen turns it off.
 
 
 UPDATES
