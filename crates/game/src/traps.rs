@@ -26,7 +26,7 @@ use crate::{
     actors::{self, ModelSet},
     allies::Harm,
     combat::{
-        Arms, Blow, Combat, EnemyKind, Event, Outcome, SHOT_RADIUS, Shot, ShotKind, Side,
+        Arms, Blow, Combat, EnemyKind, Event, Outcome, SHOT_RADIUS, Shot, ShotKind, Side, Slayer,
         clear_walk, enemy_stats, line_of_sight, strike, tile_centre, tile_of,
     },
     explored::SIGHT_RADIUS,
@@ -219,6 +219,7 @@ impl Trap {
             practised: false,
             skill: None,
             unbidden: false,
+            by: Some(Slayer::DartTrap),
         }
     }
 }
@@ -496,6 +497,7 @@ impl Combat {
                 let outcome = self
                     .fighter
                     .receive(dart.damage, -dart.dir, player_forward, events);
+                self.fighter.blame(dart.by);
                 if outcome == Outcome::Dodged {
                     dart.passed = true;
                     return false;
@@ -1143,6 +1145,8 @@ mod tests {
         play(&mut world, 1.0);
         assert!(matches!(world.phase, Phase::Dead { .. }));
         assert!(world.combat.fighter.is_dead());
+        let slayer = world.combat.fighter.slain_by.expect("a dart");
+        assert_eq!(slayer.to_string(), "Dart trap");
     }
 
     #[test]

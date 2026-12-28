@@ -998,6 +998,7 @@ mod tests {
             practised: false,
             skill: None,
             unbidden: false,
+            by: None,
         });
         let events = wait(&mut c, ME, 0.5);
         assert!(events.iter().any(|e| matches!(e, Event::AllyStruck { .. })));

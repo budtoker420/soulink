@@ -625,8 +625,9 @@ pub const BLAZE_BEAT: f32 = 0.5;
 /// where it comes down; the arc between is for the eye.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lobbed {
-    /// The kind that threw it.
+    /// The kind that threw it, and whether that was an elite.
     pub kind: EnemyKind,
+    pub elite: bool,
     /// Where it left the hand, and where it will land.
     pub from: Vec2,
     pub to: Vec2,
@@ -1586,6 +1587,37 @@ pub enum Side {
     Trap,
 }
 
+/// Whose blow the player takes, for telling what slew them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slayer {
+    Enemy { kind: EnemyKind, elite: bool },
+    DartTrap,
+    BurningGround,
+}
+
+impl Slayer {
+    fn of(enemy: &Enemy) -> Self {
+        Self::Enemy {
+            kind: enemy.kind,
+            elite: enemy.elite,
+        }
+    }
+}
+
+impl std::fmt::Display for Slayer {
+    /// As a list says it: "Elite Ghoul".
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Enemy { kind, elite } => {
+                let elite = if *elite { "Elite " } else { "" };
+                write!(f, "{elite}{}", kind.def().name)
+            }
+            Self::DartTrap => f.write_str("Dart trap"),
+            Self::BurningGround => f.write_str("Burning ground"),
+        }
+    }
+}
+
 /// An arrow or a bolt in flight. Shots fly level, along the ground plane.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shot {
@@ -1623,6 +1655,8 @@ pub struct Shot {
     /// Loosed by a rule and not by the player's own hand
     /// ([`rules::Does::Loose`]): nothing it does sets off another.
     pub unbidden: bool,
+    /// Whom a death by it is put down to. `None` for one the player loosed.
+    pub by: Option<Slayer>,
 }
 
 impl Shot {
@@ -1877,6 +1911,9 @@ pub struct Fighter {
     pub race: Race,
     pub health: f32,
     pub max_health: f32,
+    /// What dealt the blow they are dead of. `None` while they live, or if
+    /// it was no blow.
+    pub slain_by: Option<Slayer>,
     pub swing: Swing,
     /// Which blow the swing in progress is; the last one, at rest.
     pub stroke: Stroke,
@@ -2051,6 +2088,7 @@ impl Default for Fighter {
         Self {
             health: PLAYER_MAX_HEALTH,
             max_health: PLAYER_MAX_HEALTH,
+            slain_by: None,
             swing: Swing::Ready,
             stroke: Stroke::Light { step: 1 },
             strokes: 0,
@@ -2132,6 +2170,7 @@ impl Fighter {
     /// have trained, and what waits to be used again, is as it was.
     pub fn rise(&mut self) {
         self.health = self.max_health;
+        self.slain_by = None;
         self.mana = self.max_mana;
         self.stamina = self.max_stamina;
         self.rested = STAMINA_DELAY;
@@ -2538,6 +2577,14 @@ impl Fighter {
             }
         }
         Outcome::Hit
+    }
+
+    /// The blow the living player has just met was `by`'s: if they are now
+    /// dead, and nothing got them up again, it is what slew them.
+    pub(crate) fn blame(&mut self, by: Option<Slayer>) {
+        if self.is_dead() {
+            self.slain_by = by;
+        }
     }
 
     /// A blow is turned aside, and Riposte's window opens.
@@ -4049,6 +4096,7 @@ fn land_on_player(
     let from = (-offset).try_normalize().unwrap_or(Vec2::NEG_Y);
     let foe = Foe::of(enemy, -from);
     let outcome = fighter.receive(damage, from, player_forward, events);
+    fighter.blame(Some(Slayer::of(enemy)));
     if matches!(outcome, Outcome::Hit | Outcome::Blocked) {
         let told = Told {
             foe: Some((&mut *enemy, foe)),
@@ -5180,6 +5228,7 @@ impl Combat {
             practised: false,
             skill: self.fighter.knack.dealing,
             unbidden: false,
+            by: None,
         }
     }
 
@@ -5285,6 +5334,7 @@ impl Combat {
                     let outcome =
                         self.fighter
                             .receive(shot.damage, -shot.dir, player_forward, events);
+                    self.fighter.blame(shot.by);
                     if outcome == Outcome::Dodged {
                         // Through where they had been, and on its way.
                         shot.passed = true;
@@ -5410,6 +5460,7 @@ impl Combat {
                 let from = offset.try_normalize().unwrap_or(-shot.dir);
                 self.fighter
                     .receive(shot.damage * SPLASH_SHARE, from, player_forward, events);
+                self.fighter.blame(shot.by);
             }
             return 0;
         }
@@ -6030,6 +6081,7 @@ impl Combat {
                             practised: false,
                             skill: None,
                             unbidden: false,
+                            by: Some(Slayer::of(e)),
                         });
                         events.push(Event::EnemyShot {
                             kind: e.kind,
@@ -6286,6 +6338,7 @@ impl Combat {
                                     practised: false,
                                     skill: None,
                                     unbidden: false,
+                                    by: Some(Slayer::of(e)),
                                 });
                             }
                             // One release, however many bolts leave by it.
@@ -6323,6 +6376,7 @@ impl Combat {
                                 .unwrap_or(e.pos);
                             lobs.push(Lobbed {
                                 kind: e.kind,
+                                elite: e.elite,
                                 from: e.pos,
                                 to,
                                 flight: lob.flight,
@@ -6583,6 +6637,10 @@ impl Combat {
                 let from = offset.try_normalize().unwrap_or(-player_forward);
                 self.fighter
                     .receive(lob.damage, from, player_forward, events);
+                self.fighter.blame(Some(Slayer::Enemy {
+                    kind: lob.kind,
+                    elite: lob.elite,
+                }));
             }
             for ally in self.crew.standing() {
                 if ally.pos.distance(pos) - ally.radius <= lob.radius
@@ -6660,6 +6718,7 @@ impl Combat {
             {
                 let damage = self.fighter.armoured(blaze.burn);
                 let damage = self.fighter.suffer(damage, events);
+                self.fighter.blame(Some(Slayer::BurningGround));
                 self.fighter.hurt = self.fighter.hurt.max(HURT_TIME * 0.6);
                 events.push(Event::Burned { damage });
             }
@@ -6765,11 +6824,11 @@ impl Combat {
                 Some(burst) if t < burst.fuse => e.mind = Mind::Swelling { t },
                 burst => {
                     e.mind = Mind::Dying { t: 0.0 };
-                    bursting.extend(burst.map(|b| (b, e.kind, e.pos, e.stats)));
+                    bursting.extend(burst.map(|b| (b, e.kind, e.pos, e.stats, Slayer::of(e))));
                 }
             }
         }
-        for (burst, kind, pos, stats) in bursting {
+        for (burst, kind, pos, stats, by) in bursting {
             events.push(Event::EnemyBurst { kind, pos });
             let damage = stats.damage * burst.damage;
             let offset = pos - player_pos;
@@ -6778,6 +6837,7 @@ impl Combat {
                 let from = offset.try_normalize().unwrap_or(-player_forward);
                 self.fighter
                     .receive(damage * share, from, player_forward, events);
+                self.fighter.blame(Some(by));
             }
             for ally in self.crew.standing() {
                 let share = burst.share(ally.pos.distance(pos) - ally.radius, stats.radius);
@@ -7319,6 +7379,98 @@ mod tests {
     }
 
     #[test]
+    fn what_slew_the_player_is_named() {
+        let g = open_room();
+        // What slays one with a breath of health left, stood below `at`.
+        let named = |c: &mut Combat| {
+            c.fighter.health = 1.0;
+            run(c, &g, &mut Vec2::new(5.5, 3.5), NORTH, false, 6.0);
+            assert!(c.fighter.is_dead());
+            c.fighter.slain_by.expect("something did").to_string()
+        };
+        let at = Vec2::new(5.5, 2.5);
+        for (kind, elite, name) in [
+            (EnemyKind::Ghoul, false, "Ghoul"),
+            (EnemyKind::Ghoul, true, "Elite Ghoul"),
+            (EnemyKind::Lord, false, "Lord of the Layer"),
+        ] {
+            let mut c = with_enemy(kind, at);
+            c.enemies[0].elite = elite;
+            assert_eq!(named(&mut c), name);
+        }
+        // An arrow is its archer's, though they fall while it flies.
+        let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(1.5, 3.5));
+        c.enemies[0] = c.enemies[0].clone().wielding(WeaponKind::Bow);
+        c.enemies[0].elite = true;
+        while c.shots.is_empty() {
+            run(&mut c, &g, &mut Vec2::new(5.5, 3.5), NORTH, false, DT);
+        }
+        c.enemies.clear();
+        assert_eq!(named(&mut c), "Elite Skeleton");
+        // What bursts is dead already.
+        let mut c = with_enemy(EnemyKind::Bloat, at);
+        c.enemies[0].health = 0.0;
+        c.enemies[0].mind = Mind::Swelling { t: 0.0 };
+        assert_eq!(named(&mut c), "Bloat");
+        // A gob of fire is its thrower's, and the fire it leaves nobody's.
+        let mut c = Combat::new();
+        c.lobs.push(Lobbed {
+            kind: EnemyKind::Imp,
+            elite: true,
+            from: at,
+            to: Vec2::new(5.5, 3.5),
+            flight: 0.1,
+            t: 0.0,
+            radius: 1.0,
+            damage: 5.0,
+            burn: 5.0,
+            lasts: 3.0,
+        });
+        let mut stepped_in = c.clone();
+        assert_eq!(named(&mut c), "Elite Imp");
+        run(
+            &mut stepped_in,
+            &g,
+            &mut Vec2::new(9.5, 3.5),
+            NORTH,
+            false,
+            0.2,
+        );
+        assert_eq!(named(&mut stepped_in), "Burning ground");
+    }
+
+    #[test]
+    fn a_blow_survived_is_not_what_slew_the_player() {
+        let g = open_room();
+        let mut player = Vec2::new(5.5, 3.5);
+        let mut c = with_enemy(EnemyKind::Ghoul, Vec2::new(5.5, 2.5));
+        c.fighter
+            .take_rules(crate::training::rules_of("last-stand"));
+        c.fighter.health = 0.5;
+        while c.fighter.health < 1.0 {
+            run(&mut c, &g, &mut player, NORTH, false, DT);
+        }
+        assert_eq!((c.fighter.health, c.fighter.slain_by), (1.0, None));
+        // Up again, and then a fire has them.
+        c.enemies.clear();
+        c.blazes.push(Blaze {
+            kind: EnemyKind::Imp,
+            pos: player,
+            radius: 1.0,
+            lasts: 3.0,
+            left: 3.0,
+            burn: 500.0,
+            beat: BLAZE_BEAT,
+        });
+        run(&mut c, &g, &mut player, NORTH, false, 1.0);
+        assert!(c.fighter.is_dead());
+        assert_eq!(c.fighter.slain_by, Some(Slayer::BurningGround));
+        // Nor is it still, once they have woken from it.
+        c.fighter.rise();
+        assert_eq!(c.fighter.slain_by, None);
+    }
+
+    #[test]
     fn the_player_dies_once_and_the_fight_stops() {
         let g = open_room();
         let mut c = with_enemy(EnemyKind::Lord, Vec2::new(5.5, 2.5));
@@ -7485,6 +7637,7 @@ mod tests {
         let mut c = Combat::new();
         c.lobs.push(Lobbed {
             kind: EnemyKind::Imp,
+            elite: false,
             from: Vec2::ZERO,
             to: Vec2::ONE,
             flight: 1.0,
@@ -10637,6 +10790,7 @@ mod tests {
                 practised: false,
                 skill: None,
                 unbidden: false,
+                by: None,
             });
         };
         let quiet = |weapon| {
@@ -12626,6 +12780,7 @@ mod tests {
                 practised: false,
                 skill: None,
                 unbidden: false,
+                by: None,
             });
             drive(&mut c, &g, &mut player, NORTH, Controls::default(), 2.0);
             let hurt = PLAYER_MAX_HEALTH - c.fighter.health;

@@ -150,6 +150,7 @@ pub fn fire(
         practised: false,
         skill: None,
         unbidden: false,
+        by: None,
     });
     events.push(Event::Gunshot { pos: start, dir });
     start

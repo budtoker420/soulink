@@ -1412,6 +1412,7 @@ mod tests {
             practised: false,
             skill: None,
             unbidden: false,
+            by: None,
         };
         for dir in [Vec2::NEG_Y, Vec2::X, Vec2::Y, Vec2::new(0.6, -0.8)] {
             let m = shot_pose(&shot(dir), 1.0, 0.0);

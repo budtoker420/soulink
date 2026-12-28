@@ -297,6 +297,7 @@ mod tests {
         let lob = EnemyKind::Imp.lob().unwrap();
         Lobbed {
             kind: EnemyKind::Imp,
+            elite: false,
             from: Vec2::new(4.5, 2.5),
             to: Vec2::new(4.5, 7.5),
             flight: lob.flight,

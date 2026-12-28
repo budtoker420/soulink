@@ -320,6 +320,7 @@ fn an_arrow_from_the_front_is_turned_and_one_from_behind_is_not() {
             practised: false,
             skill: None,
             unbidden: false,
+            by: None,
         });
         // The player stands off to the south-east, in its sight, so it
         // faces about south.
@@ -752,6 +753,7 @@ fn the_fire_burns_the_pack_as_it_does_the_player_but_never_an_imp() {
     c.enemies[1].pos = MIDDLE + WEST * 0.3;
     c.lobs.push(Lobbed {
         kind: EnemyKind::Imp,
+        elite: false,
         from: MIDDLE + NORTH * 3.0,
         to: MIDDLE,
         flight: lob.flight,
@@ -957,6 +959,7 @@ fn arrow(from: Vec2, dir: Vec2, speed: f32) -> Shot {
         practised: false,
         skill: None,
         unbidden: false,
+        by: None,
     }
 }
 
