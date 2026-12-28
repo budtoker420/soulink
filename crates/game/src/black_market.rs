@@ -5,8 +5,8 @@
 //! [`crate::shop`]'s table, and the screen is the same. What is their own
 //! is here: what they lay out, and that not all of it is identified.
 //!
-//! **Unidentified goods.** Of the ten pieces of gear laid out, four come
-//! with no questions answered. Such a piece is shown as [`masked`] makes
+//! **Unidentified goods.** Of the twelve to twenty pieces of gear laid out,
+//! four come with no questions answered. Such a piece is shown as [`masked`] makes
 //! it: the kind of thing it is and what it was made as (a dagger, a kris),
 //! and nothing of its rarity, its numbers or its enchants. Its price is the
 //! same for every piece of its base, two and a half times what a common
@@ -24,19 +24,19 @@ use crate::{
     items::{Attributes, BackKind, Item, ItemIds, ItemKind, Rarity, Slot},
     loot::{Smith, class_off_hand},
     rng::Rng,
-    shop::{Keeper, Stock, value},
+    shop::{GEAR_RARITY, Keeper, Stock, layer_row, value},
 };
 
-/// How many pieces of gear the trader lays out, and how many of them are
-/// unidentified.
+/// How many pieces of gear the trader lays out at the least, and how many of
+/// them are unidentified.
 pub const PIECES: usize = 10;
 pub const UNKNOWN: usize = 4;
 /// What an unidentified piece costs, against what a common one like it is
 /// worth with no bonus: a numerator and a divisor.
 pub const UNKNOWN_PRICE: (u64, u64) = (5, 2);
-/// An unidentified piece's rarity weights, in [`Rarity::ALL`]'s order: far
-/// better odds than the merchant's stall gives, and a legendary once in a
-/// long while.
+/// An unidentified piece's rarity weights, in [`Rarity::ALL`]'s order, the
+/// same on every layer: far better odds than the merchant's stall gives
+/// before the first, and a legendary once in a long while.
 const UNKNOWN_RARITY: [f32; 5] = [40.0, 32.0, 20.0, 7.0, 1.0];
 
 /// What the honest keepers say to a Thief, each their own.
@@ -47,8 +47,10 @@ pub const JEWELLER_REFUSES: &str = "\"I know those hands, dear. Off the glass.\"
 /// torch and a lantern (nobody else will sell a Thief one), smoke bombs and
 /// venom vials, two or three of each; then [`PIECES`] pieces of gear for
 /// the class, [`UNKNOWN`] of them unidentified: two weapons, an off-hand
-/// piece, a cloak, three pieces of armour, a ring, an amulet and a trinket.
-/// The identified ones are as plain as the merchant's.
+/// piece, a cloak, three pieces of armour, a ring, an amulet and a trinket;
+/// then two more pieces, all identified, and two more again for each layer
+/// down to the fifth. The identified ones are as rare as the merchant's
+/// ([`GEAR_RARITY`]).
 pub fn laid_out(rng: &mut Rng, depth: u32, who: Wearer, ids: &mut ItemIds) -> Stock {
     let class = who.kin();
     let mut smith = Smith::new(rng, ids, who, depth);
@@ -71,16 +73,21 @@ pub fn laid_out(rng: &mut Rng, depth: u32, who: Wearer, ids: &mut ItemIds) -> St
     items.push(smith.torch());
     items.push(smith.lantern());
 
-    let mut dark = [false; PIECES];
+    let row = layer_row(depth);
+    let mut dark = vec![false; PIECES];
     dark[..UNKNOWN].fill(true);
     smith.rng.shuffle(&mut dark);
+    dark.resize(PIECES + 2 + 2 * row, false);
     let weapons = who.weapons();
     let mut slots = Slot::ARMOUR;
     smith.rng.shuffle(&mut slots);
-    let known = Rarity::ALL.map(|r| r.def().stock_weight);
     let mut unknown = Vec::new();
     for (i, dark) in dark.into_iter().enumerate() {
-        let weights = if dark { UNKNOWN_RARITY } else { known };
+        let weights = if dark {
+            UNKNOWN_RARITY
+        } else {
+            GEAR_RARITY[row]
+        };
         let rarity = Rarity::ALL[smith.rng.weighted(&weights)];
         let item = match i {
             0 | 1 => {
@@ -95,7 +102,23 @@ pub fn laid_out(rng: &mut Rng, depth: u32, who: Wearer, ids: &mut ItemIds) -> St
             4..=6 => smith.armour(slots[i - 4], rarity),
             7 => smith.jewel(ItemKind::Ring, rarity),
             8 => smith.jewel(ItemKind::Amulet, rarity),
-            _ => smith.jewel(ItemKind::Trinket, rarity),
+            9 => smith.jewel(ItemKind::Trinket, rarity),
+            // The rest by turns: a weapon, armour for a slot not laid out
+            // yet, and a jewel.
+            _ => match (i - PIECES) % 3 {
+                0 => {
+                    let kind = *smith.rng.pick(&weapons);
+                    smith.weapon(kind, rarity)
+                }
+                1 => smith.armour(slots[3 + (i - PIECES) / 3], rarity),
+                _ => {
+                    let kind =
+                        *smith
+                            .rng
+                            .pick(&[ItemKind::Ring, ItemKind::Amulet, ItemKind::Trinket]);
+                    smith.jewel(kind, rarity)
+                }
+            },
         };
         if dark {
             unknown.push(item.id);
@@ -190,9 +213,9 @@ mod tests {
 
     #[test]
     fn the_trader_lays_out_what_a_thief_needs_and_some_of_it_unidentified() {
-        let mut rarities = [[0u32; 5]; 2];
+        let mut rarities = [0u32; 5];
         for seed in 0..200 {
-            for layer in 1..=3 {
+            for layer in 1..=5 {
                 let stock = goods(seed, layer);
                 assert_eq!(stock, goods(seed, layer), "the same visit, the same goods");
                 assert_eq!(stock.unknown.len(), UNKNOWN);
@@ -208,10 +231,35 @@ mod tests {
                     .items
                     .iter()
                     .filter(|i| !i.is_consumable() && i.light().is_none());
-                assert_eq!(gear.clone().count(), PIECES);
+                let row = layer as usize - 1;
+                assert_eq!(gear.clone().count(), [12, 14, 16, 18, 20][row]);
+                // Unidentified ones are among the first ten only.
+                assert!(!gear.clone().skip(PIECES).any(|i| stock.is_unknown(i)));
+                // Two weapons, three pieces of armour and three jewels, and
+                // then one of each by turns, no slot twice.
+                let sorts = [
+                    count(&|i| matches!(i.kind, ItemKind::Weapon { .. })),
+                    count(&|i| matches!(i.kind, ItemKind::Armour { .. })),
+                    count(&|i| {
+                        matches!(
+                            i.kind,
+                            ItemKind::Ring | ItemKind::Amulet | ItemKind::Trinket
+                        )
+                    }),
+                ];
+                assert_eq!(
+                    sorts,
+                    [[3, 4, 3], [4, 4, 4], [4, 5, 5], [5, 6, 5], [6, 6, 6]][row]
+                );
+                for slot in Slot::ARMOUR {
+                    let same =
+                        |i: &Item| matches!(i.kind, ItemKind::Armour { slot: s, .. } if s == slot);
+                    assert!(count(&same) <= 1);
+                }
                 for item in gear {
-                    let dark = stock.unknown.contains(&item.id);
-                    rarities[usize::from(dark)][item.rarity as usize] += 1;
+                    if stock.is_unknown(item) {
+                        rarities[item.rarity as usize] += 1;
+                    }
                     if let ItemKind::Weapon { kind, .. } = item.kind {
                         assert!(crate::poison::light(kind), "{}", item.name);
                     }
@@ -223,10 +271,8 @@ mod tests {
                 }
             }
         }
-        // The known are as plain as the merchant's, the unknown anything.
-        let [known, unknown] = rarities;
-        assert_eq!(known[3] + known[4], 0, "{known:?}");
-        assert!(unknown.iter().all(|&n| n > 0), "{unknown:?}");
+        // The unknown may be anything.
+        assert!(rarities.iter().all(|&n| n > 0), "{rarities:?}");
     }
 
     #[test]

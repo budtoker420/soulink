@@ -138,7 +138,7 @@ pub enum Rarity {
 
 /// Everything that is one rarity's own, in one place: what a piece of it
 /// is called and how it shows, how much more it hits, guards and is worth
-/// than a common, what it rolls, and how often it is found and sold.
+/// than a common, what it rolls, and how often it is found.
 /// [`Rarity::def`] gives each its row. The order of [`Rarity::ALL`] is the
 /// order of the tiers: luck favours the later ones (see `loot`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -171,8 +171,6 @@ pub struct RarityDef {
     pub name_words: NameWords,
     /// Its weight in a roll for a found piece, before luck.
     pub drop_weight: f32,
-    /// Its weight in a roll for the merchant's gear; 0 for one never sold.
-    pub stock_weight: f32,
     /// What it multiplies a piece's worth by.
     pub worth: u64,
     /// What a valuable of it is made of or set with, said before its name
@@ -233,9 +231,8 @@ impl Rarity {
     /// carries no enchant; a rare one rolls in the lower part of each
     /// enchant's range, a legendary in the upper. Luck multiplies tier `i`'s
     /// drop weight by `luck^i`, so legendaries, tiny at a luck of 1, gain on
-    /// every other tier as luck grows. The merchant sells nothing better
-    /// than rare, so a piece of his carries one enchant at most, and a
-    /// legendary is worth eight commons.
+    /// every other tier as luck grows. How often each is sold is the
+    /// keepers' own ([`crate::shop`]). A legendary is worth eight commons.
     pub const fn def(self) -> &'static RarityDef {
         match self {
             Self::Common => &RarityDef {
@@ -258,7 +255,6 @@ impl Rarity {
                 enchant_band: (0.0, 0.6),
                 name_words: NameWords::Plain,
                 drop_weight: 100.0,
-                stock_weight: 60.0,
                 worth: 1,
                 valuable_worth: 1,
                 valuable_words: &["Copper", "Pewter", "Brass", "Tin"],
@@ -283,7 +279,6 @@ impl Rarity {
                 enchant_band: (0.0, 0.6),
                 name_words: NameWords::Dark,
                 drop_weight: 35.0,
-                stock_weight: 32.0,
                 worth: 2,
                 valuable_worth: 2,
                 valuable_words: &["Silver", "Bronze", "Jet"],
@@ -308,7 +303,6 @@ impl Rarity {
                 enchant_band: (0.0, 0.6),
                 name_words: NameWords::Dark,
                 drop_weight: 10.0,
-                stock_weight: 8.0,
                 worth: 3,
                 valuable_worth: 3,
                 valuable_words: &["Gold", "Electrum", "Amber"],
@@ -333,7 +327,6 @@ impl Rarity {
                 enchant_band: (0.2, 0.8),
                 name_words: NameWords::DarkWithEnding,
                 drop_weight: 2.5,
-                stock_weight: 0.0,
                 worth: 5,
                 valuable_worth: 6,
                 valuable_words: &["Sapphire", "Emerald", "Ruby", "Opal"],
@@ -358,7 +351,6 @@ impl Rarity {
                 enchant_band: (0.4, 1.0),
                 name_words: NameWords::DarkWithEnding,
                 drop_weight: 0.02,
-                stock_weight: 0.0,
                 worth: 8,
                 valuable_worth: 15,
                 valuable_words: &["Royal", "Starfire", "Pale King's"],
@@ -1692,12 +1684,6 @@ mod tests {
             }
         }
         assert_eq!(Rarity::from_key(Rarity::ALL.len() as u32), None);
-        // The merchant sells something, and nothing better than rare.
-        let sold: Vec<Rarity> = Rarity::ALL
-            .into_iter()
-            .filter(|r| r.def().stock_weight > 0.0)
-            .collect();
-        assert_eq!(sold, [Rarity::Common, Rarity::Uncommon, Rarity::Rare]);
     }
 
     // ---- consumables --------------------------------------------------------
