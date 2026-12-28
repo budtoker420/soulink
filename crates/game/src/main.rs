@@ -70,6 +70,7 @@ mod revive;
 mod rng;
 mod rock;
 mod run;
+mod runs_ui;
 mod save;
 mod saves_ui;
 mod settings;

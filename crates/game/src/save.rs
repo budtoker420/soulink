@@ -8,9 +8,11 @@
 //! again in [`world`].
 
 pub mod format;
+pub mod past;
 pub mod store;
 pub mod world;
 
+pub use past::{PastRun, past_samples, ranked};
 pub use store::{Held, Lock, Store};
 
 use crate::{items::Class, races::Race, run::FLOORS_PER_LAYER};

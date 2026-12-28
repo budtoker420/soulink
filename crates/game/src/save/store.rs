@@ -283,6 +283,11 @@ impl Store {
             .expect("there is always another number")
     }
 
+    /// Every past run there is, ranked ([`super::ranked`]).
+    pub fn past_runs(&self) -> Vec<super::PastRun> {
+        Vec::new()
+    }
+
     /// The coin the dead have passed on and nobody has yet set out with.
     pub fn carried(&self) -> u64 {
         self.read(CARRY_FILE)
