@@ -571,9 +571,14 @@ pub struct ScreenInput {
     pub pick: bool,
     pub drop: bool,
     pub close: bool,
+    /// It was Escape that asked to close: with something held it only lets
+    /// go of it.
+    pub escape: bool,
     /// Mouse position in screen pixels (the same space as the `Ui`).
     pub cursor: Option<Vec2>,
     pub left_click: bool,
+    /// The left button is down, since this tick or an earlier one.
+    pub left_held: bool,
     pub right_click: bool,
     /// A Shift key is down: a right click drops instead.
     pub shift: bool,
@@ -596,10 +601,12 @@ impl ScreenInput {
             pick: any(&[KeyCode::Space]),
             drop: any(&[KeyCode::KeyX]),
             close: any(&[TOGGLE_KEY, KeyCode::Escape]),
+            escape: any(&[KeyCode::Escape]),
             // The cursor is reported all the time; the game frees it while
             // the screen is open.
             cursor: input.cursor_pos(),
             left_click: input.mouse_pressed(MouseButton::Left),
+            left_held: input.mouse_held(MouseButton::Left),
             right_click: input.mouse_pressed(MouseButton::Right),
             shift: input.is_held(KeyCode::ShiftLeft) || input.is_held(KeyCode::ShiftRight),
             tab: any(&[KeyCode::Tab]),
@@ -637,6 +644,9 @@ pub struct InventoryScreen {
     tile: Option<Focus>,
     /// A picked-up item waiting to be put down somewhere.
     held: Option<Place>,
+    /// Where the press of the button that picked it up began, until that is
+    /// let go: over another cell it is put down there.
+    dragged: Option<Place>,
     /// Status-bar feedback and the seconds it has left.
     message: Option<String>,
     message_timer: f32,
@@ -683,6 +693,7 @@ impl InventoryScreen {
             selected: Place::Backpack(0),
             tile: None,
             held: None,
+            dragged: None,
             message: None,
             message_timer: 0.0,
             hovered: None,
@@ -698,6 +709,7 @@ impl InventoryScreen {
     /// where it was left.
     pub fn opened(&mut self) {
         self.held = None;
+        self.dragged = None;
         self.cursor = None;
         self.keyboard_used();
     }
@@ -832,8 +844,7 @@ impl InventoryScreen {
             self.held = None;
         }
         if input.close {
-            self.held = None;
-            out.close = true;
+            out.close = self.held.take().is_none() || !input.escape;
             return out;
         }
         self.settle_focus(ch);
@@ -894,7 +905,9 @@ impl InventoryScreen {
             _ if drop_click => {}
             Some(Focus::Cell(place)) if clicked => {
                 if input.left_click {
+                    let empty_handed = self.held.is_none();
                     self.pick(ch, place, &mut out);
+                    self.dragged = self.held.filter(|_| empty_handed);
                 } else {
                     self.activate(ch, place, &mut out);
                 }
@@ -909,6 +922,19 @@ impl InventoryScreen {
                 }
             }
             _ => {}
+        }
+
+        // Let go over another cell, what the press picked up is put there,
+        // or is back where it was if it may not be. Let go where it was, it
+        // stays in hand for the next click.
+        if !input.left_held
+            && let Some(from) = self.dragged.take()
+            && self.held == Some(from)
+            && let Some(Focus::Cell(to)) = under
+            && to != from
+        {
+            self.pick(ch, to, &mut out);
+            self.held = None;
         }
 
         // With the mouse on a tile that is not selected, the keys would act
@@ -4382,6 +4408,54 @@ mod tests {
             ScreenInput::from_input(&InputState::default()),
             ScreenInput::default()
         );
+    }
+
+    #[test]
+    fn escape_lets_go_of_what_is_held_before_it_closes() {
+        let mut ch = test_character();
+        let mut s = InventoryScreen::new();
+        let mut input = InputState::default();
+        input.key(KeyCode::Escape, true);
+        let escape = ScreenInput::from_input(&input);
+        s.update(&mut ch, &press(|i| i.pick = true), 0.016);
+        assert!(s.held().is_some());
+        assert!(!s.update(&mut ch, &escape, 0.016).close);
+        assert_eq!(s.held(), None);
+        assert_eq!(name_at(&ch, Place::Backpack(0)), Some("Sword"));
+        assert!(s.update(&mut ch, &escape, 0.016).close);
+    }
+
+    #[test]
+    fn what_is_dragged_is_put_down_where_the_button_is_let_go() {
+        let drag = |from: Place, to: Place| {
+            let mut ch = test_character();
+            let mut s = InventoryScreen::new();
+            let down = ScreenInput {
+                left_click: true,
+                left_held: true,
+                ..over(from)
+            };
+            s.update(&mut ch, &down, 0.016);
+            assert_eq!(s.held(), Some(from));
+            let along = ScreenInput {
+                left_held: true,
+                ..over(to)
+            };
+            s.update(&mut ch, &along, 0.016);
+            assert_eq!(s.held(), Some(from), "still in hand");
+            s.update(&mut ch, &over(to), 0.016);
+            (ch, s)
+        };
+        let (helm, head) = (Place::Backpack(2), Place::Equipped(Slot::Head));
+        let (ch, s) = drag(helm, head);
+        assert_eq!((name_at(&ch, head), s.held()), (Some("Helm"), None));
+        // Where it may not go, it is back where it was.
+        let (ch, s) = drag(helm, Place::Equipped(Slot::Feet));
+        assert_eq!((name_at(&ch, helm), s.held()), (Some("Helm"), None));
+        assert!(s.message().is_some());
+        // Let go where it was, it waits for the next click.
+        let (ch, s) = drag(helm, helm);
+        assert_eq!((name_at(&ch, helm), s.held()), (Some("Helm"), Some(helm)));
     }
 
     #[test]
