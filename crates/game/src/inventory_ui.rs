@@ -2227,26 +2227,29 @@ pub(crate) fn trait_standing(ch: &Character) -> Option<String> {
 
 /// `text` broken at spaces into lines at most `room` pixels wide in `lt`,
 /// at most `max` of them: the last is cut short with ".." if the text goes
-/// on past it.
+/// on past it. Wide gaps, which keep facts apart, stay as they are within a
+/// line.
 pub(crate) fn wrap_text(lt: Lettering, text: &str, room: f32, max: usize) -> Vec<String> {
     let mut lines = Vec::new();
-    let mut words = text.split_whitespace().peekable();
-    while let Some(first) = words.next() {
+    let mut rest = text.trim();
+    while !rest.is_empty() {
         if lines.len() + 1 >= max {
-            let rest: Vec<&str> = std::iter::once(first).chain(words).collect();
-            lines.push(lt.fit(&rest.join(" "), room));
+            lines.push(lt.fit(rest, room));
             break;
         }
-        let mut line = first.to_string();
-        while let Some(&next) = words.peek() {
-            let longer = format!("{line} {next}");
-            if lt.width(&longer) > room {
-                break;
-            }
-            line = longer;
-            words.next();
-        }
-        lines.push(lt.fit(&line, room));
+        // Where a word ends: a line may stop there.
+        let mut ends = rest
+            .match_indices(' ')
+            .map(|(i, _)| i)
+            .filter(|&i| !rest[..i].ends_with(' '))
+            .chain([rest.len()]);
+        let first = ends.next().unwrap_or(rest.len());
+        let end = ends
+            .take_while(|&i| lt.width(&rest[..i]) <= room)
+            .last()
+            .unwrap_or(first);
+        lines.push(lt.fit(&rest[..end], room));
+        rest = rest[end..].trim_start();
     }
     lines
 }
@@ -4993,6 +4996,14 @@ mod tests {
         assert_eq!(
             wrap_text(lt, "one two", 1000.0, 1),
             vec!["one two".to_string()]
+        );
+        // The gaps between facts are kept, but never start or end a line.
+        let facts = "Floor 3/5   40 coin   7 slain";
+        assert_eq!(wrap_text(lt, facts, 1000.0, 2), vec![facts.to_string()]);
+        let room = lt.width("Floor 3/5   40 coin  ");
+        assert_eq!(
+            wrap_text(lt, facts, room, 2),
+            vec!["Floor 3/5   40 coin".to_string(), "7 slain".to_string()]
         );
     }
 
