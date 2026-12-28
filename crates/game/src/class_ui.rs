@@ -343,7 +343,7 @@ const FOOT_H: f32 = 40.0;
 const BEGIN_W: f32 = 220.0;
 /// The hints up from the design's bottom, with room under them for word of
 /// a newer release ([`crate::menu`]).
-const HINTS_UP: f32 = 37.0;
+const HINTS_UP: f32 = 41.0;
 
 /// Where everything on the class screen goes, for one screen size.
 #[derive(Debug, Clone, PartialEq)]
