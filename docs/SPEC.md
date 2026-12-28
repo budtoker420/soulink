@@ -2455,14 +2455,14 @@ once, and leaves the character stronger for some minutes after.
     at once on a new floor. It leaves alone what has not noticed anybody. It
     does not come to [Town]. The document's trait is about companions; there
     are no other players here, so the trait brings its own.
-  - **How they fight.** An ally goes for the nearest enemy within 7 tiles,
-    never further than 9 from the player, that it can see or that the player
-    is in a fight with and can see. It runs at it, whatever its kind at least
-    as fast as the player runs, and round walls, props and the player. Once
-    it strikes it stays on the one it struck at: it turns with them and steps
-    after them till the blow lands, and lets the blow go if there is nobody
-    left to take it. With none to fight it keeps beside and behind the
-    player, out of their view. It leaves a floor's boss alone while the
+  - **How they fight.** An ally goes for the nearest enemy within 9 tiles of
+    it and of the player that it can see or that the player is in a fight
+    with and can see. It runs at it, whatever its kind at least a fifth
+    faster than the player runs, and round walls, props and the player. Once
+    it strikes it stays on the one it struck at: it turns with them and
+    steps after them till the blow lands, and lets the blow go if there is
+    nobody left to take it. With none to fight it keeps beside and behind
+    the player, out of their view. It leaves a floor's boss alone while the
     player is out of the boss's room, and while the boss is on its way home
     or mending (section 4.4). The player's blows and shots pass it by and it
     always gives way to the player. An enemy goes for whichever is nearer,

@@ -52,8 +52,8 @@ pub const KILL_LIFE: f32 = 1.0;
 /// Seconds before a slain deckhand is back.
 pub const DECKHAND_WAIT: f32 = 40.0;
 /// How far an ally sees an enemy to fight, in tiles, and how far from the
-/// player it will go for one.
-const SEEK: f32 = 7.0;
+/// player it will go for one. It sees further than a bow shoots.
+const SEEK: f32 = 9.0;
 const LEASH: f32 = 9.0;
 /// How much further off one that has noticed nobody counts: those already
 /// in the fight come first.
@@ -62,6 +62,9 @@ const UNROUSED: f32 = 5.0;
 /// catch up.
 const HEEL: f32 = 1.6;
 const CATCH_UP: f32 = 2.6;
+/// The least it runs at, whatever its kind, as a share of what a player
+/// runs at: enough to catch one who is after a player that runs.
+const HASTE: f32 = 1.2;
 /// How far round to the front of the player counts as in their view (the
 /// cosine of it).
 const IN_VIEW: f32 = 0.45;
@@ -302,9 +305,9 @@ impl Crew {
     }
 
     /// Adds `body` to the crew. Whatever its kind, it runs fast enough to
-    /// keep up with a player who runs.
+    /// keep up with a player who runs ([`HASTE`]).
     fn join(&mut self, mut body: Enemy, bond: Bond) {
-        body.stats.run = body.stats.run.max(player::RUN_SPEED);
+        body.stats.run = body.stats.run.max(player::RUN_SPEED * HASTE);
         self.count += 1;
         self.allies.push(Ally {
             id: self.count,

@@ -32,10 +32,9 @@ const DRY: f32 = 3.0;
 const PLENTY: f32 = 1.0e6;
 
 /// The least that may land in the short bench, of all blows and a second. The
-/// allies of version 0.8.0 reach 0.866 and 0.606 there, and no better; to be
-/// raised as they learn.
-const LEAST_SHARE: f32 = 0.86;
-const LEAST_RATE: f32 = 0.6;
+/// allies of version 0.8.0, who stood still to strike, reached 0.866 and 0.606.
+const LEAST_SHARE: f32 = 0.93;
+const LEAST_RATE: f32 = 0.68;
 
 const OPEN: &[&str] = &[
     "################",
