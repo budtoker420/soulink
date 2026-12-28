@@ -7,7 +7,8 @@ engine built for this one game.
 You go down. Floors come in layers, every layer ends in something large, and
 between layers there is a town where what you carried out can be put to use.
 Death ends the run, unless you say otherwise when you make the character.
-There are eight classes, and they do not play alike.
+There are eight classes, and they do not play alike. There are six races, any
+of which may be any class, and the dungeon does not treat them all the same.
 
 The rest is better found out by playing. The dungeon explains very little, so
 look closely, try things, and do not trust a room just because it is quiet.
@@ -44,8 +45,8 @@ cargo run -p game
 ```
 
 Flags go after `--`: for example `cargo run -p game -- --seed 7 --class mage`
-starts a mage on a chosen seed. `--help` lists the rest, and gives a good deal
-away.
+starts a mage on a chosen seed, and `--name` and `--race` say who they are.
+`--help` lists the rest, and gives a good deal away.
 
 | Key | Action |
 |---|---|

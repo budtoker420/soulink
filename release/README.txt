@@ -2,12 +2,12 @@ SOULINK 0.7.0 (pre-alpha)
 =========================
 
 Soulink is a real-time, first-person 3D roguelike dungeon crawler with a
-heavy emphasis on looting gear. Pick one of eight classes, go down through
-layers of five floors that are different every run, beat the boss at the
-bottom of each, and trade and train in town before the next. Death ends the
-run, and a small share of your coin passes to your next character, unless
-you turn permadeath off when you make the character. Everything you see and
-hear is generated in code.
+heavy emphasis on looting gear. Name your character, pick one of six races
+and one of eight classes, go down through layers of five floors that are
+different every run, beat the boss at the bottom of each, and trade and
+train in town before the next. Death ends the run, and a small share of your
+coin passes to your next character, unless you turn permadeath off when you
+make the character. Everything you see and hear is generated in code.
 
 This is unfinished: expect bugs, and saves may not carry over between
 versions.
@@ -76,9 +76,15 @@ On the character screen:
   Arrows or mouse     Choose a number or a bonus
   Mouse wheel         Scroll the bonuses
 
+On the race screen:
+
+  Tab, or a click     Type a name; Enter, Tab or Esc when it is done
+  R                   Draw a name at random
+
 On the class screen:
 
   P                   Turn permadeath off, or on again
+  Esc                 Back to the races
 
 
 SAVING
@@ -103,7 +109,8 @@ A character played in this version can still be opened in an older one,
 until they learn one of the passives picked from level 11 on: older versions
 cannot read those. But it costs them. 0.5.2 and older take the modifiers and
 the newest enchants off their gear for good, and 0.6.0 takes Ambush off a
-dagger and forgets what you could have bought back. One made with permadeath
+dagger and forgets what you could have bought back. 0.7.0 and older forget a
+character's race, who is a Human from then on. One made with permadeath
 off should not be opened in 0.2.0: that version does not know of the switch,
 and death there is the end.
 
@@ -113,6 +120,8 @@ somewhere you may write, not in Program Files, or it can neither save nor
 update itself. An update from inside the game leaves both as they are. If you
 unpack a newer version in a folder of its own instead, copy the "saves" folder
 and settings.cfg into it before you first start it.
+
+A character from before there were races is a Human.
 
 Saves from when the game was called Dungeon Engine are copied here at the
 first start, with your settings. The old ones stay as they were for 0.4.0
