@@ -1,8 +1,8 @@
 //! Handles goods hard and without sense, through the real keys, clicks and
-//! screens: worn, moved, dropped, taken up, bought, sold, drunk and carried
-//! between floors. After every tick each item is in one place and as it
-//! was, every coin is accounted for, and the fight's numbers are those the
-//! character's gear makes.
+//! screens: worn, moved, dropped, taken up, bought, sold, bought back, drunk
+//! and carried between floors. After every tick each item is in one place
+//! and as it was, every coin is accounted for, and the fight's numbers are
+//! those the character's gear makes.
 
 use std::collections::BTreeMap;
 
@@ -11,7 +11,7 @@ use engine::{InputState, KeyCode, MouseButton, glam::Vec2};
 use crate::{
     grid::TileGrid,
     inventory_ui::Layout,
-    items::{BACKPACK_SIZE, BELT_SIZE, Class, Consumable, Item, ItemKind, Place, Slot},
+    items::{BACKPACK_SIZE, BELT_SIZE, Class, Item, Place, Slot},
     loot::{self, Source},
     rest::Kind,
     rng::Rng,
@@ -33,6 +33,8 @@ enum At {
     Ground,
     /// On a keeper's stall.
     Stall(Keeper),
+    /// Sold to a keeper this visit, to be bought back.
+    Sold(Keeper),
 }
 
 fn stocks(world: &World) -> Vec<(Keeper, &Stock)> {
@@ -61,6 +63,9 @@ fn holdings(world: &World, what: &str) -> BTreeMap<u32, (At, Item)> {
     for (keeper, stock) in stocks(world) {
         for item in &stock.items {
             put(At::Stall(keeper), item);
+        }
+        for item in &stock.sold {
+            put(At::Sold(keeper), item);
         }
     }
     all
@@ -136,40 +141,42 @@ fn account(before: &Before, after: &BTreeMap<u32, (At, Item)>, world: &World, wh
         }
         match (at, now.map(|n| n.0)) {
             (At::Carried(place), None) => {
-                let ItemKind::Consumable(kind) = item.kind else {
-                    panic!("{what}: lost {item:?} from {place:?}");
-                };
-                let sold = before.dealing == Some(Keeper::Merchant);
-                if sold {
-                    assert_eq!(kind, Consumable::Waystone, "{what}");
-                    coin += i128::from(Keeper::Merchant.sell_price(item).unwrap());
-                } else {
-                    assert!(
-                        matches!(place, Place::Belt(_)),
-                        "{what}: used {item:?} at {place:?}"
-                    );
-                }
+                assert!(
+                    item.is_consumable() && before.dealing.is_none(),
+                    "{what}: lost {item:?} from {place:?}"
+                );
+                assert!(
+                    matches!(place, Place::Belt(_)),
+                    "{what}: used {item:?} at {place:?}"
+                );
             }
-            (At::Ground | At::Stall(_), None) => {
+            (At::Ground | At::Stall(_) | At::Sold(_), None) => {
                 assert!(moved_floor, "{what}: lost {item:?} from {at:?}");
             }
+            (At::Carried(_), Some(At::Sold(keeper))) => {
+                assert_eq!(before.dealing, Some(keeper), "{what}");
+                coin += i128::from(keeper.sell_price(item).unwrap());
+            }
+            // Only treasure handed over as payment joins a keeper's goods.
             (At::Carried(_), Some(At::Stall(keeper))) => {
                 assert_eq!(before.dealing, Some(keeper), "{what}");
-                if bartering && item.is_valuable() {
-                    handed += i128::from(value(item));
-                }
-                coin += i128::from(keeper.sell_price(item).unwrap_or(0));
+                assert!(bartering && item.is_valuable(), "{what}: {item:?}");
+                handed += i128::from(value(item));
             }
             (At::Stall(keeper), Some(At::Carried(_))) => {
                 assert_eq!(before.dealing.as_ref(), Some(keeper), "{what}");
                 bought += i128::from(before.asks[id]);
             }
-            (At::Stall(_), Some(At::Ground)) | (At::Ground, Some(At::Stall(_))) => {
-                panic!("{what}: {item:?} from {at:?} to {now:?}")
+            // Bought back for coin alone, by one who barters too.
+            (At::Sold(keeper), Some(At::Carried(_))) => {
+                assert_eq!(before.dealing.as_ref(), Some(keeper), "{what}");
+                coin -= i128::from(before.asks[id]);
             }
-            _ => {}
+            (At::Carried(_) | At::Ground, Some(At::Carried(_) | At::Ground)) => {}
+            (_, Some(now)) => assert_eq!(*at, now, "{what}: {item:?}"),
         }
     }
+    assert!(handed == 0 || bought > 0, "{what}: handed over for nothing");
     let now = i128::from(world.character.currency);
     if before.dealing.is_some() && bartering && bought > 0 {
         assert!(
@@ -204,7 +211,11 @@ impl Before {
             items: holdings(world, what),
             asks: stocks(world)
                 .into_iter()
-                .flat_map(|(k, s)| s.items.iter().map(move |i| (i.id.0, k.asks(s, i))))
+                .flat_map(|(k, s)| {
+                    let goods = s.items.iter().map(move |i| (i.id.0, k.asks(s, i)));
+                    let sold = s.sold.iter();
+                    goods.chain(sold.map(move |i| (i.id.0, k.sell_price(i).unwrap())))
+                })
                 .collect(),
             coin: world.character.currency,
             floor: (world.run.depth, world.town.is_some()),
@@ -264,9 +275,22 @@ fn act(world: &mut World, rng: &mut Rng, input: &mut InputState) -> String {
         let l = ShopLayout::new(SCREEN.0, SCREEN.1);
         if rng.chance(0.7) {
             let at = if role.keeper().is_none() || rng.chance(0.5) {
-                rng.pick(&l.list.rows).center()
+                // As often as not near the top, where the little there is
+                // to buy back lies.
+                let rows = if rng.chance(0.5) {
+                    3
+                } else {
+                    l.list.rows.len()
+                };
+                l.list.rows[rng.below(rows)].center()
             } else {
-                let place = anywhere(rng);
+                // And as often as not at something there is to sell.
+                let carried: Vec<_> = world.character.inventory.items().map(|i| i.0).collect();
+                let place = if carried.is_empty() || rng.chance(0.5) {
+                    anywhere(rng)
+                } else {
+                    *rng.pick(&carried)
+                };
                 l.cell(place).unwrap().center()
             };
             click(input, rng, at, &mut done);
@@ -277,7 +301,12 @@ fn act(world: &mut World, rng: &mut Rng, input: &mut InputState) -> String {
         }
         // Never with a click: the two would be two dealings in one tick.
         if done.is_empty() {
-            keys.push(*rng.pick(&screen_keys));
+            // Tab turns between what is for sale and what was sold.
+            keys.push(if rng.chance(0.3) {
+                KeyCode::Tab
+            } else {
+                *rng.pick(&screen_keys)
+            });
         }
         if rng.chance(0.02) {
             keys.push(KeyCode::Escape);
@@ -473,7 +502,7 @@ fn handle(seed: u64, steps: u32) {
 fn nothing_is_made_or_lost_however_goods_are_handled() {
     std::thread::scope(|threads| {
         for from in 0..4 {
-            threads.spawn(move || (from..88).step_by(4).for_each(|seed| handle(seed, 400)));
+            threads.spawn(move || (from..352).step_by(4).for_each(|seed| handle(seed, 400)));
         }
     });
 }
