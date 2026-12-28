@@ -12,6 +12,7 @@ use crate::{
     items::{Class, WeaponKind},
     map_ui::MapUp,
     menu::Menu,
+    races::Race,
     saves_ui, settings_ui, shop_ui,
     sound::{Cue, SoundId},
     tabs::Tab,
@@ -35,6 +36,7 @@ enum Screen {
     Trainer,
     Pause,
     Characters,
+    Races,
     Classes,
 }
 
@@ -58,6 +60,8 @@ enum On {
     Lesson(usize),
     Line(character_ui::Pick),
     Save(saves_ui::Pick),
+    /// A race, and which of its names is suggested or drawn.
+    Race(Race, usize),
     Class(Class, Option<Trait>, Option<WeaponKind>),
     Row(settings_ui::Row),
 }
@@ -70,7 +74,8 @@ pub(crate) struct Touch {
     /// and is not itself the choice.
     chosen: Option<On>,
     pointed: Option<On>,
-    /// Its switch, if it has one: death for good, or a deletion asked about;
+    /// Its switch, if it has one: death for good, a deletion asked about, or
+    /// the keys going to a name;
     /// with no screen up, the side map.
     switch: bool,
 }
@@ -130,6 +135,14 @@ impl World {
                         Some(On::Save(s.selected())),
                         s.hovered().map(On::Save),
                     )
+                };
+            }
+            Some(Menu::Races) => {
+                let s = &self.session.races;
+                let picked = On::Race(s.selected(), s.suggested());
+                return Touch {
+                    switch: s.typing(),
+                    ..on(Screen::Races, Some(picked), None)
                 };
             }
             Some(Menu::Classes) => {
@@ -306,8 +319,18 @@ mod tests {
         assert_eq!(press(&mut world, KeyCode::Enter), Some(UiPress));
         assert_eq!(press(&mut world, KeyCode::Escape), Some(UiPress));
 
+        // The race screen: a race, a name drawn, the box begun and left, and
+        // on.
+        world.session.menu = Some(Menu::Races);
+        assert_eq!(press(&mut world, KeyCode::ArrowDown), Some(UiMove));
+        assert_eq!(press(&mut world, KeyCode::KeyR), Some(UiMove));
+        assert_eq!(press(&mut world, KeyCode::Tab), Some(UiPress));
+        assert_eq!(press(&mut world, KeyCode::KeyR), None, "a letter");
+        assert_eq!(press(&mut world, KeyCode::Escape), Some(UiPress));
+        assert_eq!(press(&mut world, KeyCode::Enter), Some(UiPress));
+        assert_eq!(world.session.menu, Some(Menu::Classes));
+
         // The class screen: a card, death for good or not, and beginning.
-        world.session.menu = Some(Menu::Classes);
         assert_eq!(press(&mut world, KeyCode::ArrowRight), Some(UiMove));
         assert_eq!(press(&mut world, KeyCode::Enter), Some(UiPress));
         assert!(world.session.menu.is_none());

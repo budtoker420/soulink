@@ -103,7 +103,7 @@ impl Doing {
     pub fn details(self) -> String {
         match self {
             Self::Choosing(Menu::Characters) => "Choosing a character".to_string(),
-            Self::Choosing(Menu::Classes) => "Choosing a class".to_string(),
+            Self::Choosing(Menu::Races | Menu::Classes) => "Choosing a class".to_string(),
             Self::Playing {
                 dealing: Some(Role::Merchant),
                 ..
@@ -270,7 +270,7 @@ mod tests {
         world.enter_town(1);
         world.open_front();
         let (doing, details, state) = lines(&world);
-        assert_eq!(doing, Doing::Choosing(Menu::Classes));
+        assert_eq!(doing, Doing::Choosing(Menu::Races));
         assert_eq!(details, "Choosing a class");
         assert_eq!(state, "");
         world.session.menu = Some(Menu::Characters);
@@ -376,6 +376,7 @@ mod tests {
         let kinds = [Kind::Normal, Kind::SubBoss, Kind::Boss];
         let mut all = vec![
             Doing::Choosing(Menu::Characters),
+            Doing::Choosing(Menu::Races),
             Doing::Choosing(Menu::Classes),
         ];
         for class in Class::ALL {

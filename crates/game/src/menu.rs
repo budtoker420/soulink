@@ -1,11 +1,14 @@
-//! Before a run and between runs: the characters screen and the class
-//! screen, and the keeping of saves that goes with them (spec 4.6, 4.7).
+//! Before a run and between runs: the characters screen, the race screen
+//! and the class screen, and the keeping of saves that goes with them (spec
+//! 4.6, 4.7).
 //!
-//! The game opens on the list of saved characters, or straight on the class
+//! The game opens on the list of saved characters, or straight on the race
 //! screen if there are none. Carrying a character on reads its save;
-//! starting one picks a class, which begins a new run in [Town] with a
-//! seed nobody chose and whatever coin the dead have passed on. While
-//! either screen is up the town stands behind it and nothing ticks.
+//! starting one gives a name, picks a race and then a class, which begins a
+//! new run in [Town] with a seed nobody chose and whatever coin the dead
+//! have passed on. Each of those screens leads back to the one before it,
+//! which is as it was left. While any is up the town stands behind it and
+//! nothing ticks.
 //!
 //! A run in progress is written to its save whenever the character arrives
 //! somewhere (a floor, the town), every [`AUTOSAVE_EVERY`] seconds of play,
@@ -31,6 +34,7 @@ use crate::{
     class_ui::{self, ClassChoice, ClassInfo, ClassScreen},
     inventory_ui::{DIM_TEXT, Rect, SELECT},
     items::Class,
+    race_ui::{RaceChoice, RaceScreen},
     races::Race,
     rng::Rng,
     run::Run,
@@ -47,8 +51,8 @@ use crate::{
 pub const AUTOSAVE_EVERY: f32 = 60.0;
 /// Names the stream the seeds of new runs come from.
 const SEED_SALT: u64 = 0xDEAD;
-/// Gets the newer release the screens before a run tell of. Neither screen
-/// has a use for it.
+/// Gets the newer release the screens before a run tell of. None of them has
+/// a use for it, but for a name being typed.
 const UPDATE_KEY: KeyCode = KeyCode::KeyU;
 /// The game's version, as the player is told it.
 pub(crate) const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
@@ -57,7 +61,7 @@ pub(crate) const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 /// has come up under the mouse, such as a run to begin.
 const CLICK_WAIT: f32 = 0.3;
 /// Word of a newer release or else the version, up from the design's bottom:
-/// the last line in the panel, under all that either screen has.
+/// the last line in the panel, under all that any of the screens has.
 const UPDATE_UP: f32 = 27.0;
 
 /// The seed of the run after the one that took `seed`: each is made from
@@ -71,7 +75,9 @@ pub fn seed_after(seed: u64) -> u64 {
 pub enum Menu {
     /// The saved characters: carry one on, start one, delete one.
     Characters,
-    /// The classes: who the new character is to be.
+    /// The races: who the new character is to be, by name and by race.
+    Races,
+    /// The classes: what they are to be.
     Classes,
 }
 
@@ -80,12 +86,12 @@ impl Menu {
     fn least(self) -> (u32, u32) {
         match self {
             Menu::Characters => saves_ui::LEAST,
-            Menu::Classes => class_ui::LEAST,
+            Menu::Races | Menu::Classes => class_ui::LEAST,
         }
     }
 }
 
-/// `line` as it fits across the panel of `f`, which both screens have, and
+/// `line` as it fits across the panel of `f`, which every screen has, and
 /// where it goes.
 fn update_line(f: &TownFrame, line: &str) -> (String, Rect) {
     let lt = f.label();
@@ -125,6 +131,7 @@ pub struct Session {
     /// Seconds until it takes a click.
     click_wait: f32,
     pub characters: SavesScreen,
+    pub races: RaceScreen,
     pub classes: ClassScreen,
     /// The saved characters as last read, in listing order: what the
     /// characters screen shows.
@@ -154,6 +161,7 @@ impl Default for Session {
             menu: None,
             click_wait: 0.0,
             characters: SavesScreen::new(),
+            races: RaceScreen::new(),
             classes: ClassScreen::new(),
             listing: Vec::new(),
             next_seed: 1,
@@ -171,6 +179,13 @@ impl Session {
     fn put_up(&mut self, menu: Menu) {
         self.menu = Some(menu);
         self.click_wait = CLICK_WAIT;
+    }
+
+    /// The word of a newer release there is to tell, which waits while a name
+    /// is being typed: its card and its key would take the letters.
+    fn word(&self) -> Option<Word> {
+        let typing = self.menu == Some(Menu::Races) && self.races.typing();
+        self.updates.word().filter(|_| !typing)
     }
 
     /// The run is no longer kept, and its character is let go of.
@@ -208,23 +223,26 @@ impl World {
         seed
     }
 
-    /// What the class screen is told: the coin waiting to be set out with.
+    /// What the class screen is told: the coin waiting to be set out with,
+    /// and the race picked.
     pub fn class_info(&self) -> ClassInfo {
         ClassInfo {
             carried: self.session.saves.carried(),
-            can_go_back: true,
+            race: self.session.races.selected(),
         }
     }
 
     /// Opens the game: the characters screen if there is a character
-    /// saved, else the class screen. Whatever world this was is scenery
+    /// saved, else the race screen. Whatever world this was is scenery
     /// from here on.
     pub fn open_front(&mut self) {
         self.session.let_go();
         self.session.listing = self.session.saves.list();
         self.session.characters.opened(None);
+        let seed = self.session.next_seed;
+        self.session.races.next_character(seed);
         self.session.put_up(if self.session.listing.is_empty() {
-            Menu::Classes
+            Menu::Races
         } else {
             Menu::Characters
         });
@@ -242,12 +260,13 @@ impl World {
         self.session.put_up(Menu::Characters);
     }
 
-    /// Puts up the class screen after a death with the class, the trait and
-    /// the weapon specialised in of the character that fell picked: they were
+    /// Puts up the race screen after a death, it and the class screen after
+    /// it filled in with all that the character that fell was: they were
     /// that, and may well be again.
-    pub(crate) fn open_classes_after_death(&mut self) {
+    pub(crate) fn open_races_after_death(&mut self) {
         self.save_now();
         let fallen = &self.character;
+        self.session.races.fill(&fallen.name, fallen.race);
         let (class, run_trait, specialty) = (fallen.class, fallen.run_trait, fallen.specialty);
         self.become_world(World::backdrop());
         self.session.let_go();
@@ -257,7 +276,7 @@ impl World {
             self.session.classes.select_specialty(class, weapon);
         }
         self.session.characters.opened(None);
-        self.session.put_up(Menu::Classes);
+        self.session.put_up(Menu::Races);
     }
 
     /// One tick with a screen up before a run: the screen alone.
@@ -276,7 +295,7 @@ impl World {
         });
         let input = masked.as_ref().unwrap_or(input);
         self.session.click_wait -= dt;
-        if let Some(word) = self.session.updates.word() {
+        if let Some(word) = self.session.word() {
             let session = &mut self.session;
             if session.card_away != Some(discriminant(&word)) {
                 // The card has all the keys and clicks while it is up.
@@ -317,7 +336,7 @@ impl World {
                             self.session.characters.tell(said);
                         }
                     }
-                    Some(SavesChoice::New) => self.session.put_up(Menu::Classes),
+                    Some(SavesChoice::New) => self.session.put_up(Menu::Races),
                     Some(SavesChoice::Settings) => {
                         self.pause.show_settings();
                         self.session.click_wait = CLICK_WAIT;
@@ -341,22 +360,26 @@ impl World {
                     None => {}
                 }
             }
-            Some(Menu::Classes) => {
-                let info = self.class_info();
-                match self.session.classes.update(input, &info, dt) {
-                    Some(ClassChoice::Picked(class)) => {
-                        let run_trait = self.session.classes.run_trait(class);
-                        let specialty = self.session.classes.specialty(class);
-                        let permadeath = self.session.classes.permadeath();
-                        self.begin_as("", Race::Human, class, run_trait, specialty, permadeath);
-                    }
-                    Some(ClassChoice::Back) => {
-                        self.session.listing = self.session.saves.list();
-                        self.session.put_up(Menu::Characters);
-                    }
-                    None => {}
+            Some(Menu::Races) => match self.session.races.update(input) {
+                Some(RaceChoice::Next) => self.session.put_up(Menu::Classes),
+                Some(RaceChoice::Back) => {
+                    self.session.listing = self.session.saves.list();
+                    self.session.put_up(Menu::Characters);
                 }
-            }
+                None => {}
+            },
+            Some(Menu::Classes) => match self.session.classes.update(input) {
+                Some(ClassChoice::Picked(class)) => {
+                    let name = self.session.races.name().to_string();
+                    let race = self.session.races.selected();
+                    let run_trait = self.session.classes.run_trait(class);
+                    let specialty = self.session.classes.specialty(class);
+                    let permadeath = self.session.classes.permadeath();
+                    self.begin_as(&name, race, class, run_trait, specialty, permadeath);
+                }
+                Some(ClassChoice::Back) => self.session.put_up(Menu::Races),
+                None => {}
+            },
         }
     }
 
@@ -380,10 +403,11 @@ impl World {
                     .characters
                     .draw(ui, &self.session.listing, save::now());
             }
+            Menu::Races => self.session.races.draw(ui),
             Menu::Classes => self.session.classes.draw(ui, &self.class_info()),
         }
         let away = |w: &Word| self.session.card_away == Some(discriminant(w));
-        let (told, card) = match self.session.updates.word() {
+        let (told, card) = match self.session.word() {
             Some(word) if away(&word) => (Some(word), None),
             card => (None, card),
         };
@@ -442,7 +466,8 @@ impl World {
     }
 
     /// Makes the run this world holds one that is kept: it takes whatever
-    /// coin was passed on, gets a save of its own, and is written to it.
+    /// coin was passed on, gets a save of its own, and is written to it. The
+    /// name is theirs, and the next character is offered another.
     /// (A run begun from the class screen, or one the command line asked
     /// for outright.)
     pub fn adopt(&mut self) {
@@ -455,6 +480,8 @@ impl World {
         self.session.slot = Some(id);
         self.session.lock = lock;
         self.session.menu = None;
+        let seed = self.session.next_seed;
+        self.session.races.next_character(seed);
         // The click or key that chose is not the new character's to act on.
         self.pause.hide();
         if carried > 0 {
@@ -579,9 +606,9 @@ mod tests {
     }
 
     #[test]
-    fn with_nothing_saved_the_game_opens_on_the_classes() {
+    fn with_nothing_saved_the_game_opens_on_the_races() {
         let world = opened(5);
-        assert_eq!(world.session.menu, Some(Menu::Classes));
+        assert_eq!(world.session.menu, Some(Menu::Races));
         assert!(world.town.is_some(), "the town stands behind it");
         assert_eq!(world.session.slot, None);
         assert!(world.session.saves.list().is_empty());
@@ -597,7 +624,7 @@ mod tests {
             (world.player.pos, world.player.yaw, world.on_floor_for),
             before
         );
-        assert_eq!(world.session.menu, Some(Menu::Classes));
+        assert_eq!(world.session.menu, Some(Menu::Races));
         assert!(!world.pause.open, "escape is the screen's, not the pause's");
     }
 
@@ -821,11 +848,11 @@ mod tests {
             ticks(&mut world, &[KeyCode::Enter], 1);
             assert_eq!(world.session.slot.as_ref(), Some(id));
         }
-        // After a death, Escape from the classes leads to one who is left.
+        // After a death, Escape from the races leads to one who is left.
         world.die();
         ticks(&mut world, &[], 70);
         ticks(&mut world, &[KeyCode::Enter], 1);
-        assert_eq!(world.session.menu, Some(Menu::Classes));
+        assert_eq!(world.session.menu, Some(Menu::Races));
         ticks(&mut world, &[KeyCode::Escape], 1);
         ticks(&mut world, &[], 1);
         let last = saves_ui::last_played(&world.session.listing).unwrap();
@@ -848,7 +875,7 @@ mod tests {
             ticks(&mut world, &[], 70);
             click(&mut world, engine::glam::Vec2::ZERO);
             assert!(!matches!(world.phase, Phase::Dead { .. }));
-            let up = permadeath.then_some(Menu::Classes);
+            let up = permadeath.then_some(Menu::Races);
             assert_eq!(world.session.menu, up);
         }
     }
@@ -936,9 +963,12 @@ mod tests {
         ticks(&mut world, &[], (AUTOSAVE_EVERY / DT) as u32 + 60);
         assert!(world.session.saves.list().is_empty());
 
-        // Enter on the death screen leads to the classes, the fallen one's
-        // picked; Enter again sets out with the coin.
-        ticks(&mut world, &[KeyCode::Enter], 1);
+        // Enter on the death screen leads to the races, and Enter there to
+        // the classes, the fallen one's picked; there it sets out with the
+        // coin.
+        ticks(&mut world, &[KeyCode::Enter], 2);
+        assert_eq!(world.session.menu, Some(Menu::Races), "one press, one step");
+        ticks(&mut world, &[KeyCode::Enter], 2);
         assert_eq!(world.session.menu, Some(Menu::Classes));
         assert_eq!(world.session.classes.selected(), Class::Mage);
         assert_eq!(world.class_info().carried, 50);
@@ -978,7 +1008,7 @@ mod tests {
             } else {
                 ticks(&mut world, &[], 70);
                 ticks(&mut world, &[KeyCode::Enter], 1);
-                assert_eq!(world.session.menu, Some(Menu::Classes));
+                assert_eq!(world.session.menu, Some(Menu::Races));
             }
             assert!(world.session.saves.list().is_empty(), "closing: {closing}");
             assert_eq!(world.session.saves.take_carried(), 50, "passed on once");
@@ -1137,26 +1167,123 @@ mod tests {
     }
 
     #[test]
-    fn after_a_death_the_classes_come_up_with_the_fallen_one_s_trait() {
-        use crate::traits::Trait;
+    fn after_a_death_both_screens_come_up_as_the_fallen_one_was() {
+        use crate::{items::WeaponKind, traits::Trait};
         let mut world = opened(8);
-        world.begin_with(Class::Mage, Some(Trait::Believer), None);
+        let pick = Some(Trait::SpellSpecialization);
+        let wand = Some(WeaponKind::Wand);
+        let class = Class::Apprentice;
+        world.begin_as("Grubb Junior", Race::Goblin, class, pick, wand, true);
         ticks(&mut world, &[], 60);
         world.combat.fighter.health = 0.0;
         world.die();
         ticks(&mut world, &[], 70);
         ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.session.menu, Some(Menu::Races));
+        assert_eq!(world.session.races.name(), "Grubb Junior");
+        assert_eq!(world.session.races.selected(), Race::Goblin);
+        // Enter twice sets out again as the same, each press one step.
+        ticks(&mut world, &[KeyCode::Enter], 5);
         assert_eq!(world.session.menu, Some(Menu::Classes));
-        assert_eq!(world.session.classes.selected(), Class::Mage);
-        assert_eq!(
-            world.session.classes.run_trait(Class::Mage),
-            Some(Trait::Believer)
-        );
-        // Enter sets out again with it.
-        ticks(&mut world, &[KeyCode::Enter], 1);
+        ticks(&mut world, &[KeyCode::Enter], 5);
         assert_eq!(world.session.menu, None);
-        assert_eq!(world.character.class, Class::Mage);
-        assert_eq!(world.character.run_trait, Some(Trait::Believer));
+        let ch = &world.character;
+        assert_eq!((ch.name.as_str(), ch.race), ("Grubb Junior", Race::Goblin));
+        assert_eq!((ch.class, ch.run_trait, ch.specialty), (class, pick, wand));
+        let saved = only_save(&world);
+        assert_eq!(
+            (saved.name.as_str(), saved.race),
+            ("Grubb Junior", Race::Goblin)
+        );
+        // Whoever comes after someone who still lives has a name to come.
+        world.open_characters();
+        ticks(&mut world, &[KeyCode::ArrowDown], 1);
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.session.menu, Some(Menu::Races));
+        let names = Race::Goblin.def().names;
+        assert!(names.contains(&world.session.races.name()));
+    }
+
+    /// Ticks with `text` typed in the first, and the key of its last letter
+    /// going down.
+    fn type_in(world: &mut World, text: &str, key: KeyCode) {
+        let mut input = InputState::default();
+        input.key(key, true);
+        input.type_text(text);
+        for _ in 0..3 {
+            world.tick(&input, DT);
+            input.end_tick();
+        }
+    }
+
+    #[test]
+    fn a_new_character_is_named_and_given_a_race_and_then_a_class() {
+        let mut world = opened(5);
+        // A name typed with the letters that are keys to the screens before
+        // a run, word of a newer release among them.
+        world.session.updates.said = Some(Word::Out("9.8.7".into()));
+        ticks(&mut world, &[], 60);
+        ticks(&mut world, &[KeyCode::Escape], 1);
+        assert!(world.session.card_away.is_some());
+        ticks(&mut world, &[KeyCode::Digit6], 1);
+        ticks(&mut world, &[KeyCode::Tab], 1);
+        for (text, key) in [
+            ("U", KeyCode::KeyU),
+            ("r", KeyCode::KeyR),
+            ("s", KeyCode::KeyS),
+            ("w", KeyCode::KeyW),
+            ("e", KeyCode::KeyE),
+            ("p", KeyCode::KeyP),
+            ("1", KeyCode::Digit1),
+        ] {
+            type_in(&mut world, text, key);
+        }
+        assert_eq!(world.session.menu, Some(Menu::Races));
+        assert_eq!(world.session.races.name(), "Urswep1");
+        assert_eq!(world.session.races.selected(), Race::Orc);
+        assert_eq!(world.session.updates.presses, 0);
+        // Other word would bring its card up; not under the letters.
+        world.session.updates.said = Some(longest_word());
+        type_in(&mut world, "u", KeyCode::KeyU);
+        assert_eq!(world.session.races.name(), "Urswep1u");
+        assert_eq!(world.session.updates.presses, 0);
+        world.session.updates.said = None;
+        // Escape leaves the box, and only then the screen.
+        ticks(&mut world, &[KeyCode::Escape], 5);
+        assert_eq!(world.session.menu, Some(Menu::Races));
+        // On to the classes and back, with all kept.
+        ticks(&mut world, &[KeyCode::Enter], 5);
+        assert_eq!(world.session.menu, Some(Menu::Classes));
+        assert_eq!(world.class_info().race, Race::Orc);
+        ticks(&mut world, &[KeyCode::ArrowDown], 1);
+        ticks(&mut world, &[KeyCode::Escape], 5);
+        assert_eq!(world.session.menu, Some(Menu::Races));
+        assert_eq!(world.session.races.name(), "Urswep1u");
+        ticks(&mut world, &[KeyCode::Escape], 5);
+        assert_eq!(world.session.menu, Some(Menu::Characters));
+        ticks(&mut world, &[KeyCode::Enter], 5);
+        assert_eq!(world.session.menu, Some(Menu::Races));
+        ticks(&mut world, &[KeyCode::Enter], 5);
+        assert_eq!(world.session.classes.selected(), Class::Ranger);
+        ticks(&mut world, &[KeyCode::Enter], 5);
+        assert_eq!(world.session.menu, None);
+        let ch = &world.character;
+        assert_eq!((ch.name.as_str(), ch.race), ("Urswep1u", Race::Orc));
+        assert_eq!(ch.class, Class::Ranger);
+        assert_eq!(world.level_label(), "Level 1 Orc Ranger");
+        assert_eq!(world.combat.fighter.health, world.combat.fighter.max_health);
+    }
+
+    #[test]
+    fn one_given_no_name_takes_the_one_suggested() {
+        let mut world = opened(5);
+        ticks(&mut world, &[KeyCode::Digit3], 1);
+        let name = world.session.races.name().to_string();
+        assert!(Race::Skeleton.def().names.contains(&name.as_str()));
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.character.name, name);
+        assert_eq!(world.character.race, Race::Skeleton);
     }
 
     #[test]
@@ -1181,7 +1308,8 @@ mod tests {
                         world.die();
                         ticks(&mut world, &[], 70);
                         ticks(&mut world, &[KeyCode::Enter], 1);
-                        assert_eq!(world.session.menu, Some(Menu::Classes));
+                        assert_eq!(world.session.menu, Some(Menu::Races));
+                        ticks(&mut world, &[KeyCode::Enter], 1);
                         ticks(&mut world, &[KeyCode::Enter], 1);
                     }
                 }
@@ -1257,14 +1385,15 @@ mod tests {
         assert_eq!(details(&world).as_deref(), Some("Choosing a character"));
         assert_eq!(world.discord.shown().unwrap().state, "");
         assert_eq!(since(&world), Some(42));
-        // A death, and the classes after it.
+        // A death, and the races after it, which Discord hears no more of
+        // than of the classes.
         world.begin(Class::Mage);
         world.die();
         updates(&mut world, &[], 70);
         assert_eq!(details(&world).as_deref(), Some("Died in Town"));
         assert_eq!(world.discord.shown().unwrap().state, "Level 1 Mage");
         updates(&mut world, &[KeyCode::Enter], 1);
-        assert_eq!(world.session.menu, Some(Menu::Classes));
+        assert_eq!(world.session.menu, Some(Menu::Races));
         assert_eq!(details(&world).as_deref(), Some("Choosing a class"));
         assert_eq!(since(&world), Some(42));
         assert_eq!(world.discord.since(), Some(42));
@@ -1305,7 +1434,7 @@ mod tests {
 
     #[test]
     fn an_update_in_place_closes_the_game_whatever_else_is_pressed() {
-        for menu in [Menu::Characters, Menu::Classes] {
+        for menu in [Menu::Characters, Menu::Races, Menu::Classes] {
             let mut world = World::backdrop();
             world.begin(Class::Mage);
             world.open_characters();
@@ -1349,8 +1478,8 @@ mod tests {
     }
 
     #[test]
-    fn word_of_a_newer_release_is_drawn_on_both_screens_and_only_when_there_is_one() {
-        for menu in [Menu::Characters, Menu::Classes] {
+    fn word_of_a_newer_release_is_drawn_on_every_screen_and_only_when_there_is_one() {
+        for menu in [Menu::Characters, Menu::Races, Menu::Classes] {
             let mut world = opened_on(menu);
             for (w, h) in WINDOWS {
                 let quads = |world: &World| {
@@ -1367,6 +1496,7 @@ mod tests {
                         let screen = &session.characters;
                         screen.draw(&mut alone, &session.listing, save::now());
                     }
+                    Menu::Races => session.races.draw(&mut alone),
                     Menu::Classes => session.classes.draw(&mut alone, &world.class_info()),
                 }
                 draw_line(&mut alone, menu, DIM_TEXT, VERSION);
@@ -1387,10 +1517,10 @@ mod tests {
     }
 
     #[test]
-    fn the_version_and_word_of_a_newer_one_are_whole_and_clear_of_either_screen() {
+    fn the_version_and_word_of_a_newer_one_are_whole_and_clear_of_every_screen() {
         use crate::{class_ui::ClassLayout, saves_ui::SavesLayout};
         for size in WINDOWS {
-            for menu in [Menu::Characters, Menu::Classes] {
+            for menu in [Menu::Characters, Menu::Races, Menu::Classes] {
                 let ((w, h), _) = fitted(size, menu.least());
                 let (text, r) = update_line(&TownFrame::new(w, h), &longest_word().line());
                 assert_eq!(text, longest_word().line(), "{menu:?} {size:?}");
@@ -1407,12 +1537,16 @@ mod tests {
                         let parts = vec![l.list.plate, l.new, l.settings, l.quit, f.status, hints];
                         (f.panel, f.k(), parts)
                     }
+                    Menu::Races => {
+                        let l = ClassLayout::new(w, h);
+                        (l.panel, l.k(), crate::race_ui::parts(w, h))
+                    }
                     Menu::Classes => {
                         let l = ClassLayout::new(w, h);
                         let mut parts = vec![l.back, l.page, l.permadeath, l.begin];
                         parts.extend(&l.classes);
                         for weapon in [false, true] {
-                            parts.push(l.hints_rect(&class_ui::hint_line(true, weapon)));
+                            parts.push(l.hints_rect(&class_ui::hint_line(weapon)));
                         }
                         (l.panel, l.k(), parts)
                     }
@@ -1428,12 +1562,15 @@ mod tests {
 
     #[test]
     fn the_card_has_the_keys_until_it_is_put_away_and_u_brings_it_back() {
-        for menu in [Menu::Characters, Menu::Classes] {
+        for menu in [Menu::Characters, Menu::Races, Menu::Classes] {
             let mut world = opened_on(menu);
             ticks(&mut world, &[], 1);
             let screens = |world: &World| {
                 let s = &world.session;
-                format!("{:?} {:?} {:?}", s.menu, s.characters, s.classes)
+                format!(
+                    "{:?} {:?} {:?} {:?}",
+                    s.menu, s.characters, s.races, s.classes
+                )
             };
             let before = screens(&world);
             ticks(&mut world, &[UPDATE_KEY], 5);

@@ -4,10 +4,10 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 
-use crate::tabs::Tab;
+use crate::{race_ui, races::Race, tabs::Tab};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--page <stats|perks|bonuses>] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--map-side] [--settings] [--lines <n>] [--class-select] [--saves] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--page <stats|perks|bonuses>] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--name <name>] [--race <name>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--map-side] [--settings] [--lines <n>] [--race-select] [--class-select] [--saves] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -23,6 +23,10 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         u urn, T table, h chair, H bookshelf)
   --reveal              start with every secret door already found
   --open-doors          start with every gate and barred door already open
+  --name <name>         begin a new run at once as a character of this name:
+                        up to 16 letters, figures, marks and spaces
+  --race <name>         begin a new run at once as a human, elf, skeleton,
+                        gnome, goblin or orc (human unless told)
   --class <name>        begin a new run at once as barbarian, ranger, mage,
                         monk, apprentice, necromancer, swashbuckler or
                         rogue, without the screens that choose one (as do
@@ -134,15 +138,18 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         and screens sharp over it (720, 540, 480 or 360; any
                         other number takes the nearest; native, the default,
                         draws it at the picture's own size)
+  --race-select         with --screenshot: picture the race screen, where a
+                        new character is named, up over the town, with
+                        the --race and the --name given
   --class-select        with --screenshot: picture the class screen, which
                         starts a run, up over the town
   --saves               with --screenshot: picture the characters screen
                         up over the town, listing made-up saves (the
                         player's own are never read headless)
-  --update <which>      with --class-select or --saves: with the card that
-                        tells of a newer release up over it, made up: one
-                        that is out, being fetched (getting) or that failed;
-                        nothing is looked for
+  --update <which>      with --race-select, --class-select or --saves: with
+                        the card that tells of a newer release up over it,
+                        made up: one that is out, being fetched (getting)
+                        or that failed; nothing is looked for
   --light <which>       start with a torch (in the off hand) or a lantern
                         (at the belt) equipped, whatever was in its way
                         put in the pack; without a light of their own only
@@ -248,6 +255,9 @@ pub struct Options {
     pub jeweller: bool,
     /// Start with a valuable of every kind in the pack.
     pub valuables: bool,
+    /// What the character to start with is called.
+    pub name: Option<String>,
+    pub race: Option<Race>,
     pub class: Option<String>,
     /// The trait to start with, as named on the command line.
     pub run_trait: Option<String>,
@@ -281,9 +291,10 @@ pub struct Options {
     /// The screen lines to picture the world in, if asked for: `Some(None)`
     /// is native, the picture's own size.
     pub lines: Option<Option<u32>>,
+    pub race_select: bool,
     pub class_select: bool,
     pub saves: bool,
-    /// What the card of a newer release tells, up over either of those.
+    /// What the card of a newer release tells, up over any of those.
     pub update: Option<crate::update::Word>,
     pub sounds: Option<PathBuf>,
     pub zoom: Option<f32>,
@@ -395,6 +406,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                     format!("--lines: {v:?} is not native or a number of lines")
                 })?);
             }
+            "--race-select" => opts.race_select = true,
             "--class-select" => opts.class_select = true,
             "--saves" => opts.saves = true,
             "--update" => {
@@ -406,6 +418,24 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                     "failed" => Word::Failed(version, "the download failed".into()),
                     other => bail!("--update: {other:?} is not out, getting or failed"),
                 })
+            }
+            "--name" => {
+                let v = value("--name")?;
+                let name = v.trim();
+                if !race_ui::is_name(name) {
+                    bail!(
+                        "--name: {v:?} is not 1 to {} plain letters, figures, marks and spaces",
+                        race_ui::NAME_MAX
+                    );
+                }
+                opts.name = Some(name.to_string());
+            }
+            "--race" => {
+                let v = value("--race")?;
+                opts.race = Some(Race::from_key(&v.to_ascii_lowercase()).with_context(|| {
+                    let keys = Race::ALL.map(|r| r.def().key);
+                    format!("--race: {v:?} is not {}", one_of(&keys))
+                })?);
             }
             "--class" => opts.class = Some(value("--class")?),
             "--trait" => opts.run_trait = Some(value("--trait")?),
@@ -652,11 +682,11 @@ mod tests {
         assert_eq!(p(&["--lines", "100"]).unwrap().lines, Some(Some(360)));
         assert_eq!(p(&["--lines", "native"]).unwrap().lines, Some(None));
         assert!(USAGE.contains("\n  --lines <n> ") && USAGE.contains("[--lines <n>]"));
-        let o = p(&["--class-select", "--saves"]).unwrap();
-        assert!(o.class_select && o.saves);
+        let o = p(&["--race-select", "--class-select", "--saves"]).unwrap();
+        assert!(o.race_select && o.class_select && o.saves);
         let o = p(&[]).unwrap();
-        assert!(!o.class_select && !o.saves);
-        for flag in ["--class-select", "--saves"] {
+        assert!(!o.race_select && !o.class_select && !o.saves);
+        for flag in ["--race-select", "--class-select", "--saves"] {
             assert!(USAGE.contains(&format!("\n  {flag} ")), "{flag}");
             assert!(USAGE.contains(&format!("[{flag}]")), "{flag}");
         }
@@ -675,6 +705,23 @@ mod tests {
         assert!(p(&["--update"]).is_err() && p(&["--update", "later"]).is_err());
         assert!(USAGE.contains("\n  --update <which> "));
         assert!(USAGE.contains("[--update <out|getting|failed>]"));
+        assert_eq!((o.name, o.race), (None, None));
+        for race in Race::ALL {
+            let key = race.def().key;
+            assert_eq!(p(&["--race", key]).unwrap().race, Some(race));
+            assert!(USAGE.contains(key), "{key}");
+        }
+        assert_eq!(p(&["--race", "Orc"]).unwrap().race, Some(Race::Orc));
+        assert!(p(&["--race"]).is_err() && p(&["--race", "troll"]).is_err());
+        assert!(USAGE.contains("\n  --race <name> ") && USAGE.contains("[--race <name>]"));
+        let named = |name| p(&["--name", name]).map(|o| o.name.unwrap());
+        assert_eq!(named(" Old Yorick ").unwrap(), "Old Yorick");
+        for bad in ["", "  ", "Zo\u{eb}", "Seventeen letters"] {
+            assert!(named(bad).is_err(), "{bad:?}");
+        }
+        assert!(p(&["--name"]).is_err());
+        assert!(USAGE.contains("\n  --name <name> ") && USAGE.contains("[--name <name>]"));
+        assert!(USAGE.contains(&format!("up to {} letters", race_ui::NAME_MAX)));
         let o = p(&["--trait", "big-game-hunter", "--trait-count", "40"]).unwrap();
         assert_eq!(o.run_trait.as_deref(), Some("big-game-hunter"));
         assert_eq!(o.trait_count, Some(40));

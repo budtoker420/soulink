@@ -62,6 +62,7 @@ mod potions;
 mod presence;
 mod preview;
 mod purse;
+mod race_ui;
 mod races;
 mod rest;
 mod revive;
@@ -325,6 +326,7 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
         || opts.shop
         || opts.trainer
         || opts.jeweller
+        || opts.race_select
         || opts.class_select
         || opts.saves
         || (!headless && opts.depth.is_none() && opts.pos.is_none());
@@ -353,6 +355,11 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
     // Set here, before anything is made of the world, so it holds for
     // whatever that is: a run that is kept, a picture or a print.
     world.character.permadeath = !opts.no_permadeath;
+    let (name, race) = (
+        opts.name.as_deref().unwrap_or_default(),
+        opts.race.unwrap_or_default(),
+    );
+    world.be(name, race);
     if let Some(count) = opts.trait_count {
         // Counted already: each trait takes what is its own, within its most.
         let state = &mut world.character.trait_state;
@@ -609,10 +616,20 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
             }
             // The screens before a run have the picture to themselves: no
             // HUD under them.
-            if opts.class_select {
+            if opts.race_select {
+                let mut screen = race_ui::RaceScreen::new();
+                screen.fill(name, race);
+                screen.draw(&mut ui);
+                menu::draw_line(
+                    &mut ui,
+                    menu::Menu::Races,
+                    inventory_ui::DIM_TEXT,
+                    menu::VERSION,
+                );
+            } else if opts.class_select {
                 let info = class_ui::ClassInfo {
                     carried: opts.coins.unwrap_or(0),
-                    can_go_back: true,
+                    race,
                 };
                 let mut screen = class_ui::ClassScreen::new();
                 screen.set_permadeath(!opts.no_permadeath);
@@ -623,7 +640,7 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
                 }
                 debug_assert_eq!(screen.selected(), class);
                 debug_assert_eq!(screen.run_trait(class), run_trait);
-                let _ = screen.update(&engine::InputState::default(), &info, 0.0);
+                let _ = screen.update(&engine::InputState::default());
                 screen.draw(&mut ui, &info);
                 menu::draw_line(
                     &mut ui,
@@ -650,7 +667,7 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
                 world.draw_ui(&mut ui);
             }
             if let Some(word) = &opts.update
-                && (opts.class_select || opts.saves)
+                && (opts.race_select || opts.class_select || opts.saves)
             {
                 update_ui::UpdateCard::default().draw(&mut ui, word);
             }
@@ -678,11 +695,13 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
             // Nor does anything else read or write the player's saves.
             world.session.saves = save::Store::user();
             world.session.next_seed = seed;
-            // Asking on the command line for a class, a place to start or
+            // Asking on the command line for someone to be, a place to start or
             // something to start with begins that run at once, as a new
             // character with a save of its own. Otherwise the game opens
-            // on its screens: the saved characters, or the classes.
-            let outright = opts.class.is_some()
+            // on its screens: the saved characters, or the races.
+            let outright = opts.name.is_some()
+                || opts.race.is_some()
+                || opts.class.is_some()
                 || opts.run_trait.is_some()
                 || opts.specialty.is_some()
                 || opts.no_permadeath

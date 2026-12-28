@@ -13,7 +13,7 @@
 
 use crate::{
     combat::rules::{By, Does, If, Rule, When, on},
-    items::Attributes,
+    items::{Attributes, Class},
     sigils::Sigil,
     training::Effect,
 };
@@ -262,15 +262,30 @@ impl Race {
         }
     }
 
-    #[allow(dead_code)] // Until the screens say it.
     pub fn name(self) -> &'static str {
         self.def().name
+    }
+
+    /// One of this race and of `class`, as the screens say it: "Orc
+    /// Barbarian".
+    pub fn and_class(self, class: Class) -> String {
+        format!("{} {}", self.name(), class.name())
     }
 
     /// The race a save writes as `key`.
     pub fn from_key(key: &str) -> Option<Race> {
         Self::ALL.into_iter().find(|r| r.def().key == key)
     }
+}
+
+/// The longest there is of [`Race::and_class`], for the screens' tests of
+/// the room they have for it.
+#[cfg(test)]
+pub(crate) fn longest_who() -> String {
+    let all = Race::ALL
+        .into_iter()
+        .flat_map(|r| Class::ALL.map(|c| r.and_class(c)));
+    all.max_by_key(String::len).expect("there are some")
 }
 
 #[cfg(test)]

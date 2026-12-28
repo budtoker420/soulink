@@ -1,4 +1,5 @@
-//! The class screen: who to be, chosen at the start of a run (spec 4.6).
+//! The class screen: what to be, chosen at the start of a run once the race
+//! is ([`crate::race_ui`], spec 4.6).
 //!
 //! The game puts it up over the town before a new character sets out, and
 //! hands it each tick ([`ClassScreen::update`]) until it answers with a
@@ -6,14 +7,15 @@
 //!
 //! Down the left every class there is, by emblem and name, the one picked
 //! framed in brass. Beside them one page, all of it about that class: its
-//! emblem, name and what it is known for, with its starting health and
-//! mana; its six attributes as bars, the two it leans on picked out; what it
-//! sets out with, and the perks it can learn first; its two skills, each with
-//! its key and what it does; its traits side by side, no trait or one of its
-//! own, with what the one picked gives and costs; and its passive if it has
-//! one, with the weapons to specialise in beside it for a class that picks
-//! one ([`traits::specialties`]). Every part has the same place on every
-//! class's page, so that going through them compares them. Under it all the
+//! emblem, name and what it is known for, with its starting health and mana;
+//! its six attributes as bars, the two it leans on picked out, all of it as
+//! one of the race picked has it; what it sets out with, and the perks it can
+//! learn first; its two skills, each with its key and what it does; its
+//! traits side by side, no trait or one of its own, with what the one picked
+//! gives and costs; and its passive if it has one, with the weapons to
+//! specialise in beside it for a class that picks one
+//! ([`traits::specialties`]). Every part has the same place on every class's
+//! page, so that going through them compares them. Under it all the
 //! permadeath switch, on until the player turns it off, with what it means
 //! beside it, and Begin; and over it the way back, and the coin the last
 //! character to die passed on, if any.
@@ -22,11 +24,10 @@
 //! picks one directly; Left and Right step through its traits, stopping at
 //! the ends; Space takes the next of the weapons it may specialise in, round
 //! and round; P turns permadeath off and on, for whichever class sets out;
-//! Escape goes back, when there is somewhere to go back to. The mouse only
-//! lights what it passes over; a click on a class, a trait, a weapon or the
-//! switch picks it. Nothing starts but the Begin plate and Enter, as the
-//! class picked with its trait and its weapon. Each class keeps its own
-//! while the screen is up.
+//! Escape goes back to the races. The mouse only lights what it passes over;
+//! a click on a class, a trait, a weapon or the switch picks it. Nothing
+//! starts but the Begin plate and Enter, as the class picked with its trait
+//! and its weapon. Each class keeps its own while the screen is up.
 //!
 //! What must be read is in the body lettering, and only notes are in the
 //! small. It is laid out at the design size alone, and in a smaller window
@@ -48,7 +49,10 @@ use crate::{
         self as inv, BLOOD, BLOOD_BRIGHT, BONE, BRONZE, BRONZE_DK, CELL_EDGE, DIM_TEXT, FAINT,
         GOLD, GOOD, Rect, SELECT, SHEEN, board_panel, leather_plate, rarity_color, wrap_text,
     },
-    items::{Attribute, Character, Class, Consumable, OffHandKind, Rarity, Slot, WeaponKind},
+    items::{
+        Attribute, Attributes, Character, Class, Consumable, OffHandKind, Rarity, Slot, WeaponKind,
+    },
+    races::Race,
     shop_ui::{draw_hover, draw_selection},
     sigils,
     skills::{KEY_NAMES, SLOTS},
@@ -63,7 +67,7 @@ use crate::{
 pub enum ClassChoice {
     /// Start a run as this class.
     Picked(Class),
-    /// Go back to the list of saved characters.
+    /// Go back to the race screen.
     Back,
 }
 
@@ -73,9 +77,8 @@ pub struct ClassInfo {
     /// Coin the last character to die passed on, which the new one starts
     /// with. 0 if none.
     pub carried: u64,
-    /// Whether there is anywhere to go back to. Without it the screen
-    /// offers no way back and never answers [`ClassChoice::Back`].
-    pub can_go_back: bool,
+    /// The race picked for the new one, whose attributes count.
+    pub race: Race,
 }
 
 // ---------------------------------------------------------------------------
@@ -128,10 +131,18 @@ fn kit_icons(class: Class, weapon: WeaponKind) -> Vec<Icon> {
 #[cfg(test)]
 const KIT_MAX: usize = 6;
 
-/// A fresh character of `class`: where the starting health and mana come
-/// from.
-fn fresh(class: Class) -> Character {
-    Character::new("", class)
+/// A fresh character of `class` and `race`: where the starting health and
+/// mana come from.
+fn fresh(class: Class, race: Race) -> Character {
+    Character {
+        race,
+        ..Character::new("", class)
+    }
+}
+
+/// The attributes one of `class` and `race` starts with.
+fn starting_attributes(class: Class, race: Race) -> Attributes {
+    class.base_attributes().plus(race.def().attributes)
 }
 
 /// What a card's trait rows offer, in order: no trait, then the class's own.
@@ -176,10 +187,12 @@ fn skill_note(def: &PerkDef, ch: &Character) -> String {
     format!("Level {}{GAP_WORDS}{}", def.level, facts.join(GAP_WORDS))
 }
 
-/// The most of any one attribute a class starts with: a full bar.
+/// The most of any one attribute that anyone starts with, of any class and
+/// race: a full bar.
 fn most_attribute() -> i32 {
-    let of = |c: Class| Attribute::ALL.map(|a| c.base_attributes().get(a));
-    Class::ALL.into_iter().flat_map(of).max().unwrap_or(1)
+    let of = |c: Class| Race::ALL.map(|r| starting_attributes(c, r).0);
+    let all = Class::ALL.into_iter().flat_map(of).flatten();
+    all.max().unwrap_or(1)
 }
 
 /// The words when the last character passed coin on.
@@ -187,12 +200,12 @@ pub fn carried_line(carried: u64) -> String {
     format!("{carried} coin passed on by the last character")
 }
 
-/// The key hints: a way back only where there is one, and the weapon's key
-/// only if the class picked has a weapon to pick (`weapon`).
-pub fn hint_line(can_go_back: bool, weapon: bool) -> String {
+/// The key hints: the weapon's key only if the class picked has a weapon to
+/// pick (`weapon`).
+pub fn hint_line(weapon: bool) -> String {
     let classes = format!("Up/Down or 1-{} class", CLASSES.min(PICK_KEYS.len()));
     let hints = [
-        (can_go_back, "Esc back"),
+        (true, "Esc back"),
         (true, classes.as_str()),
         (true, "Left/Right trait"),
         (weapon, "Space weapon"),
@@ -240,7 +253,7 @@ const PICK_NOTE: &str = "then one of two at 11, 14, 17 and 20";
 const NO_TRAIT: &str = "No trait";
 const NO_TRAIT_LINE: &str = "The class as it comes: nothing gained, nothing given up.";
 /// Between two notes on one line.
-const GAP_WORDS: &str = "   ";
+pub(crate) const GAP_WORDS: &str = "   ";
 
 // ---------------------------------------------------------------------------
 // Layout
@@ -251,13 +264,13 @@ const CLASSES: usize = Class::ALL.len();
 
 /// The design is 1280 x 720, grown by a whole number on bigger screens. In
 /// a smaller window it is all shrunk to fit.
-const DESIGN_W: f32 = inv::DESIGN_W as f32;
+pub(crate) const DESIGN_W: f32 = inv::DESIGN_W as f32;
 const DESIGN_H: f32 = inv::DESIGN_H as f32;
 pub(crate) const LEAST: (u32, u32) = (inv::DESIGN_W, inv::DESIGN_H);
 /// The panel's margin from the design's edges, and the content's.
 const MARGIN_X: f32 = 16.0;
 const MARGIN_Y: f32 = 12.0;
-const SIDE: f32 = 32.0;
+pub(crate) const SIDE: f32 = 32.0;
 /// The heading, the rule under it, and the Back plate at its left.
 const HEADING_Y: f32 = 21.0;
 const RULE_Y: f32 = 46.0;
@@ -269,26 +282,26 @@ const COIN_AIR: f32 = 6.0;
 /// The list of classes and the page beside it: their top and height, how
 /// wide the list is and the room between them. The switch at the foot is as
 /// wide as the list.
-const CONTENT_Y: f32 = 56.0;
-const CONTENT_H: f32 = 568.0;
+pub(crate) const CONTENT_Y: f32 = 56.0;
+pub(crate) const CONTENT_H: f32 = 568.0;
 const LIST_W: f32 = 230.0;
 const PAGE_X: f32 = SIDE + LIST_W + 12.0;
 const PAGE_W: f32 = DESIGN_W - SIDE - PAGE_X;
 /// Between two classes on the list, the emblem's size in a row, and how far
 /// in it and the name stand.
-const ROW_GAP: f32 = 8.0;
-const ROW_EMBLEM: f32 = 32.0;
+pub(crate) const ROW_GAP: f32 = 8.0;
+pub(crate) const ROW_EMBLEM: f32 = 32.0;
 const ROW_EMBLEM_X: f32 = 10.0;
 const ROW_NAME_X: f32 = 50.0;
 /// The page's words: their left and how wide they may run.
 const TEXT_X: f32 = PAGE_X + 16.0;
 const TEXT_W: f32 = PAGE_W - 32.0;
 /// From one line of the body lettering to the next.
-const PITCH: f32 = 20.0;
+pub(crate) const PITCH: f32 = 20.0;
 /// The tops of the page's parts: who it is, what it starts with, its skills,
 /// its trait and its passive. The same for every class: each has the room
 /// that the class with the most to say there needs.
-const WHO_Y: f32 = 64.0;
+pub(crate) const WHO_Y: f32 = 64.0;
 const START_Y: f32 = 138.0;
 const SKILLS_Y: f32 = 280.0;
 const TRAIT_Y: f32 = 438.0;
@@ -296,7 +309,7 @@ const PASSIVE_Y: f32 = 546.0;
 /// The thin rules between them.
 const RULES: [f32; 4] = [130.0, 272.0, 430.0, 538.0];
 /// Who it is: the emblem, and health and mana at the right.
-const EMBLEM: f32 = 56.0;
+pub(crate) const EMBLEM: f32 = 56.0;
 const VITAL_W: f32 = 184.0;
 const VITAL_H: f32 = 27.0;
 /// The attributes: a line each, a bar between the word and the number.
@@ -314,7 +327,7 @@ const PERKS_Y: f32 = START_Y + 72.0;
 const PERK_W: f32 = 296.0;
 const PERK_NAME_X: f32 = 46.0;
 /// Under a part's heading.
-const HEAD_H: f32 = 15.0;
+pub(crate) const HEAD_H: f32 = 15.0;
 /// A skill: its place, its picture's well, and its words right of that; and
 /// the box its key is in.
 const SKILL_H: f32 = 70.0;
@@ -338,8 +351,8 @@ const WEAPON_GAP: f32 = 4.0;
 const WEAPONS_W: f32 = WEAPONS_MAX as f32 * (WEAPON_CELL + WEAPON_GAP) - WEAPON_GAP;
 const WEAPONS_X: f32 = TEXT_X + TEXT_W - WEAPONS_W;
 /// The foot: the permadeath switch and the Begin plate.
-const FOOT_Y: f32 = 635.0;
-const FOOT_H: f32 = 40.0;
+pub(crate) const FOOT_Y: f32 = 635.0;
+pub(crate) const FOOT_H: f32 = 40.0;
 const BEGIN_W: f32 = 220.0;
 /// The hints up from the design's bottom, with room under them for word of
 /// a newer release ([`crate::menu`]).
@@ -353,7 +366,7 @@ pub struct ClassLayout {
     /// Screen position of the design's top-left corner.
     pub origin: Vec2,
     pub panel: Rect,
-    /// The Back plate, drawn and live only when there is a way back.
+    /// The Back plate.
     pub back: Rect,
     /// Every class on the list, in the order of [`Class::ALL`].
     pub classes: Vec<Rect>,
@@ -508,18 +521,11 @@ impl ClassLayout {
     }
 
     /// What is under `pos` with `class` picked and `pick` its trait (which
-    /// weapons there are goes by it). The Back plate only counts when there
-    /// is a way back.
-    fn hit(
-        &self,
-        pos: Vec2,
-        can_go_back: bool,
-        class: Class,
-        pick: Option<Trait>,
-    ) -> Option<ClassHit> {
+    /// weapons there are goes by it).
+    fn hit(&self, pos: Vec2, class: Class, pick: Option<Trait>) -> Option<ClassHit> {
         let over = |r: &Rect| r.contains(pos);
         let weapons = traits::specialties(class, pick).len();
-        if can_go_back && over(&self.back) {
+        if over(&self.back) {
             Some(ClassHit::Back)
         } else if over(&self.permadeath) {
             Some(ClassHit::Permadeath)
@@ -547,28 +553,79 @@ impl ClassLayout {
             ClassHit::Back => self.back,
         }
     }
+
+    /// What this screen and the race screen before it have in common, drawn
+    /// over whatever is there: the boards, the rule under the heading and
+    /// the Back plate.
+    pub(crate) fn draw_base(&self, ui: &mut Ui) {
+        let k = self.k();
+        ui.fade_to_black(inv::DIM);
+        board_panel(ui, self.panel, k);
+        let rule = self.d(SIDE, RULE_Y, DESIGN_W - 2.0 * SIDE, 2.0);
+        ui.rect(rule.x, rule.y, rule.w, rule.h, BLOOD);
+        leather_plate(ui, self.back, k);
+    }
+
+    /// The plate that leads on, with the mouse over it or not.
+    pub(crate) fn draw_begin(&self, ui: &mut Ui, under: bool) {
+        let r = self.begin;
+        trim::button(ui, r, self.k(), true);
+        if under {
+            ui.rect(r.x, r.y, r.w, r.h, SELECT.with_alpha(0.2));
+        }
+    }
+
+    /// The square at the left of `r` that says whether what stands there is
+    /// `on`: filled if so, else its outline.
+    fn draw_mark(&self, ui: &mut Ui, r: Rect, on: bool, color: Color) {
+        let k = self.k();
+        let m = MARK * k;
+        let (x, y) = (r.x + TRAIT_PAD * k, (r.y + (r.h - m) / 2.0).round());
+        if on {
+            ui.rect(x, y, m, m, color);
+        } else {
+            ui.rect_outline(x, y, m, m, k, color);
+        }
+    }
 }
 
 /// A run of text placed on the screen: where, in what hand and colour.
 #[derive(Debug, Clone)]
-struct Piece {
-    x: f32,
-    y: f32,
-    lt: Lettering,
-    color: Color,
-    text: String,
+pub(crate) struct Piece {
+    pub x: f32,
+    pub y: f32,
+    pub lt: Lettering,
+    pub color: Color,
+    pub text: String,
 }
 
-/// The screen's words as they are placed: all that it says, apart from the
+/// Draws `words`, those on the plate that leads on, `begin`, with a shadow.
+pub(crate) fn draw_words(ui: &mut Ui, k: f32, words: &[Piece], begin: &str) {
+    for p in words {
+        if p.text == begin {
+            p.lt.draw(ui, p.x + k, p.y + k, inv::SOOT, &p.text);
+        }
+        p.lt.draw(ui, p.x, p.y, p.color, &p.text);
+    }
+}
+
+/// A screen's words as they are placed: all that it says, apart from the
 /// boxes they stand in, so that tests can read the whole of it.
-struct Words<'a> {
-    l: &'a ClassLayout,
-    out: Vec<Piece>,
+pub(crate) struct Words<'a> {
+    pub l: &'a ClassLayout,
+    pub out: Vec<Piece>,
 }
 
 impl Words<'_> {
     /// `text` with its top-left at (`x`, `y`) of the design.
-    fn at(&mut self, x: f32, y: f32, lt: Lettering, color: Color, text: impl Into<String>) {
+    pub(crate) fn at(
+        &mut self,
+        x: f32,
+        y: f32,
+        lt: Lettering,
+        color: Color,
+        text: impl Into<String>,
+    ) {
         let at = self.l.p(x, y);
         let text = text.into();
         self.out.push(Piece {
@@ -581,13 +638,20 @@ impl Words<'_> {
     }
 
     /// The same, ending at `right`.
-    fn right(&mut self, right: f32, y: f32, lt: Lettering, color: Color, text: impl Into<String>) {
+    pub(crate) fn right(
+        &mut self,
+        right: f32,
+        y: f32,
+        lt: Lettering,
+        color: Color,
+        text: impl Into<String>,
+    ) {
         let text = text.into();
         self.at(right - lt.width(&text) / self.l.k(), y, lt, color, text);
     }
 
     /// `text` in the middle of `r`, a rectangle on screen.
-    fn centered(&mut self, r: Rect, lt: Lettering, color: Color, text: &str) {
+    pub(crate) fn centered(&mut self, r: Rect, lt: Lettering, color: Color, text: &str) {
         self.out.push(Piece {
             x: (r.center().x - lt.width(text) / 2.0).round(),
             y: (r.center().y - lt.height() / 2.0).round(),
@@ -599,7 +663,7 @@ impl Words<'_> {
 
     /// `text` in the body lettering broken into lines no wider than `w`, the
     /// first at (`x`, `y`) of the design. The top of the line after them.
-    fn lines(&mut self, (x, y): (f32, f32), w: f32, color: Color, text: &str) -> f32 {
+    pub(crate) fn lines(&mut self, (x, y): (f32, f32), w: f32, color: Color, text: &str) -> f32 {
         let body = self.l.body();
         let lines = wrap_text(body, text, w * self.l.k(), usize::MAX);
         let mut y = y;
@@ -608,6 +672,37 @@ impl Words<'_> {
             y += PITCH;
         }
         y
+    }
+
+    /// The heading and the Back plate's word, lit if the mouse is on it.
+    pub(crate) fn base(&mut self, heading: &str, back: bool) {
+        let (l, title) = (self.l, self.l.title());
+        let r = l.d(
+            SIDE,
+            HEADING_Y,
+            DESIGN_W - 2.0 * SIDE,
+            title.height() / l.k(),
+        );
+        self.centered(r, title, GOLD, heading);
+        let color = if back { BONE } else { DIM_TEXT };
+        self.centered(l.back, l.body(), color, BACK);
+    }
+
+    /// What the `n`th row `r` of the list at the left says: its `name`, and
+    /// at the right the number key that picks it.
+    pub(crate) fn row(&mut self, r: Rect, n: usize, name: &str, picked: bool, under: bool) {
+        let (l, k) = (self.l, self.l.k());
+        let (body, label) = (l.body(), l.label());
+        let (color, number) = match (picked, under) {
+            (true, _) => (BONE, DIM_TEXT),
+            (_, true) => (BONE, FAINT),
+            _ => (DIM_TEXT, FAINT),
+        };
+        let top = (r.y - l.origin.y) / k;
+        let y = top + (r.h - body.height()) / 2.0 / k;
+        self.at(SIDE + ROW_NAME_X, y.round(), body, color, name);
+        let right = (r.right() - l.origin.x) / k - 7.0;
+        self.right(right, top + 6.0, label, number, (n + 1).to_string());
     }
 }
 
@@ -634,7 +729,7 @@ pub struct ClassInput {
     pub permadeath: bool,
     /// Enter, keypad Enter or E: start as the class picked.
     pub activate: bool,
-    /// Escape: go back.
+    /// Escape: back to the races.
     pub back: bool,
     /// Mouse position in screen pixels (the same space as the `Ui`).
     pub cursor: Option<Vec2>,
@@ -644,14 +739,15 @@ pub struct ClassInput {
 
 const LEFT_KEYS: [KeyCode; 2] = [KeyCode::ArrowLeft, KeyCode::KeyA];
 const RIGHT_KEYS: [KeyCode; 2] = [KeyCode::ArrowRight, KeyCode::KeyD];
-const UP_KEYS: [KeyCode; 2] = [KeyCode::ArrowUp, KeyCode::KeyW];
-const DOWN_KEYS: [KeyCode; 2] = [KeyCode::ArrowDown, KeyCode::KeyS];
-const ACTIVATE_KEYS: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::KeyE];
+pub(crate) const UP_KEYS: [KeyCode; 2] = [KeyCode::ArrowUp, KeyCode::KeyW];
+pub(crate) const DOWN_KEYS: [KeyCode; 2] = [KeyCode::ArrowDown, KeyCode::KeyS];
+pub(crate) const ACTIVATE_KEYS: [KeyCode; 3] =
+    [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::KeyE];
 const WEAPON_KEYS: [KeyCode; 1] = [KeyCode::Space];
 const PERMADEATH_KEYS: [KeyCode; 1] = [KeyCode::KeyP];
 /// The keys that pick each of the first nine classes, on the row and on the
 /// keypad.
-const PICK_KEYS: [[KeyCode; 2]; 9] = [
+pub(crate) const PICK_KEYS: [[KeyCode; 2]; 9] = [
     [KeyCode::Digit1, KeyCode::Numpad1],
     [KeyCode::Digit2, KeyCode::Numpad2],
     [KeyCode::Digit3, KeyCode::Numpad3],
@@ -804,36 +900,31 @@ impl ClassScreen {
 
     /// What the mouse was over at the last tick, and where everything is on
     /// the screen as last drawn.
-    fn under(&self, info: &ClassInfo) -> (ClassLayout, Option<ClassHit>) {
+    fn under(&self) -> (ClassLayout, Option<ClassHit>) {
         let ((w, h), shrunk) = fitted(self.screen_size.get(), LEAST);
         let l = ClassLayout::new(w, h);
         let class = self.selected;
         let hit = self
             .cursor
-            .and_then(|c| l.hit(c / shrunk, info.can_go_back, class, self.run_trait(class)));
+            .and_then(|c| l.hit(c / shrunk, class, self.run_trait(class)));
         (l, hit)
     }
 
     /// One tick. `Some` once the player has decided.
-    pub fn update(
-        &mut self,
-        input: &InputState,
-        info: &ClassInfo,
-        _dt: f32,
-    ) -> Option<ClassChoice> {
-        self.handle(&ClassInput::from_input(input), info)
+    pub fn update(&mut self, input: &InputState) -> Option<ClassChoice> {
+        self.handle(&ClassInput::from_input(input))
     }
 
     /// [`Self::update`] for input already read.
-    pub fn handle(&mut self, input: &ClassInput, info: &ClassInfo) -> Option<ClassChoice> {
-        if input.back && info.can_go_back {
+    pub fn handle(&mut self, input: &ClassInput) -> Option<ClassChoice> {
+        if input.back {
             return Some(ClassChoice::Back);
         }
         // The mouse picks only with a click: passing over a thing lights it.
         self.cursor = input.cursor;
         if input.click {
             let class = self.selected;
-            match self.under(info).1 {
+            match self.under().1 {
                 Some(ClassHit::Back) => return Some(ClassChoice::Back),
                 Some(ClassHit::Begin) => return Some(ClassChoice::Picked(class)),
                 Some(ClassHit::Class(i)) => self.selected = Class::ALL[i],
@@ -875,38 +966,26 @@ impl ClassScreen {
         let (title, body, label) = (l.title(), l.body(), l.label());
         let k = l.k();
         let class = self.selected;
-        let ch = fresh(class);
+        let ch = fresh(class, info.race);
         let mut t = Words { l, out: Vec::new() };
         let lit = |hit| if under == Some(hit) { BONE } else { DIM_TEXT };
 
         // Over it all.
-        let heading = l.d(SIDE, HEADING_Y, DESIGN_W - 2.0 * SIDE, title.height() / k);
-        t.centered(heading, title, GOLD, HEADING);
-        if info.can_go_back {
-            t.centered(l.back, body, lit(ClassHit::Back), BACK);
-        }
+        t.base(HEADING, under == Some(ClassHit::Back));
         if info.carried > 0 {
             let y = HEADING_Y + 5.0;
             t.right(DESIGN_W - SIDE, y, label, GOLD, carried_line(info.carried));
         }
 
         // The list.
-        for (i, r) in l.classes.iter().enumerate() {
-            let (color, number) = if Class::ALL[i] == class {
-                (BONE, DIM_TEXT)
-            } else {
-                (lit(ClassHit::Class(i)), FAINT)
-            };
-            let y = (r.y - l.origin.y + (r.h - body.height()) / 2.0) / k;
-            t.at(
-                SIDE + ROW_NAME_X,
-                y.round(),
-                body,
-                color,
-                Class::ALL[i].name(),
+        for (i, (r, c)) in l.classes.iter().zip(Class::ALL).enumerate() {
+            t.row(
+                *r,
+                i,
+                c.name(),
+                c == class,
+                under == Some(ClassHit::Class(i)),
             );
-            let top = (r.y - l.origin.y) / k + 6.0;
-            t.right(SIDE + LIST_W - 7.0, top, label, number, (i + 1).to_string());
         }
 
         // Who it is.
@@ -925,6 +1004,7 @@ impl ClassScreen {
         }
 
         // What it starts with: the attributes, the two it leans on in brass.
+        let attributes = starting_attributes(class, info.race);
         for a in Attribute::ALL {
             let y = START_Y + a.index() as f32 * ATTRIBUTE_PITCH;
             let lead = class.primary_attributes().contains(&a);
@@ -934,7 +1014,7 @@ impl ClassScreen {
                 (DIM_TEXT, DIM_TEXT)
             };
             t.at(TEXT_X, y, body, word, a.short());
-            let points = class.base_attributes().get(a).to_string();
+            let points = attributes.get(a).to_string();
             t.right(TEXT_X + ATTRIBUTES_W, y, body, value, points);
         }
         // The kit, and the perks to come.
@@ -1024,7 +1104,7 @@ impl ClassScreen {
             t.at(TEXT_X, FOOT_Y + 1.0 + n as f32 * PITCH, body, color, line);
         }
         t.centered(l.begin, body, SHEEN, BEGIN);
-        let hints = hint_line(info.can_go_back, specialty.is_some());
+        let hints = hint_line(specialty.is_some());
         t.centered(l.hints_rect(&hints), label, DIM_TEXT, &hints);
         t.out
     }
@@ -1037,16 +1117,10 @@ impl ClassScreen {
 
     /// [`ClassScreen::draw`], where there is the room for it.
     fn draw_whole(&self, ui: &mut Ui, info: &ClassInfo) {
-        let (l, under) = self.under(info);
+        let (l, under) = self.under();
         let k = l.k();
         let class = self.selected;
-        ui.fade_to_black(inv::DIM);
-        board_panel(ui, l.panel, k);
-        let rule = l.d(SIDE, RULE_Y, DESIGN_W - 2.0 * SIDE, 2.0);
-        ui.rect(rule.x, rule.y, rule.w, rule.h, BLOOD);
-        if info.can_go_back {
-            leather_plate(ui, l.back, k);
-        }
+        l.draw_base(ui);
         if info.carried > 0 {
             let words = l.label().width(&carried_line(info.carried));
             let at = l.p(DESIGN_W - SIDE, HEADING_Y + 4.0);
@@ -1055,7 +1129,11 @@ impl ClassScreen {
         }
 
         for (i, &r) in l.classes.iter().enumerate() {
-            draw_class(ui, &l, r, Class::ALL[i], Class::ALL[i] == class);
+            let of = Class::ALL[i];
+            draw_row(ui, k, r, of == class, |ui, at, tint| {
+                let u = ROW_EMBLEM / icons::EMBLEM_GRID * k;
+                icons::draw_emblem(ui, of, at.x, at.y, u, tint);
+            });
         }
         leather_plate(ui, l.page, k);
         let parts = if traits::passive(class).is_some() {
@@ -1067,29 +1145,20 @@ impl ClassScreen {
             let r = l.d(TEXT_X, y, TEXT_W, 1.0);
             ui.rect(r.x, r.y, r.w, r.h, BRONZE_DK);
         }
-        self.draw_page(ui, &l);
+        self.draw_page(ui, &l, info.race);
 
         // The foot.
         let r = l.permadeath;
         leather_plate(ui, r, k);
         let on = self.permadeath;
         let color = if on { BLOOD_BRIGHT } else { GOOD };
-        draw_mark(ui, &l, r, on, color);
+        l.draw_mark(ui, r, on, color);
         if !on {
             ui.rect_outline(r.x, r.y, r.w, r.h, k, color);
         }
-        trim::button(ui, l.begin, k, true);
-        if under == Some(ClassHit::Begin) {
-            let r = l.begin;
-            ui.rect(r.x, r.y, r.w, r.h, SELECT.with_alpha(0.2));
-        }
+        l.draw_begin(ui, under == Some(ClassHit::Begin));
 
-        for p in self.words(&l, info, under) {
-            if p.text == BEGIN {
-                p.lt.draw(ui, p.x + k, p.y + k, inv::SOOT, &p.text);
-            }
-            p.lt.draw(ui, p.x, p.y, p.color, &p.text);
-        }
+        draw_words(ui, k, &self.words(&l, info, under), BEGIN);
         // What a click would pick.
         if let Some(hit) = under {
             draw_hover(ui, l.rect(hit, class), k);
@@ -1097,7 +1166,7 @@ impl ClassScreen {
     }
 
     /// The page's pictures, bars and boxes, under its words.
-    fn draw_page(&self, ui: &mut Ui, l: &ClassLayout) {
+    fn draw_page(&self, ui: &mut Ui, l: &ClassLayout, race: Race) {
         let k = l.k();
         let class = self.selected;
         let emblem = l.d(TEXT_X, WHO_Y, EMBLEM, EMBLEM);
@@ -1119,7 +1188,8 @@ impl ClassScreen {
             };
             trim::slot(ui, r, k, edge);
             let inside = r.inset(2.0 * k);
-            let part = class.base_attributes().get(a) as f32 / most_attribute() as f32;
+            let points = starting_attributes(class, race).get(a);
+            let part = points as f32 / most_attribute() as f32;
             ui.rect(
                 inside.x,
                 inside.y,
@@ -1149,7 +1219,7 @@ impl ClassScreen {
                 let wash = r.inset(k);
                 ui.rect(wash.x, wash.y, wash.w, wash.h, SELECT.with_alpha(0.12));
             }
-            draw_mark(ui, l, r, chosen, if chosen { GOLD } else { FAINT });
+            l.draw_mark(ui, r, chosen, if chosen { GOLD } else { FAINT });
         }
         let offered = traits::specialties(class, pick);
         for (n, &kind) in offered.iter().enumerate() {
@@ -1168,19 +1238,6 @@ impl ClassScreen {
     }
 }
 
-/// The square at the left of `r` that says whether what stands there is
-/// `on`: filled if so, else its outline.
-fn draw_mark(ui: &mut Ui, l: &ClassLayout, r: Rect, on: bool, color: Color) {
-    let k = l.k();
-    let m = MARK * k;
-    let (x, y) = (r.x + TRAIT_PAD * k, (r.y + (r.h - m) / 2.0).round());
-    if on {
-        ui.rect(x, y, m, m, color);
-    } else {
-        ui.rect_outline(x, y, m, m, k, color);
-    }
-}
-
 /// `icon` in the middle of the cell `r` framed in `edge`, `u` screen pixels
 /// to each of its own.
 fn draw_icon(ui: &mut Ui, r: Rect, icon: Icon, u: f32, k: f32, edge: Color) {
@@ -1190,10 +1247,17 @@ fn draw_icon(ui: &mut Ui, r: Rect, icon: Icon, u: f32, k: f32, edge: Color) {
     icons::draw(ui, icon, at.x, at.y, u, accent, Style::Full);
 }
 
-/// A class's row on the list, framed in brass when it is the one `picked`;
-/// its name is among the screen's words.
-fn draw_class(ui: &mut Ui, l: &ClassLayout, r: Rect, class: Class, picked: bool) {
-    let k = l.k();
+/// A row on the list at the left, framed in brass when it is the one
+/// `picked`. `picture` draws what stands for it, [`ROW_EMBLEM`] across, with
+/// its top-left where it is told and in the tint it is told; its name is
+/// among the screen's words.
+pub(crate) fn draw_row(
+    ui: &mut Ui,
+    k: f32,
+    r: Rect,
+    picked: bool,
+    picture: impl FnOnce(&mut Ui, Vec2, Color),
+) {
     leather_plate(ui, r, k);
     if picked {
         let wash = r.inset(2.0 * k);
@@ -1201,18 +1265,15 @@ fn draw_class(ui: &mut Ui, l: &ClassLayout, r: Rect, class: Class, picked: bool)
     }
     let y = (r.y + (r.h - ROW_EMBLEM * k) / 2.0).round();
     let tint = if picked { 1.0 } else { 0.75 };
-    let (u, tint) = (
-        ROW_EMBLEM / icons::EMBLEM_GRID * k,
-        Color::rgb(tint, tint, tint),
-    );
-    icons::draw_emblem(ui, class, r.x + ROW_EMBLEM_X * k, y, u, tint);
+    let at = Vec2::new(r.x + ROW_EMBLEM_X * k, y);
+    picture(ui, at, Color::rgb(tint, tint, tint));
     if picked {
         draw_selection(ui, r, k);
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{
         items::{ItemIds, ItemKind, Place},
@@ -1220,7 +1281,7 @@ mod tests {
     };
 
     /// The window sizes with the room for it.
-    const SIZES: [(u32, u32); 6] = [
+    pub(crate) const SIZES: [(u32, u32); 6] = [
         (1280, 720),
         (1366, 768),
         (1920, 1080),
@@ -1230,7 +1291,7 @@ mod tests {
     ];
 
     /// Windows too small for the screen, which is shrunk to fit them.
-    const SMALL: [(u32, u32); 9] = [
+    pub(crate) const SMALL: [(u32, u32); 9] = [
         (1024, 768),
         (1024, 576),
         (960, 720),
@@ -1244,18 +1305,14 @@ mod tests {
 
     /// Every size the layout is held to: those with the room, and what it is
     /// laid out at for the small windows.
-    fn laid_out() -> impl Iterator<Item = (u32, u32)> {
+    pub(crate) fn laid_out() -> impl Iterator<Item = (u32, u32)> {
         let small = SMALL.map(|size| fitted(size, LEAST).0);
         SIZES.into_iter().chain(small)
     }
 
-    const BACK_OK: ClassInfo = ClassInfo {
+    const INFO: ClassInfo = ClassInfo {
         carried: 0,
-        can_go_back: true,
-    };
-    const NO_BACK: ClassInfo = ClassInfo {
-        carried: 0,
-        can_go_back: false,
+        race: Race::Human,
     };
 
     fn keys(f: impl FnOnce(&mut ClassInput)) -> ClassInput {
@@ -1278,13 +1335,13 @@ mod tests {
     /// A screen as last drawn at `w` x `h`.
     fn drawn_at(w: u32, h: u32) -> ClassScreen {
         let s = ClassScreen::new();
-        s.draw(&mut Ui::new(w, h), &BACK_OK);
+        s.draw(&mut Ui::new(w, h), &INFO);
         s
     }
 
     fn quads(s: &ClassScreen, (w, h): (u32, u32)) -> usize {
         let mut ui = Ui::new(w, h);
-        s.draw(&mut ui, &BACK_OK);
+        s.draw(&mut ui, &INFO);
         ui.quad_count()
     }
 
@@ -1311,12 +1368,12 @@ mod tests {
     }
 
     /// The rectangle a piece of text covers.
-    fn covers(p: &Piece) -> Rect {
+    pub(crate) fn covers(p: &Piece) -> Rect {
         Rect::new(p.x, p.y, p.lt.width(&p.text), p.lt.height())
     }
 
     /// The words of a piece list, run together as they were written.
-    fn said<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> String {
+    pub(crate) fn said<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> String {
         let words: Vec<&str> = pieces.into_iter().map(|p| p.text.as_str()).collect();
         words.join(" ")
     }
@@ -1355,7 +1412,7 @@ mod tests {
             assert_eq!(l.classes.len(), CLASSES);
             assert!(l.classes.is_sorted_by(|a, b| a.bottom() < b.y));
             let mut parts = vec![l.back, l.page, l.permadeath, l.begin];
-            parts.push(l.hints_rect(&hint_line(true, true)));
+            parts.push(l.hints_rect(&hint_line(true)));
             parts.extend(&l.classes);
             for (i, part) in parts.iter().enumerate() {
                 // With the frame round it that the mouse gives it.
@@ -1389,15 +1446,16 @@ mod tests {
         for (w, h) in laid_out() {
             let l = ClassLayout::new(w, h);
             let k = l.k();
-            for mut s in every_page() {
+            for (n, mut s) in every_page().into_iter().enumerate() {
                 let class = s.selected();
                 let pick = s.run_trait(class);
-                let what = format!("{class:?} {pick:?} at {w}x{h}");
+                let race = Race::ALL[n % Race::ALL.len()];
+                let what = format!("{race:?} {class:?} {pick:?} at {w}x{h}");
                 for on in [true, false] {
                     s.set_permadeath(on);
                     let info = ClassInfo {
                         carried: 9_999_999,
-                        ..BACK_OK
+                        race,
                     };
                     let words = s.words(&l, &info, None);
                     let covered: Vec<Rect> = words.iter().map(covers).collect();
@@ -1431,7 +1489,7 @@ mod tests {
 
                     // All there is to say of it is said.
                     let all = said(&words);
-                    let ch = fresh(class);
+                    let ch = fresh(class, race);
                     let mut want = vec![
                         HEADING.to_string(),
                         BACK.to_string(),
@@ -1446,7 +1504,7 @@ mod tests {
                         format!("{PERMADEATH} {}", switch_word(on)),
                     ];
                     want.extend(Class::ALL.map(|c| c.name().to_string()));
-                    let base = class.base_attributes();
+                    let base = starting_attributes(class, race);
                     want.extend(Attribute::ALL.map(|a| format!("{} {}", a.short(), base.get(a))));
                     for def in early_perks(class) {
                         want.push(format!("Lv {} {}", def.level, def.name));
@@ -1490,7 +1548,7 @@ mod tests {
         let l = ClassLayout::new(1280, 720);
         for s in every_page() {
             let class = s.selected();
-            let words = s.words(&l, &BACK_OK, None);
+            let words = s.words(&l, &INFO, None);
             let body = said(words.iter().filter(|p| p.lt == l.body()));
             let mut read = vec![identity(class), choice_gives(s.run_trait(class))];
             read.extend(
@@ -1513,7 +1571,7 @@ mod tests {
         for class in Class::ALL {
             let mut s = ClassScreen::new();
             s.select(class);
-            let words = s.words(&l, &BACK_OK, None);
+            let words = s.words(&l, &INFO, None);
             let says = |text: &str| words.iter().any(|p| p.text == text);
             let own = traits::passive(class).map(|p| p.name);
             for other in Class::ALL.into_iter().filter_map(traits::passive) {
@@ -1547,7 +1605,35 @@ mod tests {
                 assert!(PICK_NOTE.contains(&level.to_string()));
             }
         }
-        assert_eq!(most_attribute(), 15);
+    }
+
+    #[test]
+    fn the_attributes_count_the_race_in_and_every_bar_holds_them() {
+        let l = ClassLayout::new(1280, 720);
+        let mut s = ClassScreen::new();
+        let mut most = 0;
+        for class in Class::ALL {
+            s.select(class);
+            for race in Race::ALL {
+                let words = s.words(&l, &ClassInfo { carried: 0, race }, None);
+                let all = said(&words);
+                for a in Attribute::ALL {
+                    let points = class.base_attributes().get(a) + race.def().attributes.get(a);
+                    let line = format!("{} {points}", a.short());
+                    assert!(all.contains(&line), "{race:?} {class:?}: {line}");
+                    assert!(
+                        (1..=most_attribute()).contains(&points),
+                        "{race:?} {class:?}"
+                    );
+                    most = most.max(points);
+                }
+                let ch = fresh(class, race);
+                assert_eq!(ch.race, race);
+                let vitals = format!("Health {} Mana {}", ch.max_health(), ch.max_mana());
+                assert!(all.contains(&vitals), "{race:?} {class:?}: {vitals}");
+            }
+        }
+        assert_eq!(most, most_attribute(), "someone fills the bar");
     }
 
     #[test]
@@ -1569,13 +1655,13 @@ mod tests {
     #[test]
     fn the_hints_tell_the_keys_there_are() {
         assert_eq!(
-            hint_line(true, true),
+            hint_line(true),
             "Esc back   Up/Down or 1-8 class   Left/Right trait   Space weapon   \
              P permadeath   Enter begin"
         );
         assert_eq!(
-            hint_line(false, false),
-            "Up/Down or 1-8 class   Left/Right trait   P permadeath   Enter begin"
+            hint_line(false),
+            "Esc back   Up/Down or 1-8 class   Left/Right trait   P permadeath   Enter begin"
         );
     }
 
@@ -1587,7 +1673,7 @@ mod tests {
             let mut s = drawn_at(size.0, size.1);
             s.select(Class::Apprentice);
             let before = format!("{:?} {:?} {:?}", s.selected, s.picks, s.weapons);
-            s.handle(&at(Vec2::ZERO), &BACK_OK);
+            s.handle(&at(Vec2::ZERO));
             let unlit = quads(&s, size);
             let hits = [ClassHit::Back, ClassHit::Permadeath, ClassHit::Begin]
                 .into_iter()
@@ -1596,8 +1682,8 @@ mod tests {
                 .chain((0..6).map(ClassHit::Weapon));
             for hit in hits {
                 let p = l.rect(hit, Class::Apprentice).center() * k;
-                assert_eq!(s.handle(&at(p), &BACK_OK), None);
-                assert_eq!(s.under(&BACK_OK).1, Some(hit), "{size:?}");
+                assert_eq!(s.handle(&at(p)), None);
+                assert_eq!(s.under().1, Some(hit), "{size:?}");
                 assert!(quads(&s, size) > unlit, "{hit:?} lit at {size:?}");
                 let after = format!("{:?} {:?} {:?}", s.selected, s.picks, s.weapons);
                 assert_eq!(before, after, "{hit:?} at {size:?}");
@@ -1608,7 +1694,7 @@ mod tests {
         let l = ClassLayout::new(1280, 720);
         let s = ClassScreen::new();
         let back = |under| {
-            let words = s.words(&l, &BACK_OK, under);
+            let words = s.words(&l, &INFO, under);
             words.iter().find(|p| p.text == BACK).unwrap().color
         };
         assert_ne!(back(None), back(Some(ClassHit::Back)));
@@ -1624,28 +1710,28 @@ mod tests {
                 // However often it is clicked.
                 for _ in 0..3 {
                     let row = l.classes[i].center() * k;
-                    assert_eq!(s.handle(&click(row), &BACK_OK), None);
+                    assert_eq!(s.handle(&click(row)), None);
                     assert_eq!(s.selected(), class, "{size:?}");
                 }
                 for (n, pick) in trait_choices(class).into_iter().enumerate() {
                     for _ in 0..3 {
                         let plate = l.traits(class)[n].center() * k;
-                        assert_eq!(s.handle(&click(plate), &BACK_OK), None);
+                        assert_eq!(s.handle(&click(plate)), None);
                         assert_eq!(s.run_trait(class), pick, "{size:?}");
                     }
                     for (n, &kind) in traits::specialties(class, pick).iter().enumerate() {
                         let cell = l.weapon_cell(n).center() * k;
-                        assert_eq!(s.handle(&click(cell), &BACK_OK), None);
+                        assert_eq!(s.handle(&click(cell)), None);
                         assert_eq!(s.specialty(class), Some(kind), "{size:?}");
                     }
                 }
                 // Nor does the page itself, or nothing at all.
                 for p in [l.p(TEXT_X + 200.0, WHO_Y + 30.0), Vec2::ONE] {
                     let before = s.run_trait(class);
-                    assert_eq!(s.handle(&click(p * k), &BACK_OK), None);
+                    assert_eq!(s.handle(&click(p * k)), None);
                     assert_eq!((s.selected(), s.run_trait(class)), (class, before));
                 }
-                let out = s.handle(&click(l.begin.center() * k), &BACK_OK);
+                let out = s.handle(&click(l.begin.center() * k));
                 assert_eq!(out, Some(ClassChoice::Picked(class)), "{size:?}");
                 assert_eq!(s.run_trait(class), *trait_choices(class).last().unwrap());
             }
@@ -1661,7 +1747,7 @@ mod tests {
             s.select_trait(Class::Ranger, Some(Trait::BigGameHunter));
             let switch = ClassLayout::new(w, h).permadeath.center() * k;
             for want in [false, true, false] {
-                assert_eq!(s.handle(&click(switch), &BACK_OK), None);
+                assert_eq!(s.handle(&click(switch)), None);
                 assert_eq!(s.permadeath(), want, "{size:?}");
                 assert_eq!(s.selected(), Class::Ranger);
                 assert_eq!(s.run_trait(Class::Ranger), Some(Trait::BigGameHunter));
@@ -1675,7 +1761,7 @@ mod tests {
         let color = |on: bool, text: &str| {
             let mut s = ClassScreen::new();
             s.set_permadeath(on);
-            let words = s.words(&l, &BACK_OK, None);
+            let words = s.words(&l, &INFO, None);
             words.iter().find(|p| p.text == text).unwrap().color
         };
         assert_ne!(color(true, "On"), color(false, "Off"));
@@ -1692,7 +1778,7 @@ mod tests {
         s.select_specialty(Class::Apprentice, WeaponKind::Wand);
         let flip = keys(|i| i.permadeath = true);
         for want in [false, true, false] {
-            assert_eq!(s.handle(&flip, &BACK_OK), None);
+            assert_eq!(s.handle(&flip), None);
             assert_eq!(s.permadeath(), want);
             assert_eq!(s.selected(), Class::Apprentice);
             assert_eq!(
@@ -1704,11 +1790,11 @@ mod tests {
         // It is one switch for them all, and stays as it was left from class
         // to class and when one sets out.
         for n in 0..CLASSES {
-            s.handle(&keys(|i| i.pick = Some(n)), &BACK_OK);
-            s.handle(&keys(|i| i.right = true), &BACK_OK);
+            s.handle(&keys(|i| i.pick = Some(n)));
+            s.handle(&keys(|i| i.right = true));
             assert!(!s.permadeath());
         }
-        let out = s.handle(&keys(|i| i.activate = true), &BACK_OK);
+        let out = s.handle(&keys(|i| i.activate = true));
         assert_eq!(out, Some(ClassChoice::Picked(Class::Rogue)));
         assert!(!s.permadeath());
         // Set from outside.
@@ -1722,10 +1808,10 @@ mod tests {
         let mut input = InputState::default();
         for want in [false, true] {
             input.key(KeyCode::KeyP, true);
-            assert_eq!(s.update(&input, &BACK_OK, 0.016), None);
+            assert_eq!(s.update(&input), None);
             assert_eq!(s.permadeath(), want);
             input.end_tick();
-            assert_eq!(s.update(&input, &BACK_OK, 0.016), None);
+            assert_eq!(s.update(&input), None);
             assert_eq!(s.permadeath(), want, "held, it stays");
             input.key(KeyCode::KeyP, false);
             input.end_tick();
@@ -1743,16 +1829,16 @@ mod tests {
         }
         assert_eq!(s.specialty(class), Some(WeaponKind::Sword), "the first");
         // The key does nothing for a class with none to pick.
-        s.handle(&space, &BACK_OK);
+        s.handle(&space);
         assert_eq!(s.specialty(Class::Barbarian), None);
         assert_eq!(s.specialty(class), Some(WeaponKind::Sword));
         // With it picked it goes through them all and round again.
         s.select(class);
         for &want in &traits::specialties(class, None)[1..] {
-            assert_eq!(s.handle(&space, &BACK_OK), None);
+            assert_eq!(s.handle(&space), None);
             assert_eq!(s.specialty(class), Some(want));
         }
-        s.handle(&space, &BACK_OK);
+        s.handle(&space);
         assert_eq!(s.specialty(class), Some(WeaponKind::Sword));
 
         // What the page says and shows it sets out with follows.
@@ -1776,9 +1862,9 @@ mod tests {
         s.select_specialty(class, WeaponKind::Wand);
         s.select_trait(class, Some(Trait::SpellSpecialization));
         assert_eq!(s.specialty(class), Some(WeaponKind::Wand));
-        s.handle(&space, &BACK_OK);
+        s.handle(&space);
         assert_eq!(s.specialty(class), Some(WeaponKind::Staff));
-        s.handle(&space, &BACK_OK);
+        s.handle(&space);
         assert_eq!(s.specialty(class), Some(WeaponKind::Wand));
 
         // With fewer to pick from, where the rest were is only the page.
@@ -1787,7 +1873,7 @@ mod tests {
             s.select(class);
             s.select_trait(class, Some(Trait::SpellSpecialization));
             let gone = ClassLayout::new(w, h).weapon_cell(4).center();
-            assert_eq!(s.handle(&click(gone), &BACK_OK), None);
+            assert_eq!(s.handle(&click(gone)), None);
             assert_eq!(s.specialty(class), Some(WeaponKind::Staff));
         }
     }
@@ -1817,7 +1903,7 @@ mod tests {
             "120 coin passed on by the last character"
         );
         let whirl = skill_def(Class::Barbarian, 0).unwrap();
-        let note = skill_note(whirl, &fresh(Class::Barbarian));
+        let note = skill_note(whirl, &fresh(Class::Barbarian, Race::Human));
         assert!(
             note.starts_with("Level 3   ") && note.contains("cooldown"),
             "{note}"
@@ -1856,8 +1942,8 @@ mod tests {
                 assert!(matches!(torches[..], [Place::Backpack(_)]), "{class:?}");
                 assert_eq!(inv.light(), None);
                 // Health and mana as the cards give them.
-                assert_eq!(ch.max_health(), fresh(class).max_health());
-                assert_eq!(ch.max_mana(), fresh(class).max_mana());
+                assert_eq!(ch.max_health(), fresh(class, ch.race).max_health());
+                assert_eq!(ch.max_mana(), fresh(class, ch.race).max_mana());
             }
         }
     }
@@ -1866,19 +1952,19 @@ mod tests {
     fn the_keyboard_moves_stops_at_the_ends_and_starts() {
         let mut s = ClassScreen::new();
         assert_eq!(s.selected(), Class::Barbarian);
-        assert_eq!(s.handle(&keys(|i| i.up = true), &BACK_OK), None);
+        assert_eq!(s.handle(&keys(|i| i.up = true)), None);
         assert_eq!(s.selected(), Class::Barbarian, "stops at the top");
-        s.handle(&keys(|i| i.down = true), &BACK_OK);
+        s.handle(&keys(|i| i.down = true));
         assert_eq!(s.selected(), Class::Ranger);
         // Through every class there is, in order, and no further.
         for class in &Class::ALL[2..] {
-            s.handle(&keys(|i| i.down = true), &BACK_OK);
+            s.handle(&keys(|i| i.down = true));
             assert_eq!(s.selected(), *class);
         }
-        s.handle(&keys(|i| i.down = true), &BACK_OK);
+        s.handle(&keys(|i| i.down = true));
         assert_eq!(s.selected(), Class::Rogue, "stops at the bottom");
         for class in Class::ALL[1..CLASSES - 1].iter().rev() {
-            s.handle(&keys(|i| i.up = true), &BACK_OK);
+            s.handle(&keys(|i| i.up = true));
             assert_eq!(s.selected(), *class);
         }
         // The number keys pick directly; one past the classes does nothing.
@@ -1887,30 +1973,28 @@ mod tests {
             .enumerate()
             .chain([(1, Class::Ranger)])
         {
-            assert_eq!(s.handle(&keys(|i| i.pick = Some(n)), &BACK_OK), None);
+            assert_eq!(s.handle(&keys(|i| i.pick = Some(n))), None);
             assert_eq!(s.selected(), class);
         }
-        s.handle(&keys(|i| i.pick = Some(CLASSES)), &BACK_OK);
+        s.handle(&keys(|i| i.pick = Some(CLASSES)));
         assert_eq!(s.selected(), Class::Ranger);
         // Enter starts as the class picked.
-        let out = s.handle(&keys(|i| i.activate = true), &NO_BACK);
+        let out = s.handle(&keys(|i| i.activate = true));
         assert_eq!(out, Some(ClassChoice::Picked(Class::Ranger)));
         // Nothing pressed, nothing happens.
-        assert_eq!(s.handle(&ClassInput::default(), &BACK_OK), None);
+        assert_eq!(s.handle(&ClassInput::default()), None);
     }
 
     #[test]
-    fn escape_goes_back_only_when_there_is_somewhere_to_go() {
+    fn escape_goes_back() {
         let mut s = ClassScreen::new();
         let esc = keys(|i| i.back = true);
-        assert_eq!(s.handle(&esc, &BACK_OK), Some(ClassChoice::Back));
-        assert_eq!(s.handle(&esc, &NO_BACK), None);
+        assert_eq!(s.handle(&esc), Some(ClassChoice::Back));
         // The Back plate likewise.
         for (w, h) in SIZES {
             let mut s = drawn_at(w, h);
             let back = ClassLayout::new(w, h).back.center();
-            assert_eq!(s.handle(&click(back), &BACK_OK), Some(ClassChoice::Back));
-            assert_eq!(s.handle(&click(back), &NO_BACK), None);
+            assert_eq!(s.handle(&click(back)), Some(ClassChoice::Back));
         }
     }
 
@@ -1920,7 +2004,7 @@ mod tests {
             let mut s = ClassScreen::new();
             s.select(class);
             assert_eq!(s.selected(), class);
-            let out = s.handle(&keys(|i| i.activate = true), &BACK_OK);
+            let out = s.handle(&keys(|i| i.activate = true));
             assert_eq!(out, Some(ClassChoice::Picked(class)));
         }
     }
@@ -1929,9 +2013,9 @@ mod tests {
     fn update_reads_the_engines_input() {
         let mut s = ClassScreen::new();
         let mut input = InputState::default();
-        let mut press = |s: &mut ClassScreen, key: KeyCode, info: &ClassInfo| {
+        let mut press = |s: &mut ClassScreen, key: KeyCode| {
             input.key(key, true);
-            let out = s.update(&input, info, 0.016);
+            let out = s.update(&input);
             input.end_tick();
             input.key(key, false);
             input.end_tick();
@@ -1945,39 +2029,35 @@ mod tests {
             (KeyCode::Numpad3, Class::Mage),
             (KeyCode::Digit5, Class::Apprentice),
         ] {
-            assert_eq!(press(&mut s, key, &BACK_OK), None);
+            assert_eq!(press(&mut s, key), None);
             assert_eq!(s.selected(), want, "{key:?}");
         }
-        assert_eq!(press(&mut s, KeyCode::Space, &BACK_OK), None);
+        assert_eq!(press(&mut s, KeyCode::Space), None);
         assert_eq!(s.specialty(Class::Apprentice), Some(WeaponKind::Axe));
-        press(&mut s, KeyCode::Digit1, &BACK_OK);
+        press(&mut s, KeyCode::Digit1);
         for (key, want) in [
             (KeyCode::ArrowRight, Some(Trait::Bloodinfused)),
             (KeyCode::KeyD, Some(Trait::Alexithymia)),
             (KeyCode::KeyA, Some(Trait::Bloodinfused)),
             (KeyCode::ArrowLeft, None),
         ] {
-            assert_eq!(press(&mut s, key, &BACK_OK), None);
+            assert_eq!(press(&mut s, key), None);
             assert_eq!(s.run_trait(Class::Barbarian), want, "{key:?}");
         }
         let begun = Some(ClassChoice::Picked(Class::Barbarian));
         for key in [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::KeyE] {
-            assert_eq!(press(&mut s, key, &BACK_OK), begun, "{key:?}");
+            assert_eq!(press(&mut s, key), begun, "{key:?}");
         }
         let back = Some(ClassChoice::Back);
-        assert_eq!(press(&mut s, KeyCode::Escape, &BACK_OK), back);
-        assert_eq!(press(&mut s, KeyCode::Escape, &NO_BACK), None);
+        assert_eq!(press(&mut s, KeyCode::Escape), back);
     }
 
     #[test]
     fn drawing_works_at_every_size() {
         for size in SIZES.into_iter().chain(SMALL) {
             for mut s in every_page() {
-                for (carried, can_go_back) in [(0, true), (0, false), (u64::MAX, true)] {
-                    let info = ClassInfo {
-                        carried,
-                        can_go_back,
-                    };
+                for (carried, race) in [(0, Race::Human), (u64::MAX, Race::Orc)] {
+                    let info = ClassInfo { carried, race };
                     let mut ui = Ui::new(size.0, size.1);
                     s.draw(&mut ui, &info);
                     assert!(ui.quad_count() > 500, "{size:?}");
@@ -2015,55 +2095,49 @@ mod tests {
         for class in Class::ALL {
             assert_eq!(s.run_trait(class), None, "none to begin with");
         }
-        assert_eq!(s.handle(&left, &BACK_OK), None);
+        assert_eq!(s.handle(&left), None);
         assert_eq!(s.run_trait(Class::Barbarian), None, "stops at the left");
-        assert_eq!(s.handle(&right, &BACK_OK), None);
+        assert_eq!(s.handle(&right), None);
         assert_eq!(s.run_trait(Class::Barbarian), Some(Trait::Bloodinfused));
-        s.handle(&right, &BACK_OK);
+        s.handle(&right);
         assert_eq!(s.run_trait(Class::Barbarian), Some(Trait::Alexithymia));
-        s.handle(&right, &BACK_OK);
+        s.handle(&right);
         assert_eq!(
             s.run_trait(Class::Barbarian),
             Some(Trait::Alexithymia),
             "stops at the right"
         );
-        s.handle(&left, &BACK_OK);
+        s.handle(&left);
         assert_eq!(s.run_trait(Class::Barbarian), Some(Trait::Bloodinfused));
         assert_eq!(s.selected(), Class::Barbarian, "the class stays");
 
         // Each class keeps its own.
-        s.handle(&keys(|i| i.down = true), &BACK_OK);
+        s.handle(&keys(|i| i.down = true));
         assert_eq!(s.run_trait(Class::Ranger), None);
-        s.handle(&right, &BACK_OK);
-        s.handle(&right, &BACK_OK);
+        s.handle(&right);
+        s.handle(&right);
         assert_eq!(s.run_trait(Class::Ranger), Some(Trait::BigGameHunter));
-        s.handle(&keys(|i| i.pick = Some(2)), &BACK_OK);
-        s.handle(&right, &BACK_OK);
-        s.handle(&right, &BACK_OK);
+        s.handle(&keys(|i| i.pick = Some(2)));
+        s.handle(&right);
+        s.handle(&right);
         assert_eq!(s.run_trait(Class::Mage), Some(Trait::Believer));
         assert_eq!(s.run_trait(Class::Barbarian), Some(Trait::Bloodinfused));
         assert_eq!(s.run_trait(Class::Ranger), Some(Trait::BigGameHunter));
         // Both at once go nowhere.
-        s.handle(
-            &keys(|i| {
-                i.left = true;
-                i.right = true;
-            }),
-            &BACK_OK,
-        );
+        s.handle(&keys(|i| {
+            i.left = true;
+            i.right = true;
+        }));
         assert_eq!(s.run_trait(Class::Mage), Some(Trait::Believer));
         // Enter starts as the class picked; its trait is the run's.
-        let out = s.handle(&keys(|i| i.activate = true), &BACK_OK);
+        let out = s.handle(&keys(|i| i.activate = true));
         assert_eq!(out, Some(ClassChoice::Picked(Class::Mage)));
         assert_eq!(s.run_trait(Class::Mage), Some(Trait::Believer));
         // Moving to a class and stepping in one tick steps the new one's.
-        s.handle(
-            &keys(|i| {
-                i.up = true;
-                i.left = true;
-            }),
-            &BACK_OK,
-        );
+        s.handle(&keys(|i| {
+            i.up = true;
+            i.left = true;
+        }));
         assert_eq!(s.selected(), Class::Ranger);
         assert_eq!(s.run_trait(Class::Ranger), None);
         assert_eq!(s.run_trait(Class::Mage), Some(Trait::Believer));
@@ -2085,9 +2159,9 @@ mod tests {
         // As after a death: the class and its trait, ready for Enter.
         s.select(Class::Mage);
         s.select_trait(Class::Mage, Some(Trait::Believer));
-        s.handle(&keys(|i| i.right = true), &BACK_OK);
+        s.handle(&keys(|i| i.right = true));
         assert_eq!(s.run_trait(Class::Mage), Some(Trait::Believer), "the last");
-        s.handle(&keys(|i| i.left = true), &BACK_OK);
+        s.handle(&keys(|i| i.left = true));
         assert_eq!(s.run_trait(Class::Mage), Some(Trait::Powersurge));
     }
 }

@@ -1452,8 +1452,8 @@ impl World {
                     || input.mouse_pressed(MouseButton::Left);
                 if t >= DEATH_PAUSE && on {
                     if self.character.permadeath {
-                        // On to who is next: the class screen, over the town.
-                        self.open_classes_after_death();
+                        // On to who is next: the race screen, over the town.
+                        self.open_races_after_death();
                     } else {
                         // Not the end of them: they wake in town, and are
                         // kept as they wake.
@@ -1576,13 +1576,13 @@ impl World {
         crate::strata::Stratum::at(self.floor.depth).def()
     }
 
-    /// How far the character got, e.g. "Level 4 Barbarian": what the death
-    /// screen says of them.
+    /// How far the character got, e.g. "Level 4 Orc Barbarian": what the
+    /// death screen says of them.
     pub fn level_label(&self) -> String {
         format!(
             "Level {} {}",
             self.character.level,
-            self.character.class.name()
+            self.character.race.and_class(self.character.class)
         )
     }
 
@@ -3342,17 +3342,19 @@ mod tests {
         world.draw_ui(&mut ui);
         assert!(!ui.is_empty());
 
-        // After the pause, Enter leads to the class screen, with the class
-        // of the fallen picked, and Enter there begins a fresh run: in
+        // After the pause, Enter leads to the race screen and from there to
+        // the class screen, with the race and the class of the fallen
+        // picked, and Enter there begins a fresh run: in
         // town, full health, a different dungeon ahead, nothing carried
         // over but a share of the coin (and there was none).
         run_ticks(&mut world, &[], ticks_for(DEATH_PAUSE));
         run_ticks(&mut world, &[KeyCode::Enter], 1);
-        assert_eq!(world.session.menu, Some(crate::menu::Menu::Classes));
+        assert_eq!(world.session.menu, Some(crate::menu::Menu::Races));
         assert!(world.town.is_some(), "the town stands behind it");
         let mut ui = Ui::new(1280, 720);
         world.draw_ui(&mut ui);
         assert!(!ui.is_empty());
+        run_ticks(&mut world, &[KeyCode::Enter], 1);
         run_ticks(&mut world, &[KeyCode::Enter], 1);
         assert_eq!(world.session.menu, None);
         assert_eq!(world.character.class, items::Class::Barbarian);

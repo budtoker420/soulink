@@ -1417,12 +1417,14 @@ mod in_the_world {
         world.gain_xp(5000);
         assert!(world.character.level > 1);
         let (class, seed) = (world.character.class, world.run.seed);
-        // Dead, and past the death screen's pause: Enter leads to the
-        // class screen, which says what waits, and Enter there sets out.
+        // Dead, and past the death screen's pause: Enter leads to the race
+        // screen and on to the class screen, which says what waits, and
+        // Enter there sets out.
         world.die();
         world.phase = Phase::Dead { t: DEATH_PAUSE };
         ticks(&mut world, &[KeyCode::Enter], 1);
         assert_eq!(world.class_info().carried, 50);
+        ticks(&mut world, &[KeyCode::Enter], 1);
         ticks(&mut world, &[KeyCode::Enter], 1);
         assert_eq!(world.phase, Phase::Playing);
         assert!(world.town.is_some(), "the new run starts in town");
@@ -1438,6 +1440,7 @@ mod in_the_world {
         world.phase = Phase::Dead { t: DEATH_PAUSE };
         ticks(&mut world, &[KeyCode::Enter], 1);
         assert_eq!(world.class_info().carried, 0);
+        ticks(&mut world, &[KeyCode::Enter], 1);
         ticks(&mut world, &[KeyCode::Enter], 1);
         assert!(world.town.is_some() && world.session.menu.is_none());
         assert_eq!(world.character.currency, 0);

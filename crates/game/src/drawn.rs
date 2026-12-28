@@ -547,11 +547,11 @@ impl Sitting {
     }
 
     /// The player struck down by what is round them, and then what comes
-    /// after a death: the class screen.
+    /// after a death: the race screen.
     fn die(&mut self) {
         self.struck_down();
         self.tap(KeyCode::Enter);
-        assert_eq!(self.world.session.menu, Some(Menu::Classes));
+        assert_eq!(self.world.session.menu, Some(Menu::Races));
         self.mortal = false;
     }
 
@@ -597,7 +597,7 @@ impl Sitting {
     }
 
     /// `n` goes at whatever screen `keep` holds up: the mouse anywhere,
-    /// clicking, and keys, with a frame drawn after each.
+    /// clicking, and keys and letters, with a frame drawn after each.
     fn paw(&mut self, n: u32, mut keep: impl FnMut(&mut World)) {
         for i in 0..n {
             if i % 8 == 0 {
@@ -608,6 +608,8 @@ impl Sitting {
             let at = Vec2::new(self.rng.range(0.0, w), self.rng.range(0.0, h));
             self.input.set_cursor_pos(Some(at));
             self.flail(0.6);
+            self.input
+                .type_text(["Ol", " ", "\u{8}~", "\r"][i as usize % 4]);
             self.tick();
             self.frame(true);
         }
@@ -825,6 +827,7 @@ fn every_class_with_every_trait_is_drawn_through_a_fight_a_death_and_the_town() 
         let world = practised(seed + 1, 2, class, run_trait, weapon);
         let mut at = Sitting::new(world, format!("{what} after"), seed);
         at.die();
+        at.paw(20, |w| w.session.menu = Some(Menu::Races));
         at.paw(20, |w| w.session.menu = Some(Menu::Classes));
         at.world.begin_with(class, run_trait, weapon);
         at.world.open_characters();

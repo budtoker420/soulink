@@ -376,7 +376,7 @@ mod tests {
         assert!(!ui.is_empty());
 
         press_on(&mut world);
-        assert_eq!(world.session.menu, None, "no class screen");
+        assert_eq!(world.session.menu, None, "no race screen");
         assert!(world.town.is_some(), "in town");
         assert_eq!(world.phase, Phase::Arriving { t: 0.0 });
         let fighter = &world.combat.fighter;
@@ -682,7 +682,7 @@ mod tests {
         assert_eq!(world.to_save(1), None);
         assert_eq!(world.session.saves.carried(), 25, "a share is passed on");
         press_on(&mut world);
-        assert_eq!(world.session.menu, Some(Menu::Classes));
+        assert_eq!(world.session.menu, Some(Menu::Races));
     }
 
     #[test]
