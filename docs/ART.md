@@ -176,23 +176,34 @@ off):
   and a thread of smoke. It is the same fire on a wall, in the hand and in
   a brazier, bigger or smaller.
 - Flames flicker a little. Nothing else pulses or glows without a reason.
-- **What flies off a blow is small, dull and soon gone.** Blood, chips,
-  splinters, sparks and motes are flecks: flat, hard-edged scraps a few
-  pixels across, never soft puffs, and never larger in the view than a
-  sixtieth of its height however near they come. The one exception is black
-  powder: a pistol blows out a soft cloud, warm from its flash and then a
-  faint grey, that parts first in the middle of the view and is gone in
-  about two seconds, and burning grains in thin streaks, and its bullet
-  knocks a puff of dust out of a wall. Blood is the palette's
-  Blood and darker, a few drops to a blow and a couple of dozen to a kill;
-  those that land lie on the floor for some seconds and dwindle away. No
-  gore and no parts of bodies. What is not flesh does not bleed: old bone
-  chips, stone chips, a bloat spills a sickly olive, and what is held
-  together by cold light lets a little of it go. A fleck that glows is
-  added light, as fire is, and throws none on anything. Dust hangs in a
-  torch's light as a few faint motes, seen when looked for. If an effect
-  hides an enemy drawing back to strike, or is noticed before the blow that
-  threw it, it is too much.
+- **What flies off a blow is small and dull, and all but blood is soon
+  gone.** Blood, chips, splinters, sparks and motes are flecks: flat,
+  hard-edged scraps a few pixels across, never soft puffs, and never larger
+  in the view than a sixtieth of its height however near they come. The one
+  exception is black powder: a pistol blows out a soft cloud, warm from its
+  flash and then a faint grey, that parts first in the middle of the view
+  and is gone in about two seconds, and burning grains in thin streaks, and
+  its bullet knocks a puff of dust out of a wall. What is not flesh does not
+  bleed: old bone chips, stone chips, a bloat spills a sickly olive, and
+  what is held together by cold light lets a little of it go. A fleck that
+  glows is added light, as fire is, and throws none on anything. Dust hangs
+  in a torch's light as a few faint motes, seen when looked for. If an
+  effect hides an enemy drawing back to strike, or is noticed before the
+  blow that threw it, it is too much.
+- **Blood is spilt freely, and stays.** A blow throws a dozen or two drops
+  of uneven sizes along the way it went, so that they come down behind
+  whoever took it; a killing blow throws twice as many, and a pool spreads
+  under the body in a second and a half, wider than the body was. Where a
+  drop lands it leaves a splat, on the floor and on the walls, and the big
+  ones on dressed stone run. The splats are flat, hard-edged shapes, a
+  handful of them, turned, sized and drawn out so that no two look stamped;
+  on rock they are smaller and lie along it. All of it stays until the
+  player leaves the floor. It is the palette's Blood and darker, never
+  bright: wet in the air, duller where it has landed, darkest in a pool. A
+  bloat's ichor does the same in its sickly olive. It is blood only: no
+  parts of bodies, and none of it on the view itself. In the air no drop is
+  larger in the view than any other fleck, so none of it hides a blow
+  coming.
 - **Magic shows as a few motes in its own colour, where it is done.** Whatever
   magic does has a tell, and the tell is small: added light, never white or
   near it, a hundredth of a tile or so across, and gone in about half a

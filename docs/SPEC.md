@@ -2866,10 +2866,16 @@ once, and leaves the character stronger for some minutes after.
   no sky and is drawn as before.
 - **Particles.** Blows, spells and breakage throw up small flecks that fly,
   fall and are gone. Flesh struck bleeds, along the blow and by how much of
-  its health the blow took, and more when it kills; drops that land lie on
-  the floor about 8 seconds. What an enemy sheds is in its row (section
+  its health the blow took, and twice as much when it kills. A drop that
+  lands leaves a splat on the floor or on the wall it meets (not on a door,
+  nor over a torch or a lever), and the larger ones on dressed stone run
+  down it. A body with blood in it leaves a pool, however it died, that
+  spreads for 1.5 seconds: about a tile across for a ghoul, less for a rat,
+  more for a troll. One that bleeds leaves a trail of drops. All of this
+  stays until the player leaves the floor; past 900 marks the oldest shrink
+  away to make room, and one on a secret door goes as it opens. What an enemy sheds is in its row (section
   4.4): blood, bone chips (the skeleton), ichor (the bloat, and a ring of
-  it as it bursts), stone chips (the Tomb Guardian) or cold wisps (the Bone
+  it as it bursts, both of which mark the floor as blood does), stone chips (the Tomb Guardian) or cold wisps (the Bone
   Abbot). The player's own blood falls ahead of them, low in the view. A
   block, a parry or a melee weapon that meets only a wall throws sparks; a
   smashed barrel splinters, an urn sheds clay; an arrow chips the wall it
@@ -2881,7 +2887,7 @@ once, and leaves the character stronger for some minutes after.
   motes of dust hang in its light, and epic and legendary loot on the floor
   glints. They are for the eye alone: they roll dice of their own, no save
   keeps them, and the fight never reads them. There are never more than
-  512, none is thrown beyond 12 tiles or behind a wall, and they hold still
+  512 in the air and 1000 marks, none is thrown beyond 12 tiles or behind a wall, and they hold still
   while the dungeon is paused. The art direction (`docs/ART.md` 2.4) says
   how little is enough.
 - **(proposed)** **Magic shows** as it is done: a few small glowing motes in
@@ -3366,7 +3372,7 @@ to hold every one, in the order they are declared. All of it is in
 | Lasting effect | `poison.rs`, `Lasting::def` | A kind and its row: how long the first dose lasts, what each more adds, the longest it runs, how many doses it grows by, how often it takes its toll. Then whatever gives a dose of it (`Ails::dose`), its tint in `anim.rs` and its sounds. |
 | Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects, and the rules it brings to the fight (`combat/rules.rs`: when, what, how often). What no rule can say is a `Twist`, asked for by name where it does its work. Two rows at one level are a pick. And the sigil's picture. The class screen has room for four perks to level 9 and two skills to a class, each skill's description in two lines, and six weapons for a class that picks one to specialise in. |
 | Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists (the later classes' skills are each written in their class's own file under `combat/`), and its arm in `Combat::lacking` if it is done to someone; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture, which is its well on the HUD too; its sounds, its arms in `skill_started_cue` and `skill_landed_cue` in `sound/mod.rs`, which the compiler lists; and its motion in the hand in `moves/` (`skill_overlay`, or the melee, bow or staff pose it changes), which the compiler does not list, since a skill with no motion of its own is left at the weapon's. Each class has one skill to a key. |
-| Particle effect | `particles.rs`, `Effect::def` | A kind and its row: how many flecks, how fast, how far they spread and from how wide a place, gravity, drag, life, size, shape, whether they gather out of nothing, three colours, whether they are lit or glow, and whether they lie on the floor or are gone when they reach it. Then whatever sets it off, with one call to `Particles::burst`: an event of the fight in `particles/hooks.rs`, or anywhere else that has the world. |
+| Particle effect | `particles.rs`, `Effect::def` | A kind and its row: how many flecks, how fast, how far they spread and from how wide a place, gravity, drag, life, size, shape, whether they gather out of nothing, three colours, whether they are lit or glow, and whether they lie on the floor, mark it (and the walls) or are gone when they reach it. Then whatever sets it off, with one call to `Particles::burst`: an event of the fight in `particles/hooks.rs`, or anywhere else that has the world. |
 | Stratum | `strata.rs`, `Stratum::def` | A kind and its row: name, the stone of its passages (three walls and three floors that fit beside each other, a ceiling, a tint, whether beams cross it), its ambient, fog and torch colours, how often a room was each thing, and its litter. Then the texture layers it names, and its column in each enemy's `share` (`bestiary.rs`). |
 | Trait | `traits.rs`, `Trait::def` | A kind and its row: name, key, class, what it gives and costs, sigil, effects. Then its arm in what a kill, a tick and the gauge do, which the compiler lists. The class screen has room for two to a class, and three lines for what one gives and costs. |
 | Texture layer | `textures/mod.rs`, `LAYERS` | A number and a row: name, what paints it, whether it is a patched picture or a finish that must tile. |
