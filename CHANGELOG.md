@@ -6,6 +6,38 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
+## Unreleased
+
+### 28 December 2026
+
+#### Passives that do something
+
+- **Every class passive has a rule of its own** on top of the number it always
+  gave: a Barbarian's heavy blows leave wounds, a Mage's bolts chill, a Rogue's
+  full dose of poison slows. A character who has them trained has the rules at
+  once, for nothing.
+- **Levels 11, 14, 17 and 20 bring a pick**: two passives side by side, of which
+  a character learns one and the other is closed for the run. The trainer asks
+  first. 64 in all, for 4,000, 6,500, 10,000 and 15,000 coin.
+- **They work together through a few shared states**: an edge on the next blow,
+  a moment of speed, a ward over the health bar, and enemies that bleed or are
+  chilled, beside the staggered, unaware, poisoned and marked there already
+  were. So a passive, a skill and an enchant can find each other.
+- Nothing a passive does sets off another. A passive's sigil lights beside the
+  skills as it works, and the character screen says what each one is waiting
+  for.
+- With Bulwark or Unmoved a block costs a third of your stamina at most, where a
+  blow deep down broke any guard.
+- A save with one of the new passives cannot be read by an older version.
+
+#### Enchants
+
+- **Contagion** hands on bleeding too, and is found by a Barbarian and a
+  Swashbuckler as well.
+- **Daggers can carry Ambush**, for a blow out of a Shadowstep or smoke. The
+  Swashbuckler, who has neither, seldom sees it.
+- A Nova's kills count as magic for Powersurge.
+
 ## 0.6.0, pre-alpha (27 December 2026)
 
 The eighth release, and still a pre-alpha. It is about gear: uncommon finds and

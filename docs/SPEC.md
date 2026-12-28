@@ -726,7 +726,7 @@ once, and leaves the character stronger for some minutes after.
   that passes through a dodge with Slipstream worn gives back stamina, once
   a dodge, and with Feint worn costs whoever swung it some footing; a blow
   blocked with Resolve worn shortens the waits of the skills; one who dies
-  poisoned or marked with Contagion worn hands some of it on; Thorns hurts an enemy whose melee blow lands or is blocked, never
+  poisoned, bleeding or marked with Contagion worn hands some of it on; Thorns hurts an enemy whose melee blow lands or is blocked, never
   one parried or dodged, nor an arrow or a bolt. With Ironhand worn, bare
   hands hit harder and a bare-handed guard lets 30% of a blocked blow
   through, not 60%. A kill by the chain's finisher or a heavy with Plunder
@@ -1567,8 +1567,9 @@ once, and leaves the character stronger for some minutes after.
     Plunder, Berserk, Ironhand or Siphoning, the Mage seldom Riposte,
     Plunder, Berserk, Ironhand or Runed, and the Monk, as the Barbarian,
     seldom Siphoning, Steady or Ambush. Resolve seldom comes to those who
-    fight from range. Contagion is made only for a Rogue or a Necromancer:
-    nobody else leaves anything to hand on. Nothing stops anyone wearing
+    fight from range. Contagion is made only for a Rogue, a Necromancer,
+    a Barbarian or a Swashbuckler: nobody else comes to leave anything to
+    hand on short of a pick (section 4.6). Nothing stops anyone wearing
     any of it.
   - **Worn enchants add up.** Only what is equipped counts; what lies in
     the pack does nothing. The same enchant on several worn pieces adds
@@ -1592,7 +1593,7 @@ once, and leaves the character stronger for some minutes after.
     | Berserk | Up to that share more damage, growing evenly from nothing at full health to its full at a quarter of health and below. | 15 to 30% | 40% |
     | Plunder | A kill made by the chain's finisher or a heavy pays that share more coin. | 25 to 50% | 75% |
     | Siphoning | A kill gives back that much mana. | 2 to 5 mana | 10 |
-    | Contagion | An enemy that dies poisoned, or with a Death Mark on it, by whoever's hand, hands that share on to the nearest enemy still up within 3 tiles of it (to its edge) and in its plain sight. Of poison, it is that share of the strength, for the time it had left or a first dose's 3 s if that is longer; it does not add to poison already there, but the stronger and the longer of the two stay. Of a mark, it is that share of the time it had left, and one who falls under it rises like any marked. Poison a Coup de Grace has taken is gone and not handed on. | 40 to 70% | 80% |
+    | Contagion | An enemy that dies poisoned, bleeding, or with a Death Mark on it, by whoever's hand, hands that share on to the nearest enemy still up within 3 tiles of it (to its edge) and in its plain sight. Of poison and of bleeding, it is that share of the strength, for the time it had left or a first dose's 3 s if that is longer; it does not add to what is already there, but the stronger and the longer of the two stay. Of a mark, it is that share of the time it had left, and one who falls under it rises like any marked. Poison a Coup de Grace has taken is gone and not handed on. | 40 to 70% | 80% |
     | Thorns | An enemy whose melee blow lands on the player or is blocked takes that share of the blow's damage, the whole blow's before armour turns any of it. Not on a parried or dodged blow, and not from arrows or bolts. It can kill, and that is a kill like any other. | 40 to 80% | 150% |
     | Riposte | After a parry, the next swing that reaches an enemy within 2 s deals that share more, to all it hits, and is then spent. A swing at the air does not spend it. | 30 to 60% | 100% |
     | Slipstream | A blow that passes through a dodge gives back that much stamina, once per dodge. | 10 to 20 stamina | 20 |
@@ -1818,7 +1819,8 @@ once, and leaves the character stronger for some minutes after.
   selling the thirty best pieces the player is not wearing (about as much
   again as the coin found), pays for the perks the level allows, a few
   potions and a piece or two of the merchant's gear, never the whole stall.
-  The second layer pays about twice as much, with less left to train. A
+  The second layer pays about twice as much, with less left to train. From
+  the third the picks (section 4.6) take most of what a layer brings. A
   lantern is a choice on the first visit back: it costs a little less than
   the cheapest piece of gear on the stall, about a quarter of what the
   first layer leaves once the perks and potions are bought, while the
@@ -1946,7 +1948,7 @@ once, and leaves the character stronger for some minutes after.
   asked of the code the fight goes by, and tests hold the parts of every
   number to the fight's figure, for every class and every trait.
 - **Classes**: the player picks a class at the start of a run. A class sets
-  the character's base attributes and has its own perks and skills, four perks and two skills each.
+  the character's base attributes and has its own perks and skills, twelve perks and two skills each.
 - **The class screen** comes up whenever a new character is to set out:
   from New character on the characters screen (section 4.7), when the game
   opens with nothing saved, and after a death, with the class of the fallen
@@ -2003,56 +2005,135 @@ once, and leaves the character stronger for some minutes after.
   a given skill or perk *trainable*. The player then visits a trainer in
   [Town] and pays currency to actually unlock it and use it. Levelling alone
   grants nothing but the right to train.
-- **(proposed)** **Perks at 1.0**: four for each class, all passive. Once
-  trained, a perk works for good on numbers the fight already has, on top
-  of what the attributes give (the limits on damage, speed, movement and
-  stamina above are the attributes' own): Second Wind's 35% is on the rate
-  Agility gives, and Long Wind's 25 on the stamina Agility gives. The price
-  rises with the level a perk needs: 150 coin at level 2, 550 at 4, 1,100
-  at 6 and 2,800 at 9. A
-  cleared first layer reaches about level 6 and pays for the first three; a
-  cleared second about level 10 and the fourth. The class's two skills
-  (below) are learned from the same list, between the perks.
+- **(proposed)** **Perks at 1.0**: twelve for each class, all passive, of
+  which a character learns eight at most. The first four come at levels 2,
+  4, 6 and 9. Each moves a number the fight already has, on top of what the
+  attributes give (the limits on damage, speed, movement and stamina above
+  are the attributes' own), and each has a **rule** besides: something it
+  does when something happens. The price rises with the level a perk needs:
+  150 coin at level 2, 550 at 4, 1,100 at 6 and 2,800 at 9. A cleared first
+  layer reaches about level 6 and pays for the first three; a cleared
+  second about level 10 and the fourth. The class's two skills (below) are
+  learned from the same list, between the perks.
 
   | Class | Perk | Level | Price | Effect |
   |---|---|---|---|---|
-  | Barbarian | Thick Hide | 2 | 150 | 15% more maximum health |
-  | Barbarian | Heavy Hands | 4 | 550 | 12% more damage with melee weapons and bare hands |
-  | Barbarian | Second Wind | 6 | 1,100 | Stamina comes back 35% faster |
-  | Barbarian | Bulwark | 9 | 2,800 | A blocked blow lets 40% less of its damage through |
-  | Ranger | Steady Aim | 2 | 150 | 12% more damage with bows |
-  | Ranger | Fleet Foot | 4 | 550 | Walks and runs 8% faster |
-  | Ranger | Quick Draw | 6 | 1,100 | Draws and looses a bow 12% faster |
-  | Ranger | Long Wind | 9 | 2,800 | 25 more maximum stamina |
-  | Mage | Deep Well | 2 | 150 | 25% more maximum mana |
-  | Mage | Quick Tongue | 4 | 550 | Casts with a staff or wand 12% faster |
-  | Mage | Wellspring | 6 | 1,100 | Mana comes back 50% faster |
-  | Mage | Arcane Mastery | 9 | 2,800 | 15% more damage with staves and wands |
-  | Monk | Stone Body | 2 | 150 | 12% more maximum health |
-  | Monk | Open Palm | 4 | 550 | 10% more damage with melee weapons and bare hands |
-  | Monk | Light Step | 6 | 1,100 | Walks and runs 6% faster |
-  | Monk | Unmoved | 9 | 2,800 | A blocked blow lets 35% less of its damage through |
-  | Apprentice | Hard Knocks | 2 | 150 | 12% more maximum health |
-  | Apprentice | By Rote | 4 | 550 | 8% more damage with every kind of weapon |
-  | Apprentice | Long Hours | 6 | 1,100 | Stamina and mana come back 30% faster |
-  | Apprentice | Masterpiece | 9 | 2,800 | 12% more damage with every kind of weapon |
-  | Necromancer | Grave Cold | 2 | 150 | 15% more maximum health |
-  | Necromancer | Last Rites | 4 | 550 | What it raises fights on for 5 more seconds |
-  | Necromancer | Black Well | 6 | 1,100 | 30% more maximum mana |
-  | Necromancer | Black Tongue | 9 | 2,800 | 15% more damage with staves and wands |
-  | Swashbuckler | Sea Legs | 2 | 150 | Walks and runs 6% faster |
-  | Swashbuckler | Cut and Thrust | 4 | 550 | 10% more damage with melee weapons and bare hands |
-  | Swashbuckler | Full Sails | 6 | 1,100 | 25 more maximum stamina |
-  | Swashbuckler | Turned Blade | 9 | 2,800 | A blocked blow lets 35% less of its damage through |
-  | Rogue | Soft Soles | 2 | 150 | Walks and runs 7% faster |
-  | Rogue | Knife Work | 4 | 550 | 10% more damage with melee weapons and bare hands |
-  | Rogue | Catch Breath | 6 | 1,100 | Stamina comes back 30% faster |
-  | Rogue | Strong Brew | 9 | 2,800 | 25% more spell power, and so poison that much stronger |
+  | Barbarian | Thick Hide | 2 | 150 | 15% more maximum health. A blow that takes a tenth of your health makes your next one 25% harder |
+  | Barbarian | Heavy Hands | 4 | 550 | 12% more damage with melee weapons and bare hands. Heavy blows leave the enemy bleeding |
+  | Barbarian | Second Wind | 6 | 1,100 | Stamina comes back 35% faster. Breaking an enemy's footing gives back 12 stamina |
+  | Barbarian | Bulwark | 9 | 2,800 | A blocked blow lets 40% less of its damage through, for a third of your stamina at most, and makes your next blow 15% harder |
+  | Ranger | Steady Aim | 2 | 150 | 12% more damage with bows. 30% more to an enemy at full health |
+  | Ranger | Fleet Foot | 4 | 550 | Walks and runs 8% faster. A dodge makes your next hit 20% harder |
+  | Ranger | Quick Draw | 6 | 1,100 | Draws and looses a bow 12% faster. A kill quickens you by 25% for 2 seconds |
+  | Ranger | Long Wind | 9 | 2,800 | 25 more maximum stamina. An arrow into a staggered enemy gives its stamina back |
+  | Mage | Deep Well | 2 | 150 | 25% more maximum mana. With more than three quarters of it left, spells deal 15% more |
+  | Mage | Quick Tongue | 4 | 550 | Casts with a staff or wand 12% faster. A kill by magic quickens you by 20% for 2 seconds |
+  | Mage | Wellspring | 6 | 1,100 | Mana comes back 50% faster. A blow dodged gives back 10 mana |
+  | Mage | Arcane Mastery | 9 | 2,800 | 15% more damage with staves and wands. Bolts chill what they strike for 2 seconds |
+  | Monk | Stone Body | 2 | 150 | 12% more maximum health. A parry wards you for 6% of your health |
+  | Monk | Open Palm | 4 | 550 | 10% more damage with melee weapons and bare hands. The third blow of a chain hurls its mark, and it slams into what it meets |
+  | Monk | Light Step | 6 | 1,100 | Walks and runs 6% faster. A blow dodged quickens you by 20% for 3 seconds |
+  | Monk | Unmoved | 9 | 2,800 | A blocked blow lets 35% less of its damage through, for a third of your stamina at most. A sixth of it goes into your next swing |
+  | Apprentice | Hard Knocks | 2 | 150 | 12% more maximum health. Being hurt makes your skills ready a second sooner |
+  | Apprentice | By Rote | 4 | 550 | 8% more damage with every kind of weapon. Every fourth hit in a row deals 40% more |
+  | Apprentice | Long Hours | 6 | 1,100 | Stamina and mana come back 30% faster. A kill with your own weapon gives back 8 of each |
+  | Apprentice | Masterpiece | 9 | 2,800 | 12% more damage with every kind of weapon. A Master Stroke that kills is ready again in 2 seconds |
+  | Necromancer | Grave Cold | 2 | 150 | 15% more maximum health. When any of the raised fall or are unbound, 5% of your health comes back |
+  | Necromancer | Last Rites | 4 | 550 | What you raise fights on for 5 more seconds. One whose time runs out bursts, half as hard as unbound |
+  | Necromancer | Black Well | 6 | 1,100 | 30% more maximum mana. A kill by the raised gives you 10 mana |
+  | Necromancer | Black Tongue | 9 | 2,800 | 15% more damage with staves and wands. Bolts poison whoever bears your Death Mark, and hit them 25% harder |
+  | Swashbuckler | Sea Legs | 2 | 150 | Walks and runs 6% faster. A dodge does not break the chain |
+  | Swashbuckler | Cut and Thrust | 4 | 550 | 10% more damage with melee weapons and bare hands. The third blow of a chain leaves the enemy bleeding |
+  | Swashbuckler | Full Sails | 6 | 1,100 | 25 more maximum stamina. A parry gives back 15 stamina |
+  | Swashbuckler | Turned Blade | 9 | 2,800 | A blocked blow lets 35% less of its damage through. A parry quickens you by 25% for 2 seconds |
+  | Rogue | Soft Soles | 2 | 150 | Walks and runs 7% faster. Killing one who had not noticed you rouses no one |
+  | Rogue | Knife Work | 4 | 550 | 10% more damage with melee weapons and bare hands. 60% more from behind |
+  | Rogue | Catch Breath | 6 | 1,100 | Stamina comes back 30% faster. An enemy dead of poison gives you 20 stamina |
+  | Rogue | Strong Brew | 9 | 2,800 | 25% more spell power: a stronger poison. An enemy with all the poison it can hold is chilled |
 
-  The Barbarian's make a heavy hitter harder to bring down, the Ranger's
-  are for the bow and the legs, the Mage's are all magic, and the Monk's,
-  like the Barbarian's but a little less of each, keep a tank standing and
-  moving whether it fights with the staff or its fists.
+  The Barbarian's break footing and bleed, and pay for being hit; the
+  Ranger's are for the first shot, the distance and the quick step; the
+  Mage's for the cold and a full well; the Monk's for the parry and the
+  store it fills. The Apprentice's are for one weapon used well, the
+  Necromancer's for the raised, the Swashbuckler's for the finisher and the
+  Rogue's for the unseen blow and the poison after it.
+- **(proposed)** **Picks**: at levels 11, 14, 17 and 20 a class has two perks
+  side by side, and a character learns **one of the two**. The other is then
+  closed for the rest of the run, and the trainer asks for a second press
+  before it is so. They cost 4,000, 6,500, 10,000 and 15,000 coin. They move
+  no number of their own: each is a rule, and each pair is two ways to play
+  what the class already does.
+
+  | Class | Level | One | Or the other |
+  |---|---|---|---|
+  | Barbarian | 11 | **Earthshaker**: A heavy blow that breaks footing shakes everyone within 3 tiles | **Butcher**: Killing a bleeding enemy heals 8% of your health |
+  | Barbarian | 14 | **Drumbeat**: Staggering an enemy makes your skills ready a second sooner and gives back 8 stamina, once a second | **Blood Price**: Below half health your skills cost nothing |
+  | Barbarian | 17 | **Last Stand**: A blow that would kill leaves you at 1 health, warded. Once every 90 seconds | **Executioner**: Staggered enemies below a third of their health die to any blow, but for bosses |
+  | Barbarian | 20 | **Avalanche**: A Whirl that strikes three or more is ready again in 2 seconds, and gives its stamina back | **Red Mist**: Each bleeding enemy near you makes you 6% quicker and your blows 6% harder, to 24% |
+  | Ranger | 11 | **Barbed Arrows**: Arrows leave the enemy bleeding | **Carry Through**: An arrow that kills flies on into the next enemy |
+  | Ranger | 14 | **Pinning Shot**: Arrows chill what they strike for 1.5 seconds | **Quarry**: An arrow into an elite or a boss at full health leaves a Death Mark for 8 seconds |
+  | Ranger | 17 | **Full Quiver**: Volley looses five arrows | **Through and Through**: A Piercing Shot hits 50% harder for each enemy it has gone through |
+  | Ranger | 20 | **Stillness**: After a second and a half standing still, your next arrow goes through everyone, half as hard again | **Skirmisher**: A blow dodged looses an arrow at whoever struck |
+  | Mage | 11 | **Shatter**: A chilled enemy bursts as it dies | **Glass Skin**: A third of what a blow would cost you is paid in mana |
+  | Mage | 14 | **Echo**: Every fifth bolt is cast twice | **Overchannel**: The less mana you have, the harder your spells, to 30%. With none left, bolts cost health instead |
+  | Mage | 17 | **Afterimage**: Blink leaves a Nova where you stood, a third as hard | **Deep Freeze**: Nova chills for 4 seconds. Those already chilled it staggers, and hits half as hard again |
+  | Mage | 20 | **Spellstorm**: A skill makes your next three bolts free, and quickens you by 25% for 3 seconds | **Still Waters**: After a second and a half standing still, a bolt's blast is twice as wide |
+  | Monk | 11 | **Returning Tide**: A shot you parry flies back at whoever loosed it | **Rooted**: After a second and a half standing still, a block costs half the stamina |
+  | Monk | 14 | **Hundred Hands**: Every hit makes Palm Strike ready 0.3 seconds sooner, and gives back 3 stamina | **Pressure Point**: Palm Strike leaves a Death Mark for 8 seconds |
+  | Monk | 17 | **Falling Stones**: An enemy slammed bursts the ground, and all near it are struck | **Empty Vessel**: As Iron Body ends, half of what it holds heals you |
+  | Monk | 20 | **Perfect Moment**: A parry makes Palm Strike ready, and your next blow 40% harder. Once every 6 seconds | **Mountain**: Whoever strikes you in Iron Body loses their footing |
+  | Apprentice | 11 | **Measured Blow**: A Master Stroke against the staggered lands half as hard again, and gives its stamina back | **Opening Move**: A Master Stroke on an enemy at full health lands half as hard again, and staggers it |
+  | Apprentice | 14 | **Muscle Memory**: A skill quickens you by 25% for 3 seconds | **Unbroken**: 20% more damage once 5 seconds have passed since you were last hurt |
+  | Apprentice | 17 | **Echoing Stroke**: A Master Stroke lands again a moment later, half as hard | **Wide Lesson**: A Master Stroke bursts where it lands |
+  | Apprentice | 20 | **Flow State**: Every hit makes Second Nature last half a second longer, to 3 seconds more, and quickens you by 25% | **Perfected**: A Master Stroke leaves a Death Mark for 5 seconds, and kills outright below a quarter of health. Not bosses |
+  | Necromancer | 11 | **Legion**: One more of the raised may stand, and your kills rise half again as often | **Champion**: Only one may stand, with three times the health and blows three times as hard |
+  | Necromancer | 14 | **Blood Tithe**: A quarter of what the raised deal heals you | **Grave Rot**: The blows of the raised poison |
+  | Necromancer | 17 | **Scapegoat**: A blow that would kill you fells one of the raised instead. Once every 60 seconds | **No Rest**: Whatever Unbind kills rises, as long as there is room for it |
+  | Necromancer | 20 | **Second Burial**: One of those you unbind gets up once more, with half its health | **Procession**: Each kill by the raised keeps all of them up 5 seconds longer |
+  | Swashbuckler | 11 | **Duellist**: 20% more damage with only one enemy near | **Brawler**: 6% more damage for each enemy close to you, to 24% |
+  | Swashbuckler | 14 | **Dirty Fighting**: The third blow of a chain staggers a bleeding enemy | **Flourish**: A kill by the third blow of a chain makes Lunge ready, and gives back 15 stamina |
+  | Swashbuckler | 17 | **Quick Reply**: A blow dodged makes Lunge ready, and your next blow 30% harder. Once every 5 seconds | **Blade Dance**: En Garde answers everyone who strikes in its second, not only the first |
+  | Swashbuckler | 20 | **Showstopper**: A kill by the third blow of a chain staggers everyone within 3 tiles | **Thousand Cuts**: Every hit on a bleeding enemy opens the wound further |
+  | Rogue | 11 | **Festering**: Poison bites the staggered three times as hard | **Twist the Knife**: 15% more damage to the poisoned |
+  | Rogue | 14 | **Vanish**: Falling below three tenths of your health, all but bosses lose you for 2 seconds. Once every 45 seconds | **Opportunist**: After a blow dodged, your next blow counts as one on the unaware, and is 25% harder |
+  | Rogue | 17 | **Chain of Shadows**: Killing one who had not noticed you makes Shadowstep ready | **Plague Bearer**: Coup de Grace leaves two doses of poison in everyone within 2 tiles |
+  | Rogue | 20 | **Assassin**: A blow on the unaware below half health kills, but for bosses | **Long Goodbye**: Poison builds to eight doses |
+
+- **(proposed)** **What the rules share.** The rules make and use the same
+  few states, whoever's they are, so that perks, enchants and skills find
+  combinations of their own (docs/DESIGN.md, 2):
+  - **Edge**: the next blow, shot or bolt to land deals a share more, and is
+    then without it. It adds up to 60% and lasts 4 seconds. A swing that
+    strikes several gives it to all of them. It adds with the enchants'
+    shares and does not multiply them.
+  - **Quickened**: attacks and casts are faster for a moment, by the best of
+    what is up, never the sum, and 30% at most.
+  - **Ward**: takes harm in place of health, up to a fifth of maximum
+    health, and is gone after 6 seconds.
+  - **Bleeding**: works as poison does, but off the weapon's damage. Each
+    dose takes 3% of it a second, up to three doses, for 5 seconds. It is
+    no blow: armour does not turn it and nothing answers it.
+  - **Chilled**: an enemy moves, winds up and recovers 30% slower, a
+    sub-boss or a boss 10%.
+  - A **row** of hits is those with less than 4 seconds between them.
+  - A Death Mark a rule leaves is the same mark, and there is still only one.
+- **(proposed)** **Nothing a rule does sets off another.** A rule answers what
+  the player does or is done to: a blow, a kill, a block, a dodge. A burst,
+  a shake, bleeding or an echo that a rule causes answers to no rule and no
+  enchant, though what it kills is the player's kill. A rule that gives
+  something back has a wait of its own, which outlasts a death.
+- **(proposed)** **What the rules are worth**, measured over a minute's fight
+  with four enemies at a time on the twelfth floor (`shop.rs`,
+  `what_the_rules_are_worth_table`), against the same character without
+  them: the first four together deal 7 to 17% more, or cost 5 to 25% less
+  health, or some of each. The Necromancer's give least there, since that
+  fighter spends the raised as soon as it can. A pick is up to 20% more
+  damage or up to 30% less health lost. Some are worth nothing in such a
+  fight by design: Duellist wants one enemy, Quarry a boss, Unbroken a
+  player who is seldom hit.
+- **(proposed)** **A guard that holds.** A block costs 1.35 times the blow in
+  stamina, which from about the fifth floor is more than anyone has. With
+  Bulwark or Unmoved it costs a third of maximum stamina at most.
 - **(proposed)** **Skills at 1.0**: two for every class, each done on
   a key and then waited for. They are this project's own: the class ideas
   document has none. A skill is learned from the trainer exactly as a perk
@@ -2142,6 +2223,9 @@ once, and leaves the character stronger for some minutes after.
     attack is made), else half a second, before the picture is taken from
     where the player then stands. How a skill looks and sounds is in
     section 4.8.
+    `--perks first` or `second` starts at level 20 with everything the
+    class can learn trained, taking that one of each two that close one
+    another.
 - Three classes at 1.0: **Barbarian, Ranger, Mage**. **(proposed)** One per
   attack kind: Barbarian for melee, Ranger for ranged, Mage for magic.
   **(proposed)** Five more from the class ideas document are in beside
@@ -2401,7 +2485,9 @@ once, and leaves the character stronger for some minutes after.
   from before lanterns, with fourteen, reads as it always did, and the
   version is unchanged. What is trained is written by each perk's or
   skill's key (`trained = thick-hide whirl heavy-hands`), so the trainer's
-  lists can grow or change their order. **(proposed)** The skills' keys
+  lists can grow or change their order. A perk of a pick is written the same way;
+  if a file has both of a pair, the first of the trainer's list counts.
+  **(proposed)** The skills' keys
   are `whirl`, `war-cry`, `volley`, `piercing-shot`, `nova` and `blink`,
   and a skill read back goes on its own key, Z or X, as it was. A save
   from before, which wrote each perk's place in
@@ -2423,7 +2509,7 @@ once, and leaves the character stronger for some minutes after.
   its gates, levers, barred doors and traps too.
 - On the command line, asking for a class, a place to start or something
   to start with (`--class`, `--trait`, `--specialty`, `--depth`, `--pos`,
-  `--town`, `--xp`, `--skills`, `--use-skill`, `--meet`, `--rested`,
+  `--town`, `--xp`, `--skills`, `--perks`, `--use-skill`, `--meet`, `--rested`,
   `--coins`, `--loot`, `--waystone`, `--light`, `--explored`, `--reveal`,
   `--open-doors`) skips both screens and begins that run at once as a new
   character, saved like any other.
@@ -3233,7 +3319,7 @@ to hold every one, in the order they are declared. All of it is in
 | Keeper | `shop.rs`, `Keeper::def` | One of the townsfolk who trade, and their row: name, a few words on their trade, the heading over their goods, what share of its worth they pay for a thing or that they will not take it, what they say then, their markup, and what they lay out. Then who they will trade with (`trades_with` in `black_market.rs`), and someone to stand in [Town] for them (`town.rs`), with a model. |
 | Potion or other consumable | `items.rs`, `Consumable::def` | A kind and its row: name, key, worth, what it says it does. Then the one class that can use it if it is not for all, what using it does (`potions.rs`, or `world.rs` for what is thrown), a model, an icon, and where it is found and sold. |
 | Lasting effect | `poison.rs`, `Lasting::def` | A kind and its row: how long the first dose lasts, what each more adds, the longest it runs, how many doses it grows by, how often it takes its toll. Then whatever gives a dose of it (`Ails::dose`), its tint in `anim.rs` and its sounds. |
-| Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects. And the sigil's picture. The class screen has room for six lines to a class, the perks and the skills together, with the row of weapons under them for a class that picks one to specialise in. |
+| Trained perk | `training.rs`, a `PerkDef` in its class's list | One row: key, name, what it says, sigil, level, price, effects, and the rules it brings to the fight (`combat/rules.rs`: when, what, how often). What no rule can say is a `Twist`, asked for by name where it does its work. Two rows at one level are a pick. And the sigil's picture. The class screen has room for six lines to a class, the perks to level 9 and the skills together, with the row of weapons under them for a class that picks one to specialise in. |
 | Skill | `skills.rs`, `Skill::def` | A kind and its row: name, what it says, key, cost in stamina or mana, cooldown, what it needs in hand, windup and recovery, sigil. Then what it does as it lands, its arm in `Combat::land_skill`, which the compiler lists (the later classes' skills are each written in their class's own file under `combat/`), and its arm in `Combat::lacking` if it is done to someone; a row in its class's training list (`training.rs`) with its save key, level and price; the sigil's picture, which is its well on the HUD too; its sounds, its arms in `skill_started_cue` and `skill_landed_cue` in `sound/mod.rs`, which the compiler lists; and its motion in the hand in `moves/` (`skill_overlay`, or the melee, bow or staff pose it changes), which the compiler does not list, since a skill with no motion of its own is left at the weapon's. Each class has one skill to a key. |
 | Particle effect | `particles.rs`, `Effect::def` | A kind and its row: how many flecks, how fast, how far they spread and from how wide a place, gravity, drag, life, size, shape, whether they gather out of nothing, three colours, whether they are lit or glow, and whether they lie on the floor or are gone when they reach it. Then whatever sets it off, with one call to `Particles::burst`: an event of the fight in `particles/hooks.rs`, or anywhere else that has the world. |
 | Stratum | `strata.rs`, `Stratum::def` | A kind and its row: name, the stone of its passages (three walls and three floors that fit beside each other, a ceiling, a tint, whether beams cross it), its ambient, fog and torch colours, how often a room was each thing, and its litter. Then the texture layers it names, and its column in each enemy's `share` (`bestiary.rs`). |

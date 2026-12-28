@@ -31,14 +31,19 @@ with several of each is one the player finds.
 
 | State | Made by | Cashed in by | Room for more |
 |---|---|---|---|
-| Staggered | Sundering, a parry, War Cry, heavy blows, Feint | Cruel, the stagger bonus | Little: this is the model |
-| Unaware | Smoke Bomb, Shadowstep, distance | Ambush | No melee weapon carries Ambush |
-| Poisoned | A Rogue's blade, a Venom Vial | Coup de Grace, Contagion | Only a Rogue makes it |
-| Death Marked | Death Mark | More damage, raising, Contagion | Only a Necromancer makes it |
-| Just blocked | The guard | Thorns, Resolve | Nothing for the blow after it |
-| Just dodged | The dodge | Slipstream, Feint | Nothing for the blow after it |
-| Low health | Being hit | Berserk | One payoff |
-| Standing still | Choosing to | Steady | One payoff |
+| Staggered | Sundering, a parry, War Cry, heavy blows, Feint, Opening Move, Dirty Fighting, Deep Freeze, Showstopper | Cruel, the stagger bonus, Drumbeat, Executioner, Measured Blow, Long Wind, Festering | None: this is the model |
+| Unaware | Smoke Bomb, Shadowstep, distance, Vanish, Opportunist | Ambush, Assassin, Chain of Shadows | A maker that is not a Rogue |
+| Poisoned | A Rogue's blade, a Venom Vial, Plague Bearer, Black Tongue, Grave Rot | Coup de Grace, Contagion, Twist the Knife, Strong Brew | Little |
+| Bleeding | Heavy Hands, Cut and Thrust, Barbed Arrows | Butcher, Red Mist, Dirty Fighting, Thousand Cuts, Contagion | No gear makes it |
+| Chilled | Arcane Mastery, Pinning Shot, Strong Brew, Deep Freeze | Shatter, Deep Freeze, and whoever parries or dodges | Only magic cashes it in |
+| Death Marked | Death Mark, Quarry, Pressure Point, Perfected | More damage, raising, Contagion, Black Tongue | One payoff outside the Necromancer |
+| Edge | Thick Hide, Bulwark, Fleet Foot | The next blow: best on one that strikes many | No gear makes it |
+| Quickened | Light Step, Turned Blade, Quick Draw, Quick Tongue, Muscle Memory, Flow State, Red Mist | Flurry, whatever counts hits | Little |
+| Ward | Stone Body, Last Stand | Berserk: low, and not dead of it | Two makers |
+| Just blocked | The guard | Thorns, Resolve, Bulwark, Unmoved | Little |
+| Just dodged | The dodge | Slipstream, Feint, Wellspring, Light Step, Fleet Foot, Skirmisher, Opportunist, Quick Reply | Little |
+| Low health | Being hit | Berserk, Blood Price, Vanish | Two classes |
+| Standing still | Choosing to | Steady, Stillness, Still Waters, Rooted | Little |
 
 When looking for the next thing to make, start from the last column.
 
@@ -49,6 +54,9 @@ When looking for the next thing to make, start from the last column.
   modifier.
 - Something that answers a moment is a field of `Gear` (`enchants.rs`), and
   says so with `Event::Proc` when it does its work.
+- A passive that answers a moment is a `Rule` (`combat/rules.rs`): when, what,
+  how often. What it leaves behind is one of the states above, so that the
+  next thing made can use it. Only what no rule can say is a `Twist`.
 - Nothing keeps a multiplier of its own on the side.
 
 This is what makes links nobody planned. Spell power drives a staff, the magic
@@ -86,6 +94,10 @@ to what suits the class, and leaves out what only another class could use.
 Nothing sets itself off, and what an action gives back is less than what it
 costs. No skill strengthens the player for as long as the shortest wait for it.
 A strong combination is strong for a moment, or for a price.
+
+What a rule does never sets off a rule. Moments are told only of what the player
+does and what is done to them, and a rule that gives something back waits before
+it gives again.
 
 ## 8. If it works, it shows
 
