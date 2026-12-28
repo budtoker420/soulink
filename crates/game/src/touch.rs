@@ -111,6 +111,11 @@ impl World {
             pointed,
             switch: false,
         };
+        // Over a run, or over the characters screen.
+        if self.pause.open {
+            let row = On::Row(self.pause.selected());
+            return on(Screen::Pause, Some(row), None);
+        }
         match self.session.menu {
             Some(Menu::Characters) => {
                 let s = &self.session.characters;
@@ -133,10 +138,6 @@ impl World {
                 };
             }
             None => {}
-        }
-        if self.pause.open {
-            let row = On::Row(self.pause.selected());
-            return on(Screen::Pause, Some(row), None);
         }
         let counter = |s: &shop_ui::ShopScreen| {
             on(

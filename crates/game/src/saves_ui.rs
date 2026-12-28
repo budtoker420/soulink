@@ -12,16 +12,19 @@
 //! enemies it has slain and how long ago it was played. A character whom
 //! death is not the end of has [`NO_PERMADEATH`] in small letters after its
 //! name; the others, who are the rule, have nothing. The list scrolls when
-//! it does not fit. Under it two plates: New character and Quit. The status
-//! bar says more of what is selected or under the mouse, and asks before a
-//! character is deleted.
+//! it does not fit, with the wheel or its buttons. Under it three plates:
+//! New character, Settings and Quit. The status bar says more of what is
+//! selected or under the mouse, and asks before a character is deleted.
 //!
-//! Up and Down run through the characters and then the two plates; Enter
-//! takes what is selected. Delete or X asks to delete the character
-//! selected; Enter then deletes it, Escape or a move keeps it. A click
-//! picks something; a second click on it takes it. The selected
-//! character's row has a small delete mark at its end that asks the same,
-//! and deletes on a second click. Escape never leaves the screen.
+//! Up and Down run through the characters and then the plates, and round
+//! again; Enter takes what is selected. Delete or X asks to delete the
+//! character selected; Enter then deletes it, Escape or a move keeps it. A click on a
+//! plate takes it; one on a character picks them, and a second takes them.
+//! The selected character's row has a small delete mark at its end that asks
+//! the same, and deletes on a second click, but not on one that comes so
+//! soon that it is the first's double. Escape never leaves the screen.
+//!
+//! It comes up on the character last played ([`SavesScreen::opened`]).
 //!
 //! Drawn in the town screens' frame ([`TownFrame`]) over the town, darkened.
 //! Input handling is pure ([`SavesScreen::update_input`] over a
@@ -42,7 +45,7 @@ use crate::{
     save::{SaveId, Summary, Where},
     shop_ui::{
         ListLayout, Notice, TownFrame, draw_hover, draw_price, draw_selection, max_scroll,
-        price_width, scroll_to_show,
+        price_width, scroll_to_show, wheel_scroll,
     },
     trim,
 };
@@ -57,18 +60,24 @@ pub enum SavesChoice {
     /// Delete this character for good. The player has already confirmed
     /// it. The screen stays up; the next tick's list is without it.
     Delete(SaveId),
+    /// Change the settings.
+    Settings,
     /// End the game.
     Quit,
 }
 
 /// What the selection, the mouse or the status bar can rest on: a saved
-/// character by its index in the list, or one of the two plates under it.
+/// character by its index in the list, or one of the plates under it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pick {
     Save(usize),
     New,
+    Settings,
     Quit,
 }
+
+/// The plates under the list, from the left.
+const PLATES: [Pick; 3] = [Pick::New, Pick::Settings, Pick::Quit];
 
 impl Pick {
     /// The same pick in a list of `n` saves: a save past the end becomes
@@ -81,25 +90,21 @@ impl Pick {
         }
     }
 
-    /// Its place in the run the keyboard goes through: the saves, then New,
-    /// then Quit.
+    /// Its place in the run the keyboard goes through: the saves, then the
+    /// plates.
     fn index(self, n: usize) -> usize {
         match self {
             Pick::Save(i) => i,
             Pick::New => n,
-            Pick::Quit => n + 1,
+            Pick::Settings => n + 1,
+            Pick::Quit => n + 2,
         }
     }
 
     /// The pick at place `i` of that run.
     fn at(i: usize, n: usize) -> Pick {
-        if i < n {
-            Pick::Save(i)
-        } else if i == n {
-            Pick::New
-        } else {
-            Pick::Quit
-        }
+        i.checked_sub(n)
+            .map_or(Pick::Save(i), |plate| PLATES[plate])
     }
 }
 
@@ -222,6 +227,10 @@ pub(crate) fn delete_question(s: &Summary, lt: Lettering, room: f32) -> String {
     lt.fit(&ask(&name), room)
 }
 
+/// How long after the screen asks, in seconds, a click on the mark deletes:
+/// the second of a double click never does.
+const DELETE_WAIT: f32 = 0.5;
+
 /// The status bar's second line while it asks.
 pub const CONFIRM_LINE: &str = "Enter deletes, Esc keeps, or click the X again";
 
@@ -239,11 +248,12 @@ pub const UNREAD: &str = "Cannot be read";
 
 /// The key hints, and a shorter line for a small window.
 pub const SAVES_HINTS: &str =
-    "Up/Down choose   Enter select   Del/X delete   Click to choose, twice to select";
+    "Up/Down choose   Enter select   Del/X delete   Click a character twice to play";
 pub const SAVES_HINTS_SHORT: &str = "Up/Down choose   Enter select   X delete";
 
 /// The plates' words.
 const NEW_LABEL: &str = "New character";
+const SETTINGS_LABEL: &str = "Settings";
 const QUIT_LABEL: &str = "Quit";
 
 // ---------------------------------------------------------------------------
@@ -273,8 +283,8 @@ const PLAYED_COL: f32 = 120.0;
 const SLAIN_COL: f32 = 80.0;
 const PURSE_COL: f32 = 120.0;
 const COL_GAP: f32 = 16.0;
-/// The two plates under the list, and the air between them and the list.
-const ACTION_W: f32 = 260.0;
+/// The plates under the list, and the air between them and the list.
+const ACTION_W: f32 = 220.0;
 const ACTION_H: f32 = 40.0;
 const ACTION_GAP: f32 = 24.0;
 const ACTIONS_AIR: f32 = 12.0;
@@ -287,8 +297,9 @@ const SUBTITLE_Y: f32 = 62.0;
 pub struct SavesLayout {
     pub frame: TownFrame,
     pub list: ListLayout,
-    /// The New character and Quit plates.
+    /// The New character, Settings and Quit plates.
     pub new: Rect,
+    pub settings: Rect,
     pub quit: Rect,
 }
 
@@ -329,23 +340,25 @@ impl SavesLayout {
         let actions_y = c.bottom() - ACTION_H * k;
         let plate = Rect::new(c.x, c.y, c.w, actions_y - ACTIONS_AIR * k - c.y);
         let list = ListLayout::new(plate, ROW, PITCH, k);
-        let mid = c.center().x;
-        let half_gap = ACTION_GAP / 2.0 * k;
         let (aw, ah) = (ACTION_W * k, ACTION_H * k);
-        let new = Rect::new((mid - half_gap - aw).round(), actions_y, aw, ah);
-        let quit = Rect::new((mid + half_gap).round(), actions_y, aw, ah);
+        let [new, settings, quit] = [-1.0, 0.0, 1.0].map(|i| {
+            let x = c.center().x - aw / 2.0 + i * (aw + ACTION_GAP * k);
+            Rect::new(x.round(), actions_y, aw, ah)
+        });
         Self {
             frame,
             list,
             new,
+            settings,
             quit,
         }
     }
 
-    /// The plate of `pick`, if it is one of the two.
+    /// The plate of `pick`, if it is one of them.
     pub fn action(&self, pick: Pick) -> Option<Rect> {
         match pick {
             Pick::New => Some(self.new),
+            Pick::Settings => Some(self.settings),
             Pick::Quit => Some(self.quit),
             Pick::Save(_) => None,
         }
@@ -428,13 +441,10 @@ impl SavesLayout {
                 Line::Heading(_) => None,
             };
         }
-        if self.new.contains(pos) {
-            Some(SavesHit::Pick(Pick::New))
-        } else if self.quit.contains(pos) {
-            Some(SavesHit::Pick(Pick::Quit))
-        } else {
-            None
-        }
+        PLATES
+            .into_iter()
+            .find(|&p| self.action(p).is_some_and(|r| r.contains(pos)))
+            .map(SavesHit::Pick)
     }
 
     /// The game's name over everything: the arrival banner's lettering made
@@ -457,7 +467,7 @@ impl SavesLayout {
 pub struct SavesInput {
     pub up: bool,
     pub down: bool,
-    /// Left and right move between the two plates.
+    /// Left and right move between the plates.
     pub left: bool,
     pub right: bool,
     /// Enter: take what is selected, or delete once asked.
@@ -470,11 +480,14 @@ pub struct SavesInput {
     pub cursor: Option<Vec2>,
     /// The left button went down this tick.
     pub click: bool,
+    /// Notches the wheel was turned, above 0 towards the top of the list.
+    pub wheel: f32,
 }
 
 impl SavesInput {
     /// The keys the screen reads: the arrows and W/S (A/D), Enter,
-    /// NumpadEnter and E, Delete and X, Escape, and the left mouse button.
+    /// NumpadEnter and E, Delete and X, Escape, the left mouse button and
+    /// the wheel.
     pub fn from_input(input: &InputState) -> Self {
         let any = |keys: &[KeyCode]| keys.iter().any(|&k| input.was_pressed(k));
         Self {
@@ -487,6 +500,7 @@ impl SavesInput {
             back: any(&[KeyCode::Escape]),
             cursor: input.cursor_pos(),
             click: input.mouse_pressed(MouseButton::Left),
+            wheel: input.wheel(),
         }
     }
 }
@@ -498,12 +512,19 @@ pub struct SavesScreen {
     /// Whether the selection has been put on the save played last; until
     /// the screen has seen a save it rests on New.
     placed: bool,
+    /// The save that was, if the game knows it: two saved in one second
+    /// cannot be told apart by when.
+    played: Option<SaveId>,
     /// The first line on show.
     scroll: usize,
+    /// The part of a row the wheel has turned and the list not yet gone.
+    wheel: f32,
     /// What is under the mouse, while the mouse is the latest thing used.
     hovered: Option<Pick>,
     /// The character the screen is asking to delete.
     confirm: Option<SaveId>,
+    /// Seconds since it asked.
+    asked: f32,
     cursor: Option<Vec2>,
     notice: Notice,
     /// The screen size at the last draw, for the mouse in `update`.
@@ -515,9 +536,12 @@ impl Default for SavesScreen {
         Self {
             selected: Pick::New,
             placed: false,
+            played: None,
             scroll: 0,
+            wheel: 0.0,
             hovered: None,
             confirm: None,
+            asked: 0.0,
             cursor: None,
             notice: Notice::default(),
             screen_size: Cell::new((inv::DESIGN_W, inv::DESIGN_H)),
@@ -528,6 +552,16 @@ impl Default for SavesScreen {
 impl SavesScreen {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The screen is put up: the selection goes to `played`, whom the player
+    /// has just been, or without them to the save played last.
+    pub fn opened(&mut self, played: Option<SaveId>) {
+        self.selected = Pick::New;
+        self.placed = false;
+        self.played = played;
+        self.hovered = None;
+        self.confirm = None;
     }
 
     /// What is selected.
@@ -567,7 +601,9 @@ impl SavesScreen {
     /// on the save played last if the screen has not placed it yet.
     fn view(&self, saves: &[Summary], lines: &[Line], visible: usize) -> (Pick, usize) {
         let n = saves.len();
-        let (pick, scroll) = match last_played(saves) {
+        let played = self.played.as_ref();
+        let played = played.and_then(|id| saves.iter().position(|s| s.id == *id));
+        let (pick, scroll) = match played.or_else(|| last_played(saves)) {
             Some(i) if !self.placed => (Pick::Save(i), show_save(0, lines, i, visible)),
             _ => (self.selected.clamp(n), self.scroll),
         };
@@ -593,6 +629,9 @@ impl SavesScreen {
         dt: f32,
     ) -> Option<SavesChoice> {
         self.notice.tick(dt);
+        if self.confirm.is_some() {
+            self.asked += dt;
+        }
         let n = saves.len();
         let ((w, h), shrunk) = fitted(self.screen_size.get(), LEAST);
         let layout = SavesLayout::new(w, h);
@@ -617,37 +656,41 @@ impl SavesScreen {
             self.confirm = None;
         }
 
-        // The keyboard: the saves, then New, then Quit; left and right
-        // between the plates. Any move calls off a question.
+        // The keyboard: the saves, then the plates, and round again; left and
+        // right between the plates. Any move calls off a question.
         if input.up || input.down || input.left || input.right {
             self.confirm = None;
             self.hovered = None;
+            let len = n + PLATES.len();
             let mut at = self.selected.index(n);
             if input.up {
-                at = at.saturating_sub(1);
+                at = (at + len - 1) % len;
             }
             if input.down {
-                at = (at + 1).min(n + 1);
+                at = (at + 1) % len;
+            }
+            if input.left && at > n {
+                at -= 1;
+            }
+            if input.right && at >= n {
+                at = (at + 1).min(len - 1);
             }
             self.selected = Pick::at(at, n);
-            if input.left && self.selected == Pick::Quit {
-                self.selected = Pick::New;
-            }
-            if input.right && self.selected == Pick::New {
-                self.selected = Pick::Quit;
-            }
             if let Pick::Save(i) = self.selected {
                 self.scroll = show_save(self.scroll, &lines, i, visible);
             }
         }
 
-        // The mouse: moving it shows what it is over; a click picks, a
-        // second click takes. The mark asks, and a second click on it
-        // deletes.
+        // The mouse: moving it shows what it is over, as what comes to be
+        // under it when the wheel turns the list does. A click takes a plate
+        // and picks a save, which a second click takes. The mark asks, and a
+        // second click on it deletes.
+        let len = lines.len();
+        let turned = wheel_scroll(&mut self.scroll, &mut self.wheel, input.wheel, visible, len);
         let under = input
             .cursor
             .and_then(|c| layout.hit(c / shrunk, self.scroll, &lines, self.selected));
-        if input.cursor != self.cursor {
+        if turned || input.cursor != self.cursor {
             self.hovered = match under {
                 Some(SavesHit::Pick(p)) => Some(p),
                 Some(SavesHit::Mark(i)) => Some(Pick::Save(i)),
@@ -664,19 +707,20 @@ impl SavesScreen {
                 }
                 Some(SavesHit::Mark(i)) => {
                     let id = &saves[i].id;
-                    if self.confirm.as_ref() == Some(id) {
+                    if self.confirm.as_ref() != Some(id) {
+                        self.ask(id);
+                    } else if self.asked >= DELETE_WAIT {
                         self.confirm = None;
                         return Some(SavesChoice::Delete(id.clone()));
                     }
-                    self.selected = Pick::Save(i);
-                    self.confirm = Some(id.clone());
                 }
                 Some(SavesHit::Pick(p)) => {
                     let was_asking = self.confirm.take().is_some();
                     let again = self.selected == p && !was_asking;
+                    let plate = !matches!(p, Pick::Save(_));
                     self.selected = p;
                     self.hovered = Some(p);
-                    if again {
+                    if again || plate {
                         return self.take(saves);
                     }
                 }
@@ -693,16 +737,23 @@ impl SavesScreen {
         if input.delete
             && let Pick::Save(i) = self.selected
         {
-            self.confirm = Some(saves[i].id.clone());
+            self.ask(&saves[i].id);
         }
         None
     }
 
-    /// Enter, or a second click, on what is selected.
+    /// Asks whether to delete the save selected, which is `id`.
+    fn ask(&mut self, id: &SaveId) {
+        self.confirm = Some(id.clone());
+        self.asked = 0.0;
+    }
+
+    /// Enter or a click on what is selected.
     fn take(&self, saves: &[Summary]) -> Option<SavesChoice> {
         Some(match self.selected {
             Pick::Save(i) => SavesChoice::Continue(saves.get(i)?.id.clone()),
             Pick::New => SavesChoice::New,
+            Pick::Settings => SavesChoice::Settings,
             Pick::Quit => SavesChoice::Quit,
         })
     }
@@ -769,10 +820,11 @@ impl SavesScreen {
             }
         }
 
-        // The two plates under the list.
+        // The plates under the list.
         let body = f.body();
         for (pick, r, label) in [
             (Pick::New, l.new, NEW_LABEL),
+            (Pick::Settings, l.settings, SETTINGS_LABEL),
             (Pick::Quit, l.quit, QUIT_LABEL),
         ] {
             leather_plate(ui, r, k);
@@ -947,6 +999,10 @@ fn status(saves: &[Summary], pick: Pick, now: u64) -> (StatusText, Option<(Strin
             let note = (format!("Played {}", time_ago(now, s.saved_at)), DIM_TEXT);
             ((s.name.clone(), BONE, detail, tag), Some(note))
         }
+        Pick::Settings => {
+            let detail = "Frame rate, screen, mouse, sound and updates".to_string();
+            ((SETTINGS_LABEL.to_string(), GOLD, detail, Vec::new()), None)
+        }
         Pick::Quit => {
             let detail = "Leave the game; every character stays saved".to_string();
             (
@@ -1050,6 +1106,7 @@ mod tests {
             let parts = [
                 ("list", l.list.plate),
                 ("new", l.new),
+                ("settings", l.settings),
                 ("quit", l.quit),
                 ("status", f.status),
                 ("hints", hints),
@@ -1098,6 +1155,10 @@ mod tests {
             assert_eq!(
                 l.hit(new, 0, &lines, first),
                 Some(SavesHit::Pick(Pick::New))
+            );
+            assert_eq!(
+                l.hit(l.settings.center(), 0, &lines, first),
+                Some(SavesHit::Pick(Pick::Settings))
             );
             let quit = l.quit.center();
             assert_eq!(
@@ -1161,7 +1222,7 @@ mod tests {
             assert!(p.line2 + small.height() <= r.bottom());
             // The heading, the plates and the hints.
             assert!(l.name_lettering().width("Soulink") <= f.panel.w - 64.0 * k);
-            for text in [NEW_LABEL, QUIT_LABEL] {
+            for text in [NEW_LABEL, SETTINGS_LABEL, QUIT_LABEL] {
                 assert!(body.width(text) <= l.new.w - 16.0 * k);
             }
             assert!(label.width(NO_CHARACTERS_HINT) <= l.list.plate.w - 16.0 * k);
@@ -1318,38 +1379,49 @@ mod tests {
         let n = saves.len();
         let mut s = SavesScreen::new();
         tick(&mut s, &saves, SavesInput::default());
-        for _ in 0..10 {
+        for _ in 0..3 {
             tick(&mut s, &saves, press(|i| i.up = true));
         }
-        assert_eq!(s.selected(), Pick::Save(0), "up stops at the top");
+        assert_eq!(s.selected(), Pick::Save(0));
         let mut seen = vec![s.selected()];
-        for _ in 0..n + 4 {
+        for _ in 0..n + 3 {
             tick(&mut s, &saves, press(|i| i.down = true));
             seen.push(s.selected());
         }
         let mut want: Vec<_> = (0..n).map(Pick::Save).collect();
-        want.extend([Pick::New, Pick::Quit, Pick::Quit, Pick::Quit, Pick::Quit]);
-        assert_eq!(seen, want, "the saves, then New, then Quit, and no further");
-        // Left and right between the plates; W and S move too.
-        tick(&mut s, &saves, press(|i| i.left = true));
-        assert_eq!(s.selected(), Pick::New);
-        tick(&mut s, &saves, press(|i| i.right = true));
-        assert_eq!(s.selected(), Pick::Quit);
+        want.extend([Pick::New, Pick::Settings, Pick::Quit, Pick::Save(0)]);
+        assert_eq!(seen, want, "the saves, then the plates, and round again");
+        tick(&mut s, &saves, press(|i| i.up = true));
+        assert_eq!(s.selected(), Pick::Quit, "and the other way");
+        // Left and right between the plates, as far as they go; W and S
+        // move too.
+        for want in [Pick::Settings, Pick::New, Pick::New] {
+            tick(&mut s, &saves, press(|i| i.left = true));
+            assert_eq!(s.selected(), want);
+        }
+        for want in [Pick::Settings, Pick::Quit, Pick::Quit] {
+            tick(&mut s, &saves, press(|i| i.right = true));
+            assert_eq!(s.selected(), want);
+        }
         let mut input = InputState::default();
         input.key(KeyCode::KeyW, true);
-        s.update(&saves, &input, DT);
-        assert_eq!(s.selected(), Pick::New);
+        for want in [Pick::Settings, Pick::New] {
+            s.update(&saves, &input, DT);
+            assert_eq!(s.selected(), want);
+        }
 
         // Enter answers for each.
         let enter = press(|i| i.activate = true);
         assert_eq!(tick(&mut s, &saves, enter), Some(SavesChoice::New));
         tick(&mut s, &saves, press(|i| i.down = true));
+        assert_eq!(tick(&mut s, &saves, enter), Some(SavesChoice::Settings));
+        tick(&mut s, &saves, press(|i| i.down = true));
         assert_eq!(tick(&mut s, &saves, enter), Some(SavesChoice::Quit));
+        for _ in 0..2 {
+            tick(&mut s, &saves, press(|i| i.up = true));
+        }
         for i in (0..n).rev() {
             tick(&mut s, &saves, press(|i| i.up = true));
-            if i == n - 1 {
-                tick(&mut s, &saves, press(|i| i.up = true));
-            }
             let out = tick(&mut s, &saves, enter);
             assert_eq!(out, Some(SavesChoice::Continue(saves[i].id.clone())));
         }
@@ -1416,12 +1488,12 @@ mod tests {
             let l = SavesLayout::new(w, h);
             let visible = l.list.visible();
             tick(&mut s, &saves, SavesInput::default());
-            for _ in 0..40 {
+            while s.selected() != Pick::Save(0) {
                 tick(&mut s, &saves, press(|i| i.up = true));
             }
             assert_eq!((s.selected(), s.scroll()), (Pick::Save(0), 0));
             let mut seen = vec![];
-            for _ in 0..saves.len() + 3 {
+            for _ in 0..saves.len() + 2 {
                 if let Pick::Save(i) = s.selected() {
                     seen.push(i);
                     let line = line_of(&all, i).unwrap();
@@ -1436,7 +1508,11 @@ mod tests {
             assert_eq!(seen, (0..saves.len()).collect::<Vec<_>>());
             assert_eq!(s.selected(), Pick::Quit);
             assert_eq!(s.scroll(), all.len() - visible);
-            // And back up.
+            // Round to the top, and back.
+            tick(&mut s, &saves, press(|i| i.down = true));
+            assert_eq!((s.selected(), s.scroll()), (Pick::Save(0), 0));
+            tick(&mut s, &saves, press(|i| i.up = true));
+            assert_eq!(s.selected(), Pick::Quit);
             for _ in 0..saves.len() + 2 {
                 tick(&mut s, &saves, press(|i| i.up = true));
             }
@@ -1455,18 +1531,75 @@ mod tests {
     }
 
     #[test]
+    fn the_wheel_turns_the_list_and_leaves_the_choice_alone() {
+        let saves = many(30);
+        let all = lines(&saves);
+        for (w, h) in SIZES {
+            let l = SavesLayout::new(w, h);
+            let end = all.len() - l.list.visible();
+            let mut s = screen_at(w, h, &saves);
+            tick(&mut s, &saves, SavesInput::default());
+            let (chosen, spot) = (s.selected(), l.list.rows[1].center());
+            let turn = |notches: f32| SavesInput {
+                wheel: notches,
+                ..at(spot)
+            };
+            tick(&mut s, &saves, turn(100.0));
+            assert_eq!(s.scroll(), 0, "{w}x{h}");
+            tick(&mut s, &saves, turn(-1.0));
+            assert_eq!(s.scroll(), 3.min(end), "{w}x{h}");
+            // What came to be under the still mouse shows.
+            let under = match all[s.scroll() + 1] {
+                Line::Save(i) => Some(Pick::Save(i)),
+                Line::Heading(_) => None,
+            };
+            assert_eq!(s.hovered(), under, "{w}x{h}");
+            tick(&mut s, &saves, turn(-100.0));
+            assert_eq!(s.scroll(), end, "{w}x{h}");
+            assert_eq!(s.selected(), chosen, "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn it_comes_back_up_on_whoever_was_played() {
+        let mut saves = many(30);
+        let mut s = SavesScreen::new();
+        tick(&mut s, &saves, SavesInput::default());
+        // They rose in level, and the list is in another order.
+        let me = saves[7].id.clone();
+        saves.swap(7, 21);
+        // Another was saved in the same second.
+        saves[2].saved_at = SAMPLE_NOW;
+        saves[21].saved_at = SAMPLE_NOW;
+        s.opened(Some(me));
+        // As drawn before the first tick, and after it.
+        let all = lines(&saves);
+        let visible = SavesLayout::new(1280, 720).list.visible();
+        assert_eq!(s.view(&saves, &all, visible).0, Pick::Save(21));
+        tick(&mut s, &saves, SavesInput::default());
+        assert_eq!(s.selected(), Pick::Save(21));
+        // Gone, or nobody: whoever was played last.
+        for played in [Some(SaveId("gone".into())), None] {
+            s.opened(played);
+            tick(&mut s, &saves, SavesInput::default());
+            assert_eq!(s.selected(), Pick::Save(2));
+        }
+        // With nobody left, New.
+        s.opened(None);
+        tick(&mut s, &[], SavesInput::default());
+        assert_eq!(s.selected(), Pick::New);
+    }
+
+    #[test]
     fn the_list_shrinking_under_the_selection_is_safe() {
         for (w, h) in SIZES {
             let mut saves = many(30);
             let mut s = screen_at(w, h, &saves);
             tick(&mut s, &saves, SavesInput::default());
             // The last save, scrolled to the end; delete it.
-            for _ in 0..32 {
+            while s.selected() != Pick::Save(29) {
                 tick(&mut s, &saves, press(|i| i.down = true));
             }
-            tick(&mut s, &saves, press(|i| i.up = true));
-            tick(&mut s, &saves, press(|i| i.up = true));
-            assert_eq!(s.selected(), Pick::Save(29));
             tick(&mut s, &saves, press(|i| i.delete = true));
             let out = tick(&mut s, &saves, press(|i| i.activate = true));
             assert_eq!(out, Some(SavesChoice::Delete(saves[29].id.clone())));
@@ -1497,7 +1630,7 @@ mod tests {
             assert_eq!((s.selected(), s.scroll()), (Pick::New, 0));
             assert_eq!(s.hovered(), None, "what was under the mouse is gone");
             for input in [
-                press(|i| i.up = true),
+                press(|i| i.left = true),
                 press(|i| i.delete = true),
                 click(row),
                 click(row),
@@ -1544,10 +1677,17 @@ mod tests {
             assert_eq!(s.selected(), Pick::Save(0));
             let out = tick(&mut s, &saves, click(brakka));
             assert_eq!(out, Some(SavesChoice::Continue(saves[0].id.clone())));
-            // The mark asks; a second click on it deletes.
+            // The mark asks; a second click on it deletes, but not as one
+            // of a double click.
             let mark = l.row(row(0)).mark.center();
             assert_eq!(tick(&mut s, &saves, click(mark)), None);
             assert_eq!(s.confirming(), Some(&saves[0].id));
+            for _ in 0..(DELETE_WAIT / DT) as u32 - 2 {
+                assert_eq!(tick(&mut s, &saves, click(mark)), None);
+            }
+            assert_eq!(s.confirming(), Some(&saves[0].id), "still asked");
+            tick(&mut s, &saves, at(mark));
+            tick(&mut s, &saves, at(mark));
             let out = tick(&mut s, &saves, click(mark));
             assert_eq!(out, Some(SavesChoice::Delete(saves[0].id.clone())));
             // A click on the row while asking calls it off, and no more.
@@ -1559,13 +1699,15 @@ mod tests {
             assert_eq!(tick(&mut s, &saves, click(other)), None);
             assert_eq!((s.selected(), s.confirming()), (Pick::Save(1), None));
             // The plates, and the headings and nothing at all.
-            assert_eq!(tick(&mut s, &saves, click(l.new.center())), None);
-            assert_eq!(s.selected(), Pick::New);
-            let out = tick(&mut s, &saves, click(l.new.center()));
-            assert_eq!(out, Some(SavesChoice::New));
-            tick(&mut s, &saves, click(l.quit.center()));
-            let out = tick(&mut s, &saves, click(l.quit.center()));
-            assert_eq!(out, Some(SavesChoice::Quit));
+            for (plate, pick, choice) in [
+                (l.new, Pick::New, SavesChoice::New),
+                (l.settings, Pick::Settings, SavesChoice::Settings),
+                (l.quit, Pick::Quit, SavesChoice::Quit),
+            ] {
+                // One click takes a plate.
+                let out = tick(&mut s, &saves, click(plate.center()));
+                assert_eq!((out, s.selected()), (Some(choice), pick));
+            }
             let heading = l.list.rows[0].center();
             assert_eq!(tick(&mut s, &saves, click(heading)), None);
             assert_eq!(tick(&mut s, &saves, click(Vec2::new(2.0, 2.0))), None);
@@ -1615,8 +1757,11 @@ mod tests {
             assert_eq!(s.selected(), Pick::Save(0), "{size:?}");
             tick(&mut s, &saves, click(l.row(row).mark.center() * k));
             assert_eq!(s.confirming(), Some(&saves[0].id), "{size:?}");
-            for (plate, want) in [(l.new, SavesChoice::New), (l.quit, SavesChoice::Quit)] {
-                tick(&mut s, &saves, click(plate.center() * k));
+            for (plate, want) in [
+                (l.new, SavesChoice::New),
+                (l.settings, SavesChoice::Settings),
+                (l.quit, SavesChoice::Quit),
+            ] {
                 let out = tick(&mut s, &saves, click(plate.center() * k));
                 assert_eq!(out, Some(want), "{size:?}");
             }
@@ -1652,7 +1797,7 @@ mod tests {
                 // Ticked, and on each pick.
                 let mut s = s;
                 tick(&mut s, saves, SavesInput::default());
-                for _ in 0..saves.len() + 2 {
+                for _ in 0..saves.len() + 3 {
                     tick(&mut s, saves, press(|i| i.down = true));
                     let mut ui = Ui::new(w, h);
                     s.draw(&mut ui, saves, SAMPLE_NOW);
@@ -1690,6 +1835,10 @@ mod tests {
             "{detail}"
         );
         assert_eq!(status(&saves, Pick::New, SAMPLE_NOW).0.0, NEW_LABEL);
+        assert_eq!(
+            status(&saves, Pick::Settings, SAMPLE_NOW).0.0,
+            SETTINGS_LABEL
+        );
         assert_eq!(status(&saves, Pick::Quit, SAMPLE_NOW).0.0, QUIT_LABEL);
         // Past the end of the list it falls back to New.
         assert_eq!(status(&[], Pick::Save(2), SAMPLE_NOW).0.0, NEW_LABEL);

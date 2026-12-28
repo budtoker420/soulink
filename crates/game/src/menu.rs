@@ -25,11 +25,11 @@
 
 use std::mem::{Discriminant, discriminant};
 
-use engine::{InputState, KeyCode, Ui};
+use engine::{Color, InputState, KeyCode, Ui};
 
 use crate::{
     class_ui::{self, ClassChoice, ClassInfo, ClassScreen},
-    inventory_ui::{Rect, SELECT},
+    inventory_ui::{DIM_TEXT, Rect, SELECT},
     items::Class,
     rng::Rng,
     run::Run,
@@ -49,8 +49,14 @@ const SEED_SALT: u64 = 0xDEAD;
 /// Gets the newer release the screens before a run tell of. Neither screen
 /// has a use for it.
 const UPDATE_KEY: KeyCode = KeyCode::KeyU;
-/// Word of a newer release, up from the design's bottom: the last line in
-/// the panel, under all that either screen has.
+/// The game's version, as the player is told it.
+pub(crate) const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+/// How long a screen before a run is up, in seconds, before it takes a
+/// click: the second of a double click on the one before it is not for what
+/// has come up under the mouse, such as a run to begin.
+const CLICK_WAIT: f32 = 0.3;
+/// Word of a newer release or else the version, up from the design's bottom:
+/// the last line in the panel, under all that either screen has.
 const UPDATE_UP: f32 = 27.0;
 
 /// The seed of the run after the one that took `seed`: each is made from
@@ -89,6 +95,15 @@ fn update_line(f: &TownFrame, line: &str) -> (String, Rect) {
     (text, r)
 }
 
+/// Draws `line` there, on the screen of `menu`.
+pub(crate) fn draw_line(ui: &mut Ui, menu: Menu, color: Color, line: &str) {
+    ui.at_least(menu.least(), |ui| {
+        let f = TownFrame::new(ui.width(), ui.height());
+        let (text, r) = update_line(&f, line);
+        f.label().draw(ui, r.x, r.y, color, &text);
+    });
+}
+
 /// What lasts from one run to the next while the game is open: the saves,
 /// which of them the run being played is kept in, and the screens before a
 /// run.
@@ -106,6 +121,8 @@ pub struct Session {
     lock: Option<Lock>,
     /// The screen that is up, if one is. The world behind it is scenery.
     pub menu: Option<Menu>,
+    /// Seconds until it takes a click.
+    click_wait: f32,
     pub characters: SavesScreen,
     pub classes: ClassScreen,
     /// The saved characters as last read, in listing order: what the
@@ -134,6 +151,7 @@ impl Default for Session {
             slot: None,
             lock: None,
             menu: None,
+            click_wait: 0.0,
             characters: SavesScreen::new(),
             classes: ClassScreen::new(),
             listing: Vec::new(),
@@ -148,6 +166,12 @@ impl Default for Session {
 }
 
 impl Session {
+    /// Puts up the screen of `menu`.
+    fn put_up(&mut self, menu: Menu) {
+        self.menu = Some(menu);
+        self.click_wait = CLICK_WAIT;
+    }
+
     /// The run is no longer kept, and its character is let go of.
     fn let_go(&mut self) {
         self.slot = None;
@@ -197,7 +221,8 @@ impl World {
     pub fn open_front(&mut self) {
         self.session.let_go();
         self.session.listing = self.session.saves.list();
-        self.session.menu = Some(if self.session.listing.is_empty() {
+        self.session.characters.opened(None);
+        self.session.put_up(if self.session.listing.is_empty() {
             Menu::Classes
         } else {
             Menu::Characters
@@ -208,10 +233,12 @@ impl World {
     /// away, and the town stands behind the list.
     pub fn open_characters(&mut self) {
         self.save_now();
+        let played = self.session.slot.clone();
         self.become_world(World::backdrop());
         self.session.let_go();
         self.session.listing = self.session.saves.list();
-        self.session.menu = Some(Menu::Characters);
+        self.session.characters.opened(played);
+        self.session.put_up(Menu::Characters);
     }
 
     /// Puts up the class screen after a death with the class, the trait and
@@ -228,7 +255,8 @@ impl World {
         if let Some(weapon) = specialty {
             self.session.classes.select_specialty(class, weapon);
         }
-        self.session.menu = Some(Menu::Classes);
+        self.session.characters.opened(None);
+        self.session.put_up(Menu::Classes);
     }
 
     /// One tick with a screen up before a run: the screen alone.
@@ -240,6 +268,13 @@ impl World {
             // Nothing chosen just now may begin a run and take that back.
             return;
         }
+        let masked = (self.session.click_wait > 0.0).then(|| {
+            let mut input = input.clone();
+            input.release_mouse_buttons();
+            input
+        });
+        let input = masked.as_ref().unwrap_or(input);
+        self.session.click_wait -= dt;
         if let Some(word) = self.session.updates.word() {
             let session = &mut self.session;
             if session.card_away != Some(discriminant(&word)) {
@@ -262,6 +297,13 @@ impl World {
         }
         match self.session.menu {
             None => {}
+            // The settings, over the characters.
+            Some(_) if self.pause.open => {
+                self.tick_pause(input, dt);
+                if !self.pause.open {
+                    self.session.click_wait = CLICK_WAIT;
+                }
+            }
             Some(Menu::Characters) => {
                 let session = &mut self.session;
                 let choice = session.characters.update(&session.listing, input, dt);
@@ -270,10 +312,15 @@ impl World {
                         if let Err(said) = self.resume(&id) {
                             self.touched = Some(refused_cue());
                             self.session.listing = self.session.saves.list();
+                            self.session.characters.opened(Some(id));
                             self.session.characters.tell(said);
                         }
                     }
-                    Some(SavesChoice::New) => self.session.menu = Some(Menu::Classes),
+                    Some(SavesChoice::New) => self.session.put_up(Menu::Classes),
+                    Some(SavesChoice::Settings) => {
+                        self.pause.show_settings();
+                        self.session.click_wait = CLICK_WAIT;
+                    }
                     Some(SavesChoice::Delete(id)) => {
                         let who = self.name_of(&id);
                         let said = match self.session.saves.hold(&id) {
@@ -304,7 +351,7 @@ impl World {
                     }
                     Some(ClassChoice::Back) => {
                         self.session.listing = self.session.saves.list();
-                        self.session.menu = Some(Menu::Characters);
+                        self.session.put_up(Menu::Characters);
                     }
                     None => {}
                 }
@@ -321,9 +368,10 @@ impl World {
             .map_or_else(|| "That character".to_string(), |s| s.name.clone())
     }
 
-    /// Draws the screen that is up before a run, alone: no HUD under it.
-    /// Word of a newer release goes over whichever it is: on its card, or
-    /// in a line once that is put away.
+    /// Draws the screen that is up before a run, alone: no HUD under it, and
+    /// the settings over it while they are open. Word of a newer release goes
+    /// over whichever it is: on its card, or in a line once that is put away,
+    /// where the version is otherwise.
     pub(crate) fn draw_menu(&self, ui: &mut Ui, menu: Menu) {
         match menu {
             Menu::Characters => {
@@ -333,17 +381,19 @@ impl World {
             }
             Menu::Classes => self.session.classes.draw(ui, &self.class_info()),
         }
-        let Some(word) = self.session.updates.word() else {
-            return;
+        let away = |w: &Word| self.session.card_away == Some(discriminant(w));
+        let (told, card) = match self.session.updates.word() {
+            Some(word) if away(&word) => (Some(word), None),
+            card => (None, card),
         };
-        if self.session.card_away == Some(discriminant(&word)) {
-            let line = word.line();
-            ui.at_least(menu.least(), |ui| {
-                let f = TownFrame::new(ui.width(), ui.height());
-                let (text, r) = update_line(&f, &line);
-                f.label().draw(ui, r.x, r.y, SELECT, &text);
-            });
-        } else {
+        match told {
+            Some(word) => draw_line(ui, menu, SELECT, &word.line()),
+            None => draw_line(ui, menu, DIM_TEXT, VERSION),
+        }
+        if self.pause.open {
+            self.pause.draw(ui, &self.prefs.values);
+        }
+        if let Some(word) = card {
             self.session.card.draw(ui, &word);
         }
     }
@@ -692,6 +742,109 @@ mod tests {
         assert!(!world.pause.open && !world.pause.leave);
         assert_eq!(world.session.menu, Some(Menu::Characters));
         assert_eq!(only_save(&world).currency, 9);
+    }
+
+    /// A tick with a click at `at`.
+    fn click(world: &mut World, at: engine::glam::Vec2) {
+        let mut input = InputState::default();
+        input.set_cursor_pos(Some(at));
+        input.mouse_button(engine::MouseButton::Left, true);
+        world.tick(&input, DT);
+    }
+
+    #[test]
+    fn the_settings_open_from_the_characters_screen_and_are_kept() {
+        let dir = scratch_dir("settings");
+        let path = dir.join("settings.cfg");
+        let mut world = opened_on(Menu::Characters);
+        world.prefs = crate::settings::Prefs::at(path.clone());
+        let mage = only_save(&world);
+        world.draw_ui(&mut Ui::new(1280, 720));
+        ticks(&mut world, &[], 30);
+        let plate = saves_ui::SavesLayout::new(1280, 720).settings.center();
+        click(&mut world, plate);
+        assert!(world.pause.open && world.session.menu == Some(Menu::Characters));
+        // The second of a double click is not for the row come up under it.
+        let before = (world.pause.selected(), world.prefs.values);
+        click(&mut world, plate);
+        assert_eq!((world.pause.selected(), world.prefs.values), before);
+        assert!(world.pause.open && !world.pause.quit);
+        // A change is written as it is made, as from the pause screen.
+        ticks(&mut world, &[KeyCode::ArrowRight], 1);
+        let fps = world.prefs.values.fps;
+        assert_ne!(fps, before.1.fps);
+        assert_eq!(crate::settings::load(&path).fps, fps);
+        world.draw_ui(&mut Ui::new(1280, 720));
+        // Escape goes back to the characters, and there does nothing.
+        ticks(&mut world, &[KeyCode::Escape], 5);
+        assert!(!world.pause.open);
+        assert_eq!(world.session.menu, Some(Menu::Characters));
+        assert_eq!(
+            world.session.characters.selected(),
+            saves_ui::Pick::Settings
+        );
+        // Quit from there with a slider held: nothing is lost.
+        world.pause.show_settings();
+        for _ in 0..4 {
+            ticks(&mut world, &[KeyCode::ArrowDown], 1);
+        }
+        ticks(&mut world, &[KeyCode::ArrowLeft], 40);
+        world.pause.quit = true;
+        assert!(engine::Game::wants_quit(&world));
+        engine::Game::closing(&mut world);
+        let volume = world.prefs.values.volume;
+        assert!(volume < 90, "{volume}");
+        assert_eq!(crate::settings::load(&path).volume, volume);
+        assert_eq!(only_save(&world), mage);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_run_left_is_the_one_enter_carries_on_whatever_the_order() {
+        let mut world = opened(100);
+        for _ in 0..3 {
+            world.begin(Class::Mage);
+            world.open_characters();
+        }
+        let ids: Vec<SaveId> = world.session.listing.iter().map(|s| s.id.clone()).collect();
+        for id in ids.iter().chain(&ids) {
+            // A level gained puts them elsewhere in the list.
+            world.resume(id).unwrap();
+            world.gain_xp(700);
+            world.open_characters();
+            ticks(&mut world, &[KeyCode::Enter], 1);
+            assert_eq!(world.session.slot.as_ref(), Some(id));
+        }
+        // After a death, Escape from the classes leads to one who is left.
+        world.die();
+        ticks(&mut world, &[], 70);
+        ticks(&mut world, &[KeyCode::Enter], 1);
+        assert_eq!(world.session.menu, Some(Menu::Classes));
+        ticks(&mut world, &[KeyCode::Escape], 1);
+        ticks(&mut world, &[], 1);
+        let last = saves_ui::last_played(&world.session.listing).unwrap();
+        assert_eq!(
+            world.session.characters.selected(),
+            saves_ui::Pick::Save(last)
+        );
+    }
+
+    #[test]
+    fn a_click_leads_on_from_the_death_screen_once_its_pause_is_over() {
+        for permadeath in [true, false] {
+            let mut world = opened(8);
+            world.begin_as(Class::Mage, None, None, permadeath);
+            ticks(&mut world, &[], 60);
+            world.combat.fighter.health = 0.0;
+            world.die();
+            click(&mut world, engine::glam::Vec2::ZERO);
+            assert!(matches!(world.phase, Phase::Dead { .. }), "too soon");
+            ticks(&mut world, &[], 70);
+            click(&mut world, engine::glam::Vec2::ZERO);
+            assert!(!matches!(world.phase, Phase::Dead { .. }));
+            let up = permadeath.then_some(Menu::Classes);
+            assert_eq!(world.session.menu, up);
+        }
     }
 
     #[test]
@@ -1199,7 +1352,8 @@ mod tests {
                     world.draw_ui(&mut ui);
                     ui.quad_count()
                 };
-                // The screen by itself, which knows nothing of it.
+                // The screen by itself, which knows nothing of it, with the
+                // version where the line goes.
                 let mut alone = Ui::new(w, h);
                 let session = &world.session;
                 match menu {
@@ -1209,6 +1363,7 @@ mod tests {
                     }
                     Menu::Classes => session.classes.draw(&mut alone, &world.class_info()),
                 }
+                draw_line(&mut alone, menu, DIM_TEXT, VERSION);
                 world.session.updates.said = None;
                 assert_eq!(quads(&world), alone.quad_count(), "{menu:?} {w}x{h}");
                 world.session.updates.said = Some(longest_word());
@@ -1219,27 +1374,31 @@ mod tests {
                 assert_eq!(quads(&world), with, "{menu:?} {w}x{h}: the card");
                 world.session.card_away = Some(discriminant(&longest_word()));
                 let letters = longest_word().line().chars().filter(|&c| c != ' ').count();
-                let with = alone.quad_count() + letters;
+                let with = alone.quad_count() - VERSION.len() + letters;
                 assert_eq!(quads(&world), with, "{menu:?} {w}x{h}");
             }
         }
     }
 
     #[test]
-    fn word_of_a_newer_release_is_whole_and_clear_of_all_that_is_on_either_screen() {
+    fn the_version_and_word_of_a_newer_one_are_whole_and_clear_of_either_screen() {
         use crate::{class_ui::ClassLayout, saves_ui::SavesLayout};
         for size in WINDOWS {
             for menu in [Menu::Characters, Menu::Classes] {
                 let ((w, h), _) = fitted(size, menu.least());
                 let (text, r) = update_line(&TownFrame::new(w, h), &longest_word().line());
                 assert_eq!(text, longest_word().line(), "{menu:?} {size:?}");
+                // The version goes in the middle of the same line.
+                let (text, version) = update_line(&TownFrame::new(w, h), VERSION);
+                assert_eq!(text, VERSION, "{menu:?} {size:?}");
+                assert!(r.encloses(&version), "{menu:?} {size:?}");
                 let (panel, k, parts) = match menu {
                     Menu::Characters => {
                         let l = SavesLayout::new(w, h);
                         let f = &l.frame;
                         let hints = f.hints(saves_ui::SAVES_HINTS, saves_ui::SAVES_HINTS_SHORT);
                         let hints = f.hints_rect(hints);
-                        let parts = vec![l.list.plate, l.new, l.quit, f.status, hints];
+                        let parts = vec![l.list.plate, l.new, l.settings, l.quit, f.status, hints];
                         (f.panel, f.k(), parts)
                     }
                     Menu::Classes => {

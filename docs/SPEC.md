@@ -2445,12 +2445,21 @@ once, and leaves the character stronger for some minutes after.
   screen has them, and within a class the one played last first: name, level, where they
   wait, coin, enemies slain and how long ago they were played, and after
   the name of one made without permadeath "No permadeath", small and dim.
-  The one played last of all is picked to begin with. Up and Down choose, Enter
-  carries the character on, Delete or X deletes it after asking, and under
-  the list are New character (to the class screen, section 4.6) and Quit;
-  with the mouse a click picks and a second click takes. With nothing
-  saved the game opens on the class screen instead. Main menu on the pause
-  screen (section 4.9) comes back here.
+  The one played last of all is picked to begin with, and on coming back
+  from a run whoever was just played. Up and Down choose, round from the last
+  to the first, Enter carries the character on, Delete or X deletes it after
+  asking, and under the list are New character (to the class screen, section
+  4.6), Settings (section 4.9) and Quit. With the mouse a click takes one of
+  those three; a click picks a character and a second click carries them on.
+  The small X at the end of a row asks, and deletes on a second click half a
+  second later or more, so a double click deletes nobody. The wheel scrolls
+  the list. With nothing saved the game opens on the class screen instead.
+  Main menu on the pause screen (section 4.9) comes back here.
+- The game's version ("V0.7.0") is written small at the foot of the
+  characters screen's and the class screen's panel, where word of a newer
+  one goes instead when there is one (section 4.11), and beside the seed on
+  the pause screen. Neither screen takes a click in its first 0.3 s, so that
+  a double click on the screen before it chooses nothing on it.
 - **(proposed)** A character is played in one copy of the game at a time.
   Another copy still lists them, but will not carry them on or delete them,
   and says why: "Brakka is being played in another window". They are free
@@ -2473,7 +2482,8 @@ once, and leaves the character stronger for some minutes after.
   when they die, and a death of theirs cannot be undone either: at the
   moment of death it is written as that of one who has fallen, where they
   lie, whole and with their coin gone, and a game carried on from it has
-  them wake in [Town] at once, as Enter on the death screen would have.
+  them wake in [Town] at once, as Enter or a click on the death screen would
+  have.
   Its file says `permadeath = 0`, and `fallen = 1` while they lie there;
   a file with neither line, as every file from before has, is of a
   character with permadeath who has not fallen.
@@ -3084,12 +3094,12 @@ once, and leaves the character stronger for some minutes after.
   neither; Escape closes either. All show only what the player has explored.
   The side map is the whole floor laid over the right of the view in the
   minimap's place, see-through (its floors and walls less than half solid,
-  its marks more, the player's mark wholly), with no frame. It takes a quarter of the screen's width at
-  most, clear of the middle and of the rest of the HUD, and the purse goes
-  under it. It stays up from floor to floor and comes back when a screen
-  that took its place closes; the full map does not. A rest
-  or a death closes either. An open portal shows as a ring and each of the
-  townsfolk as a dot. **(proposed)** A gate or a barred door still shut is
+  its marks more, the player's mark wholly), with no frame. It takes a
+  quarter of the screen's width at most, clear of the middle and of the rest
+  of the HUD, and the purse goes under it. It stays up from floor to floor
+  and comes back when a screen that took its place closes; the full map does
+  not. A rest or a death closes either. An open portal shows as a ring and
+  each of the townsfolk as a dot. **(proposed)** A gate or a barred door still shut is
   marked in rust, redder and darker than the bronze of a door that is open;
   a lever is a dot of worn iron against its wall, dull once it is pulled;
   and a trap the player knows of is a small cross in dried-blood red where
@@ -3100,10 +3110,15 @@ once, and leaves the character stronger for some minutes after.
 - Escape puts up the pause screen, unless it is closing the inventory, the
   character screen or a map. Escape again, or Resume, takes it down;
   Main menu leaves the run for the list of characters; Quit ends the game.
-  Both save the run on the way out, and a small line under the rows says so.
+  Both save the run on the way out, and a small line under the rows says so,
+  but not over one who has died for good. It comes up with Resume picked,
+  wherever the mouse is: only a mouse that moves picks a row.
   The run's seed is written small in the top left corner while the screen
   is up ("SEED 7"), a little see-through: what to give `--seed` to walk
-  the same dungeon again.
+  the same dungeon again. The game's version is beside it.
+- **Settings on the characters screen** (section 4.7) puts up the same
+  screen, headed Settings, with Back in the place of Resume and Main menu;
+  Escape goes back too. What is changed there is kept in the same way.
   While it is up the dungeon stands still (nothing ticks) and the mouse is
   free. The click that closes it never reaches the fight.
 - **Going to another window pauses.** When the game's window loses the focus
@@ -3115,8 +3130,8 @@ once, and leaves the character stronger for some minutes after.
   menus before a run and the death screen stay as they are. Coming back does
   not resume: the player does, as after Escape. The click that brings the
   window back does nothing else, on any screen or menu.
-- From the top: Resume, the six settings, Main menu, Quit.
-- Six settings, each applied at once:
+- From the top: Resume, the settings, Main menu, Quit.
+- The settings, each applied at once:
   - **Frame rate**: VSync (the default), 30, 60, 90, 120, 144, 165 or 240
     frames a second, or Unlimited. A number or Unlimited presents without
     vsync. The world ticks 60 times a second whatever it is set to.

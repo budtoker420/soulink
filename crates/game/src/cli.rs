@@ -123,7 +123,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         the right of the view
   --settings            with --screenshot: picture the pause screen and its
                         settings open (at their defaults; the player's own
-                        settings file is never read or written headless)
+                        settings file is never read or written headless);
+                        with --saves, the settings over the characters screen
   --lines <n>           with --screenshot: draw the world in this many lines
                         of pixels, as the Screen lines setting does, the HUD
                         and screens sharp over it (720, 540, 480 or 360; any

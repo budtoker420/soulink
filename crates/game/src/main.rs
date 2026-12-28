@@ -620,11 +620,27 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
                 debug_assert_eq!(screen.run_trait(class), run_trait);
                 let _ = screen.update(&engine::InputState::default(), &info, 0.0);
                 screen.draw(&mut ui, &info);
+                menu::draw_line(
+                    &mut ui,
+                    menu::Menu::Classes,
+                    inventory_ui::DIM_TEXT,
+                    menu::VERSION,
+                );
             } else if opts.saves {
                 let saves = save::samples();
                 let mut screen = saves_ui::SavesScreen::new();
                 let _ = screen.update(&saves, &engine::InputState::default(), 0.0);
                 screen.draw(&mut ui, &saves, save::SAMPLE_NOW);
+                menu::draw_line(
+                    &mut ui,
+                    menu::Menu::Characters,
+                    inventory_ui::DIM_TEXT,
+                    menu::VERSION,
+                );
+                if opts.settings {
+                    world.pause.show_settings();
+                    world.pause.draw(&mut ui, &world.prefs.values);
+                }
             } else {
                 world.draw_ui(&mut ui);
             }

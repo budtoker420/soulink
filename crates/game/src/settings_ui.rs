@@ -17,6 +17,10 @@
 //! resumes. Enter or a click on a stepped row goes round its choices. The
 //! Discord application id the settings file may hold is never shown here.
 //!
+//! The same screen, headed Settings, comes up from the characters screen,
+//! where there is no run: Back is there in Resume's and Main menu's place,
+//! and nothing is said of saving ([`PauseMenu::show_settings`]).
+//!
 //! While the screen is up nothing in the dungeon moves or ticks at all: the
 //! world hands each tick here instead ([`World::tick_pause`]). Every change
 //! takes effect at once and is written to the settings file as it is made
@@ -37,11 +41,12 @@ use crate::{
         BLOOD_BRIGHT, BONE, BRONZE, BRONZE_DK, DIM_TEXT, GOLD, Rect, SELECT, SHEEN, board_panel,
         leather_plate,
     },
+    menu::VERSION,
     settings::{SENSITIVITY_MAX, SENSITIVITY_MIN, Settings, VOLUME_MAX},
     sound::{Cue, Listener, SoundId},
     textures::panels,
     trim,
-    world::World,
+    world::{Phase, World},
 };
 
 /// How much the dungeon behind the screen is darkened (0 to 1), as under
@@ -73,10 +78,13 @@ pub enum Row {
     Updates,
     /// Leave the run for the list of characters.
     MainMenu,
+    /// Back to the characters screen, when it was opened from there.
+    Back,
     Quit,
 }
 
 impl Row {
+    /// The rows over a run.
     pub const ALL: [Row; 10] = [
         Row::Resume,
         Row::FrameRate,
@@ -90,8 +98,21 @@ impl Row {
         Row::Quit,
     ];
 
-    fn index(self) -> usize {
-        Row::ALL.iter().position(|&r| r == self).unwrap_or(0)
+    /// The rows over the characters screen.
+    pub const FRONT: [Row; 9] = [
+        Row::FrameRate,
+        Row::ScreenLines,
+        Row::Fullscreen,
+        Row::Sensitivity,
+        Row::Volume,
+        Row::Discord,
+        Row::Updates,
+        Row::Back,
+        Row::Quit,
+    ];
+
+    fn index(self, rows: &[Row]) -> usize {
+        rows.iter().position(|&r| r == self).unwrap_or(0)
     }
 
     fn label(self) -> &'static str {
@@ -105,6 +126,7 @@ impl Row {
             Row::Discord => "Discord",
             Row::Updates => "Check for updates",
             Row::MainMenu => "Main menu",
+            Row::Back => "Back",
             Row::Quit => "Quit",
         }
     }
@@ -112,7 +134,7 @@ impl Row {
     /// Whether the row is a choice taken with Enter or a click, its label
     /// centred, rather than a setting.
     fn is_choice(self) -> bool {
-        matches!(self, Row::Resume | Row::MainMenu | Row::Quit)
+        matches!(self, Row::Resume | Row::MainMenu | Row::Back | Row::Quit)
     }
 
     /// The step arrows on this row, if it has them: 0 the frame rate, 1 the
@@ -191,7 +213,7 @@ fn step(row: Row, s: &mut Settings, dir: i32) -> bool {
         Row::Fullscreen => dir != 0 && s.set_fullscreen(dir > 0),
         Row::Discord => dir != 0 && s.set_discord(dir > 0),
         Row::Updates => dir != 0 && s.set_updates(dir > 0),
-        Row::Resume | Row::MainMenu | Row::Quit => false,
+        Row::Resume | Row::MainMenu | Row::Back | Row::Quit => false,
     }
 }
 
@@ -205,7 +227,7 @@ fn value_text(row: Row, s: &Settings) -> String {
         Row::Volume => format!("{}%", s.volume),
         Row::Discord => on_off_label(s.discord).to_string(),
         Row::Updates => on_off_label(s.updates).to_string(),
-        Row::Resume | Row::MainMenu | Row::Quit => String::new(),
+        Row::Resume | Row::MainMenu | Row::Back | Row::Quit => String::new(),
     }
 }
 
@@ -217,22 +239,27 @@ fn value_text(row: Row, s: &Settings) -> String {
 /// like the HUD and the inventory screen, and centred.
 const DESIGN_W: f32 = 1280.0;
 const DESIGN_H: f32 = 720.0;
-/// The panel, centred on the design: its height is what the rows, the
-/// hints and the line on saving take.
-const PANEL: (f32, f32, f32, f32) = (360.0, 36.0, 560.0, 648.0);
+/// The panel, centred on the design: its height is what the heading, the
+/// rows, the hints and the line on saving take.
+const PANEL_W: f32 = 560.0;
+const fn panel_h(rows: usize) -> f32 {
+    148.0 + rows as f32 * ROW_PITCH
+}
 /// The least the screen is laid out at, the panel and a little air round it:
 /// in a smaller window it is all shrunk to fit.
-const LEAST: (u32, u32) = (PANEL.2 as u32 + 16, PANEL.3 as u32 + 16);
-/// The blood-red rule under the heading.
-const RULE_Y: f32 = PANEL.1 + 62.0;
+const LEAST: (u32, u32) = (PANEL_W as u32 + 16, panel_h(Row::ALL.len()) as u32 + 16);
+/// From the panel's top: the heading, the blood-red rule under it and the
+/// first row.
+const HEAD_Y: f32 = 26.0;
+const RULE_Y: f32 = 62.0;
+const ROW_Y: f32 = 80.0;
 const ROW_X: f32 = 392.0;
 const ROW_W: f32 = 496.0;
 const ROW_H: f32 = 40.0;
-const ROW_Y: f32 = PANEL.1 + 80.0;
 const ROW_PITCH: f32 = 50.0;
 /// The key hints, under the last row, and the line on saving under them.
-const HINT_Y: f32 = ROW_Y + (Row::ALL.len() - 1) as f32 * ROW_PITCH + ROW_H + 22.0;
-const NOTE_Y: f32 = HINT_Y + 17.0;
+const HINT_UNDER: f32 = 22.0;
+const NOTE_UNDER_HINT: f32 = 17.0;
 /// Within a row: where the controls start, and the slider track.
 const CONTROL_X: f32 = 264.0;
 const TRACK_W: f32 = 140.0;
@@ -246,7 +273,11 @@ pub struct PauseLayout {
     pub k: f32,
     origin: Vec2,
     pub panel: Rect,
-    pub rows: [Rect; 10],
+    /// The panel's top, at the design size.
+    top: f32,
+    /// The rows there are, and where each goes.
+    list: &'static [Row],
+    pub rows: Vec<Rect>,
     /// The step arrows, left then right, of the frame rate, of the screen
     /// lines, of Fullscreen, of Discord and of Check for updates.
     pub arrows: [[Rect; 2]; 5],
@@ -265,8 +296,17 @@ pub enum Hit {
 }
 
 impl PauseLayout {
+    /// The layout over a run.
+    #[cfg(test)]
     pub fn new(w: u32, h: u32) -> Self {
+        Self::of(w, h, &Row::ALL)
+    }
+
+    /// The layout of the rows of `list`.
+    pub fn of(w: u32, h: u32, list: &'static [Row]) -> Self {
         let k = hud::scale_for(w, h) as f32;
+        let height = panel_h(list.len());
+        let top = (DESIGN_H - height) / 2.0;
         let origin = Vec2::new(
             ((w as f32 - DESIGN_W * k) / 2.0).floor(),
             ((h as f32 - DESIGN_H * k) / 2.0).floor(),
@@ -274,17 +314,20 @@ impl PauseLayout {
         let d = |x: f32, y: f32, w: f32, h: f32| {
             Rect::new(origin.x + x * k, origin.y + y * k, w * k, h * k)
         };
-        let rows = Row::ALL.map(|r| d(ROW_X, ROW_Y + r.index() as f32 * ROW_PITCH, ROW_W, ROW_H));
         let in_row = |row: Row, x: f32, y: f32, w: f32, h: f32| {
-            d(ROW_X + x, ROW_Y + row.index() as f32 * ROW_PITCH + y, w, h)
+            let row_y = top + ROW_Y + row.index(list) as f32 * ROW_PITCH;
+            d(ROW_X + x, row_y + y, w, h)
         };
+        let whole = |&r: &Row| in_row(r, 0.0, 0.0, ROW_W, ROW_H);
         let mid = (ROW_H - ARROW) / 2.0;
         let track_y = (ROW_H - TRACK_H) / 2.0;
         Self {
             k,
             origin,
-            panel: d(PANEL.0, PANEL.1, PANEL.2, PANEL.3),
-            rows,
+            panel: d((DESIGN_W - PANEL_W) / 2.0, top, PANEL_W, height),
+            top,
+            list,
+            rows: list.iter().map(whole).collect(),
             arrows: [
                 Row::FrameRate,
                 Row::ScreenLines,
@@ -309,7 +352,18 @@ impl PauseLayout {
     }
 
     pub fn row(&self, row: Row) -> Rect {
-        self.rows[row.index()]
+        self.rows[row.index(self.list)]
+    }
+
+    /// The top of the key hints, at the design size.
+    fn hint_y(&self) -> f32 {
+        let last = (self.list.len() - 1) as f32;
+        self.top + ROW_Y + last * ROW_PITCH + ROW_H + HINT_UNDER
+    }
+
+    /// The top of the line on saving, at the design size.
+    fn note_y(&self) -> f32 {
+        self.hint_y() + NOTE_UNDER_HINT
     }
 
     /// The rows' lettering: the inventory's, spaced capitals twice the font.
@@ -341,7 +395,7 @@ impl PauseLayout {
     /// What is under `p`. A slider can be grabbed a little beyond its ends
     /// and anywhere up and down its row.
     pub fn hit(&self, p: Vec2) -> Option<Hit> {
-        for row in Row::ALL {
+        for &row in self.list {
             if let Some([down, up]) = self.arrows(row) {
                 if down.contains(p) {
                     return Some(Hit::Step(row, -1));
@@ -351,7 +405,7 @@ impl PauseLayout {
                 }
             }
         }
-        for row in Row::ALL {
+        for &row in self.list {
             let r = self.row(row);
             if !r.contains(p) {
                 continue;
@@ -446,6 +500,10 @@ pub struct PauseMenu {
     /// The player chose Main menu: the game should save the run and go
     /// back to the list of characters, then clear this.
     pub leave: bool,
+    /// The rows it has: those over a run, or over the characters screen.
+    rows: &'static [Row],
+    /// The run is over and its save gone: nothing is saved on leaving.
+    pub mourned: bool,
     /// The mouse button that closed the screen may still be down: until it
     /// is let go, the fight does not see it (see [`PauseMenu::mask_click`]).
     swallow_click: bool,
@@ -470,6 +528,8 @@ impl Default for PauseMenu {
             open: false,
             quit: false,
             leave: false,
+            rows: &Row::ALL,
+            mourned: false,
             swallow_click: false,
             selected: Row::Resume,
             dragging: None,
@@ -500,14 +560,25 @@ impl PauseMenu {
         self.dragging.is_some() || self.holding
     }
 
-    /// Puts the screen up, with Resume picked.
+    /// Puts the screen up over a run, with Resume picked.
     pub fn show(&mut self) {
         self.open = true;
+        self.rows = &Row::ALL;
+        self.mourned = false;
         self.selected = Row::Resume;
         self.dragging = None;
         self.repeat = 0.0;
         self.holding = false;
+        // Where the mouse is first seen, it has not moved to.
         self.cursor = None;
+    }
+
+    /// Puts the screen up over the characters screen, with no run to resume
+    /// or leave.
+    pub fn show_settings(&mut self) {
+        self.show();
+        self.rows = &Row::FRONT;
+        self.selected = Row::FRONT[0];
     }
 
     /// Takes the screen down. The click that did it, or any button still
@@ -551,7 +622,7 @@ impl PauseMenu {
             return out;
         }
         let ((w, h), shrunk) = fitted(self.screen_size.get(), LEAST);
-        let layout = PauseLayout::new(w, h);
+        let layout = PauseLayout::of(w, h, self.rows);
         let mouse = input.cursor.map(|c| c / shrunk);
 
         // A drag in progress follows the cursor until the button is let go.
@@ -566,9 +637,10 @@ impl PauseMenu {
         }
 
         // Moving the mouse over a row picks it; a still mouse leaves the
-        // keyboard's choice alone.
+        // keyboard's choice alone, and Resume as the screen comes up.
         let under = mouse.and_then(|c| layout.hit(c));
-        if input.cursor != self.cursor
+        if self.cursor.is_some()
+            && input.cursor != self.cursor
             && self.dragging.is_none()
             && let Some(hit) = under
         {
@@ -597,13 +669,13 @@ impl PauseMenu {
         }
 
         // The keyboard.
-        let n = Row::ALL.len();
-        let at = self.selected.index();
+        let n = self.rows.len();
+        let at = self.selected.index(self.rows);
         if input.up {
-            self.selected = Row::ALL[(at + n - 1) % n];
+            self.selected = self.rows[(at + n - 1) % n];
         }
         if input.down {
-            self.selected = Row::ALL[(at + 1) % n];
+            self.selected = self.rows[(at + 1) % n];
         }
         let dir = i32::from(input.right) - i32::from(input.left);
         self.holding = self.selected.slider().is_some() && input.left_held != input.right_held;
@@ -639,7 +711,7 @@ impl PauseMenu {
     /// Enter or a click on `row`.
     fn choose(&mut self, row: Row, s: &mut Settings, out: &mut PauseOutcome) {
         match row {
-            Row::Resume => out.resume = true,
+            Row::Resume | Row::Back => out.resume = true,
             Row::MainMenu => out.leave = true,
             Row::Quit => out.quit = true,
             Row::FrameRate => out.changed |= s.step_fps(1, true),
@@ -659,16 +731,18 @@ impl PauseMenu {
 
     /// [`PauseMenu::draw`], where there is the room for it.
     fn draw_whole(&self, ui: &mut Ui, s: &Settings) {
-        let l = PauseLayout::new(ui.width(), ui.height());
+        let l = PauseLayout::of(ui.width(), ui.height(), self.rows);
+        let front = self.rows.contains(&Row::Back);
         let k = l.k;
         let t = |n: u32| n * k as u32;
         ui.fade_to_black(DIM);
         board_panel(ui, l.panel, k);
 
         // The heading, and a blood-red rule under it.
-        let head = l.p(DESIGN_W / 2.0, PANEL.1 + 26.0);
-        ui.text_centered_spaced(head.x, head.y, t(3), t(4), GOLD, "PAUSED");
-        let rule = l.p(ROW_X, RULE_Y);
+        let head = l.p(DESIGN_W / 2.0, l.top + HEAD_Y);
+        let title = if front { "SETTINGS" } else { "PAUSED" };
+        ui.text_centered_spaced(head.x, head.y, t(3), t(4), GOLD, title);
+        let rule = l.p(ROW_X, l.top + RULE_Y);
         trim::rule(
             ui,
             rule.x + ROW_W * k / 2.0,
@@ -680,7 +754,7 @@ impl PauseMenu {
 
         let body = l.body();
         let text_h = body.height();
-        for row in Row::ALL {
+        for &row in self.rows {
             let r = l.row(row);
             let picked = row == self.selected;
             leather_plate(ui, r, k);
@@ -718,19 +792,22 @@ impl PauseMenu {
             }
         }
 
-        let p = l.p(DESIGN_W / 2.0, HINT_Y);
-        l.label().draw_centered(ui, p.x, p.y, DIM_TEXT, HINT);
-        let p = l.p(DESIGN_W / 2.0, NOTE_Y);
-        l.label().draw_centered(ui, p.x, p.y, BRONZE, SAVED_NOTE);
+        let p = l.p(DESIGN_W / 2.0, l.hint_y());
+        let hint = if front { FRONT_HINT } else { HINT };
+        l.label().draw_centered(ui, p.x, p.y, DIM_TEXT, hint);
+        if !front && !self.mourned {
+            let p = l.p(DESIGN_W / 2.0, l.note_y());
+            l.label().draw_centered(ui, p.x, p.y, BRONZE, SAVED_NOTE);
+        }
     }
 }
 
 /// How solid the seed's line is: there to be read off, not to be looked at.
 pub(crate) const SEED_ALPHA: f32 = 0.6;
 
-/// The run's seed as the pause screen writes it.
+/// The run's seed and the game's version as the pause screen writes them.
 pub(crate) fn seed_line(seed: u64) -> String {
-    format!("Seed {seed}")
+    format!("Seed {seed}   {VERSION}")
 }
 
 /// Where the seed's line goes on a `w` x `h` screen: the top left corner,
@@ -744,7 +821,7 @@ pub(crate) fn seed_rect(w: u32, h: u32, seed: u64) -> Rect {
 
 /// The run's seed, small and a little see-through, in the top left corner
 /// while the pause screen is up: what to give `--seed` to walk this
-/// dungeon again. Drawn over the pause screen's dimming, so it stays
+/// dungeon again, and the version it is so in. Drawn over the pause screen's dimming, so it stays
 /// readable.
 pub fn draw_seed(ui: &mut Ui, seed: u64) {
     let r = seed_rect(ui.width(), ui.height(), seed);
@@ -753,8 +830,9 @@ pub fn draw_seed(ui: &mut Ui, seed: u64) {
     lt.draw(ui, r.x, r.y, color, &seed_line(seed));
 }
 
-/// The key hints under the rows.
+/// The key hints under the rows, over a run and over the characters screen.
 const HINT: &str = "Esc resume   Up/Down choose   Left/Right change   Enter select";
+const FRONT_HINT: &str = "Esc back   Up/Down choose   Left/Right change   Enter select";
 /// Under the hints, dimmer still: leaving keeps the run.
 const SAVED_NOTE: &str = "The run is saved on leaving";
 
@@ -781,6 +859,7 @@ impl World {
     /// Puts the pause screen up. Everything stops where it is.
     pub fn open_pause(&mut self) {
         self.pause.show();
+        self.pause.mourned = self.character.permadeath && matches!(self.phase, Phase::Dead { .. });
         self.hold_still();
     }
 
@@ -835,7 +914,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{run::Run, world::Phase};
+    use crate::run::Run;
 
     const DT: f32 = 1.0 / 60.0;
     const SIZES: [(u32, u32); 4] = [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)];
@@ -886,9 +965,10 @@ mod tests {
             // after the volume and Check for updates right after that, with
             // the stepped rows' arrows exactly where theirs are across the
             // row.
-            assert_eq!(Row::Fullscreen.index(), Row::ScreenLines.index() + 1);
-            assert_eq!(Row::Discord.index(), Row::Volume.index() + 1);
-            assert_eq!(Row::Updates.index(), Row::Discord.index() + 1);
+            let index = |row: Row| row.index(&Row::ALL);
+            assert_eq!(index(Row::Fullscreen), index(Row::ScreenLines) + 1);
+            assert_eq!(index(Row::Discord), index(Row::Volume) + 1);
+            assert_eq!(index(Row::Updates), index(Row::Discord) + 1);
             let [fd, fu] = l.arrows(Row::FrameRate).unwrap();
             for row in [Row::Fullscreen, Row::Discord, Row::Updates] {
                 let [down, up] = l.arrows(row).unwrap();
@@ -951,7 +1031,11 @@ mod tests {
             // The hints and the line on saving fit across the rows, one
             // under the other below the last row, inside the panel's frame.
             let line = l.label().height();
-            for (text, y) in [(HINT, HINT_Y), (SAVED_NOTE, NOTE_Y)] {
+            for (text, y) in [
+                (HINT, l.hint_y()),
+                (FRONT_HINT, l.hint_y()),
+                (SAVED_NOTE, l.note_y()),
+            ] {
                 assert!(l.label().width(text) <= ROW_W * k, "{text:?} at {w}x{h}");
                 let top = l.p(0.0, y).y;
                 let last = l.row(Row::Quit);
@@ -961,13 +1045,14 @@ mod tests {
                     "{text:?} at {w}x{h}"
                 );
             }
-            assert!(l.p(0.0, NOTE_Y).y >= l.p(0.0, HINT_Y).y + line + 4.0 * k);
+            assert!(l.p(0.0, l.note_y()).y >= l.p(0.0, l.hint_y()).y + line + 4.0 * k);
         }
     }
 
     #[test]
     fn the_seed_is_written_in_the_top_left_corner_clear_of_everything() {
-        assert_eq!(seed_line(7), "Seed 7");
+        assert_eq!(seed_line(7), format!("Seed 7   {VERSION}"));
+        assert_eq!(VERSION, format!("v{}", env!("CARGO_PKG_VERSION")));
         // See-through, but read.
         const { assert!(SEED_ALPHA > 0.3 && SEED_ALPHA < 1.0) };
         for (w, h) in SIZES {
@@ -989,7 +1074,8 @@ mod tests {
         // It is drawn, in the run's own numbers, a little see-through.
         let mut ui = Ui::new(1280, 720);
         draw_seed(&mut ui, 18_446_744_073_709_551_615);
-        assert_eq!(ui.quad_count(), "SEED18446744073709551615".len());
+        let letters = |seed: &str| seed.len() + VERSION.len();
+        assert_eq!(ui.quad_count(), letters("SEED18446744073709551615"));
         let mut world = World::new(Run::new(42));
         let quads = |world: &World| {
             let mut ui = Ui::new(1280, 720);
@@ -1001,7 +1087,7 @@ mod tests {
         let mut ui = Ui::new(1280, 720);
         world.pause.draw(&mut ui, &world.prefs.values);
         let screen_alone = ui.quad_count();
-        assert_eq!(quads(&world), playing + screen_alone + "SEED42".len());
+        assert_eq!(quads(&world), playing + screen_alone + letters("SEED42"));
     }
 
     #[test]
@@ -1249,9 +1335,13 @@ mod tests {
                     i.mouse_down = true;
                 })
             };
-            // Hovering picks a row.
+            // A mouse that was there as the screen came up picks nothing;
+            // moved over a row, it picks that.
             let quit = l.row(Row::Quit).center();
             tick(&mut m, &mut s, at(quit));
+            tick(&mut m, &mut s, at(quit));
+            assert_eq!(m.selected(), Row::Resume);
+            tick(&mut m, &mut s, at(quit + Vec2::X));
             assert_eq!(m.selected(), Row::Quit);
             // The keyboard can move off it while the mouse stays still.
             tick(&mut m, &mut s, at(quit));
@@ -1567,6 +1657,7 @@ mod tests {
                 mouse_down: true,
                 ..at(p)
             };
+            tick(&mut m, &mut s, at(Vec2::ZERO));
             for row in Row::ALL {
                 tick(&mut m, &mut s, at(l.row(row).center()));
                 assert_eq!(m.selected(), row, "{size:?}");
@@ -1591,6 +1682,76 @@ mod tests {
             let out = tick(&mut m, &mut s, press(l.row(Row::Quit).center()));
             assert!(out.quit, "{size:?}");
         }
+    }
+
+    #[test]
+    fn from_the_characters_screen_it_has_the_settings_back_and_quit() {
+        for (w, h) in SIZES.into_iter().chain([LEAST]) {
+            let l = PauseLayout::of(w, h, &Row::FRONT);
+            let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
+            assert!(screen.encloses(&l.panel), "{w}x{h}");
+            for (&row, r) in Row::FRONT.iter().zip(&l.rows) {
+                assert!(l.panel.encloses(r), "{row:?} at {w}x{h}");
+                let hit = l.hit(Vec2::new(r.x + 4.0, r.center().y));
+                assert_eq!(hit, Some(Hit::Row(row)), "{w}x{h}");
+            }
+            for row in STEPPED {
+                let [down, up] = l.arrows(row).unwrap();
+                assert!(l.row(row).encloses(&down) && l.row(row).encloses(&up));
+            }
+            let hint = l.p(0.0, l.hint_y()).y + l.label().height();
+            assert!(hint <= l.panel.bottom() - 24.0 * l.k, "{w}x{h}");
+        }
+        // Everything that is a setting is on it, and Quit.
+        let missing = |r: &&Row| !Row::FRONT.contains(r);
+        let missing: Vec<_> = Row::ALL.iter().filter(missing).collect();
+        assert_eq!(missing, [&Row::Resume, &Row::MainMenu]);
+
+        let (mut m, mut s) = (PauseMenu::default(), Settings::default());
+        m.show_settings();
+        assert_eq!(m.selected(), Row::FrameRate);
+        tick(&mut m, &mut s, keys(|i| i.right = true));
+        assert_eq!(s.fps, FrameCap::Fps(30));
+        // Back answers as Resume does, and Escape as Back.
+        tick(&mut m, &mut s, keys(|i| i.up = true));
+        assert_eq!(m.selected(), Row::Quit);
+        tick(&mut m, &mut s, keys(|i| i.up = true));
+        assert_eq!(m.selected(), Row::Back);
+        let back = PauseOutcome {
+            resume: true,
+            ..Default::default()
+        };
+        assert_eq!(tick(&mut m, &mut s, keys(|i| i.activate = true)), back);
+        assert_eq!(tick(&mut m, &mut s, keys(|i| i.close = true)), back);
+        // Over a run it is the pause screen again.
+        m.show();
+        assert_eq!(m.selected(), Row::Resume);
+        tick(&mut m, &mut s, keys(|i| i.up = true));
+        tick(&mut m, &mut s, keys(|i| i.up = true));
+        assert_eq!(m.selected(), Row::MainMenu);
+    }
+
+    #[test]
+    fn only_a_run_that_is_kept_is_said_to_be_saved_on_leaving() {
+        let quads = |world: &World| {
+            let mut ui = Ui::new(1280, 720);
+            world.pause.draw(&mut ui, &world.prefs.values);
+            ui.quad_count()
+        };
+        let note = SAVED_NOTE.chars().filter(|c| *c != ' ').count();
+        let mut world = calm(3);
+        world.open_pause();
+        let kept = quads(&world);
+        for (permadeath, said) in [(false, note), (true, 0)] {
+            world.character.permadeath = permadeath;
+            world.phase = Phase::Dead { t: 0.0 };
+            world.open_pause();
+            assert_eq!(quads(&world), kept - note + said, "{permadeath}");
+        }
+        // Alive again, it is said again.
+        world.phase = Phase::Playing;
+        world.open_pause();
+        assert_eq!(quads(&world), kept);
     }
 
     // The world with the screen up.

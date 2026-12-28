@@ -1408,7 +1408,9 @@ impl World {
                 );
                 let t = t + dt;
                 self.phase = Phase::Dead { t };
-                if t >= DEATH_PAUSE && RESTART_KEYS.iter().any(|&k| input.was_pressed(k)) {
+                let on = RESTART_KEYS.iter().any(|&k| input.was_pressed(k))
+                    || input.mouse_pressed(MouseButton::Left);
+                if t >= DEATH_PAUSE && on {
                     if self.character.permadeath {
                         // On to who is next: the class screen, over the town.
                         self.open_classes_after_death();
@@ -1417,6 +1419,8 @@ impl World {
                         // kept as they wake.
                         self.wake_in_town();
                         self.save_now();
+                        // The click that woke them is not theirs to swing on.
+                        self.pause.hide();
                     }
                     return;
                 }
