@@ -529,9 +529,8 @@ fn a_perk_that_answers_the_fight_is_not_idle_for_changing_no_number() {
     };
     for (class, name) in [
         (Class::Barbarian, "Last Stand"),
-        (Class::Barbarian, "Butcher"),
         (Class::Ranger, "Barbed Arrows"),
-        (Class::Mage, "Shatter"),
+        (Class::Mage, "Deep Well"),
     ] {
         assert_eq!(idle(&trained(of(class), name), name), None, "{name}");
     }
@@ -543,6 +542,54 @@ fn a_perk_that_answers_the_fight_is_not_idle_for_changing_no_number() {
     assert_eq!(idle(&trained(ch, "Whirl"), one), None);
     let ch = holding(trained(of(Class::Ranger), other), WeaponKind::Sword);
     assert_eq!(idle(&ch, other).as_deref(), Some("Needs a bow in hand"));
+    // And one that lives off a state wants what leaves an enemy in it.
+    for (class, name, wants, maker) in [
+        (
+            Class::Barbarian,
+            "Butcher",
+            "Needs Heavy Hands trained",
+            "Heavy Hands",
+        ),
+        (
+            Class::Barbarian,
+            "Red Mist",
+            "Needs Heavy Hands trained",
+            "Heavy Hands",
+        ),
+        (
+            Class::Swashbuckler,
+            "Thousand Cuts",
+            "Needs Cut and Thrust trained",
+            "Cut and Thrust",
+        ),
+        (
+            Class::Mage,
+            "Shatter",
+            "Needs Arcane Mastery trained",
+            "Arcane Mastery",
+        ),
+        (
+            Class::Monk,
+            "Falling Stones",
+            "Needs Palm Strike trained",
+            "Open Palm",
+        ),
+    ] {
+        let ch = trained(of(class), name);
+        assert_eq!(idle(&ch, name).as_deref(), Some(wants), "{name}");
+        assert_eq!(idle(&trained(ch, maker), name), None, "{name}");
+    }
+    // A wand's bolt has no blast to widen.
+    let ch = trained(of(Class::Mage), "Still Waters");
+    assert_eq!(
+        idle(&holding(ch.clone(), WeaponKind::Wand), "Still Waters").as_deref(),
+        Some("Needs a staff in hand")
+    );
+    assert_eq!(idle(&holding(ch, WeaponKind::Staff), "Still Waters"), None);
+    // What Deep Freeze adds is Nova's, and no part of the weapon's damage.
+    let ch = trained(trained(of(Class::Mage), "Deep Freeze"), "Nova");
+    let i = ch.perks.iter().position(|p| p.name == "Deep Freeze");
+    assert!(perk_more(&ch, i.unwrap()).is_empty());
 }
 
 #[test]

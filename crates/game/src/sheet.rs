@@ -641,6 +641,30 @@ fn skill_wants(ch: &Character, skill: Skill) -> Option<String> {
     }
 }
 
+/// What `ch` has to have trained for an enemy ever to be as `state` says:
+/// one of their perks that leaves it so of itself, if the class has any.
+fn state_wants(ch: &Character, state: If) -> Option<String> {
+    let makes = |rule: &Rule| match rule {
+        Rule::On(on) if !on.given.contains(&state) => match on.does {
+            Does::Bleed(_) => state == If::Bleeding,
+            Does::Chill(_) => state == If::Chilled,
+            _ => false,
+        },
+        _ => false,
+    };
+    let makers = || {
+        let defs = training::catalogue(ch.class).iter().enumerate();
+        defs.filter(|(_, def)| def.rules.iter().any(makes))
+    };
+    let (_, first) = makers().next()?;
+    let trained = |i: usize| {
+        ch.perks
+            .get(i)
+            .is_some_and(|p| p.state == PerkState::Trained)
+    };
+    (!makers().any(|(i, _)| trained(i))).then(|| format!("Needs {} trained", first.name))
+}
+
 /// What a perk's `rule` wants before it can ever answer as `ch` stands, if
 /// it wants anything: a skill trained, or something in hand.
 fn rule_wants(ch: &Character, rule: &Rule) -> Option<String> {
@@ -662,6 +686,7 @@ fn rule_wants(ch: &Character, rule: &Rule) -> Option<String> {
         given.iter().find_map(|g| match g {
             If::Poisoned | If::Steeped if ch.class == Class::Rogue => venom(),
             If::Marked if ch.class == Class::Necromancer => skill_wants(ch, Skill::DeathMark),
+            If::Bleeding | If::Chilled => state_wants(ch, *g),
             If::Iron => skill_wants(ch, Skill::IronBody),
             If::Own => needs(hand(ch).own, "your own weapon in hand"),
             _ => None,
@@ -678,6 +703,7 @@ fn rule_wants(ch: &Character, rule: &Rule) -> Option<String> {
             })
             .or_else(|| match on.does {
                 Does::Hurry(_) => any_skill(),
+                Does::Loose => needs(attack != Attack::Melee, "a bow in hand"),
                 Does::Sooner(skill, _) | Does::Ready(skill, _) => skill_wants(ch, skill),
                 _ => None,
             }),
@@ -688,7 +714,18 @@ fn rule_wants(ch: &Character, rule: &Rule) -> Option<String> {
             Twist::CarryThrough | Twist::Stillness => bow(),
             Twist::FullQuiver => skill_wants(ch, Skill::Volley),
             Twist::ThroughAndThrough => skill_wants(ch, Skill::PiercingShot),
-            Twist::Echo | Twist::Overchannel | Twist::StillWaters => magic(),
+            Twist::Echo | Twist::Overchannel => magic(),
+            Twist::StillWaters => needs(derived::weapon(ch).splash > 0.0, "a staff in hand"),
+            Twist::RedMist => state_wants(ch, If::Bleeding),
+            // What slams an enemy is a Palm Strike or Open Palm's finisher.
+            Twist::FallingStones => melee().or_else(|| {
+                let hurls = |r: &Rule| matches!(r, Rule::On(on) if on.does == Does::Hurl);
+                let palm = ch.perks.iter().enumerate().any(|(i, p)| {
+                    p.state == PerkState::Trained
+                        && training::def_of(ch, i).is_some_and(|d| d.rules.iter().any(hurls))
+                });
+                skill_wants(ch, Skill::PalmStrike).filter(|_| !palm)
+            }),
             Twist::Afterimage => skill_wants(ch, Skill::Blink),
             Twist::Unbowed | Twist::ReturningTide | Twist::Rooted | Twist::SeaLegs => melee(),
             Twist::EmptyVessel => skill_wants(ch, Skill::IronBody),
@@ -697,9 +734,7 @@ fn rule_wants(ch: &Character, rule: &Rule) -> Option<String> {
             Twist::NoRest | Twist::SecondBurial => skill_wants(ch, Skill::Unbind),
             Twist::BladeDance => skill_wants(ch, Skill::EnGarde),
             Twist::Festering | Twist::LongGoodbye => venom(),
-            Twist::RedMist
-            | Twist::GlassSkin
-            | Twist::FallingStones
+            Twist::GlassSkin
             | Twist::LastRites
             | Twist::Legion
             | Twist::Champion
@@ -737,7 +772,8 @@ fn more_words(given: &[If; 2], more: f32) -> String {
 }
 
 /// Every share of damage that `ch`'s trained perk at `i` adds some of the
-/// time with what is in hand, as the sheet says it.
+/// time with what is in hand, as the sheet says it. What it adds to one skill
+/// alone is none of the weapon's.
 fn perk_more(ch: &Character, i: usize) -> Vec<String> {
     if ch.perks[i].state != PerkState::Trained {
         return Vec::new();
@@ -747,6 +783,7 @@ fn perk_more(ch: &Character, i: usize) -> Vec<String> {
         .iter()
         .filter(|rule| rule_wants(ch, rule).is_none())
         .filter_map(|rule| match rule {
+            Rule::More(By::Skill(_), ..) => None,
             Rule::More(_, given, more) => Some(more_words(given, *more)),
             _ => None,
         })
