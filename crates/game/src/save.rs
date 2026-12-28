@@ -145,16 +145,20 @@ pub fn samples() -> Vec<Summary> {
         permadeath: false,
         ..s
     };
+    let of = |race: Race, s: Summary| Summary { race, ..s };
     in_order(vec![
-        save(
-            "sample-1",
-            "Brakka",
-            Class::Barbarian,
-            6,
-            Where::Town { leads_to: 6 },
-            1840,
-            97,
-            ago(40 * 60),
+        of(
+            Race::Orc,
+            save(
+                "sample-1",
+                "Brakka",
+                Class::Barbarian,
+                6,
+                Where::Town { leads_to: 6 },
+                1840,
+                97,
+                ago(40 * 60),
+            ),
         ),
         undying(save(
             "sample-2",
@@ -166,26 +170,32 @@ pub fn samples() -> Vec<Summary> {
             14,
             ago(3 * 24 * 3600),
         )),
-        save(
-            "sample-3",
-            "Senna",
-            Class::Ranger,
-            4,
-            Where::Floor { depth: 4 },
-            512,
-            48,
-            ago(26 * 3600),
+        of(
+            Race::Goblin,
+            save(
+                "sample-3",
+                "Senna",
+                Class::Ranger,
+                4,
+                Where::Floor { depth: 4 },
+                512,
+                48,
+                ago(26 * 3600),
+            ),
         ),
-        undying(save(
-            "sample-4",
-            "Ilvane",
-            Class::Mage,
-            9,
-            Where::Floor { depth: 8 },
-            12_650,
-            203,
-            ago(5 * 60),
-        )),
+        of(
+            Race::Elf,
+            undying(save(
+                "sample-4",
+                "Ilvane",
+                Class::Mage,
+                9,
+                Where::Floor { depth: 8 },
+                12_650,
+                203,
+                ago(5 * 60),
+            )),
+        ),
         save(
             "sample-5",
             "Orrin",

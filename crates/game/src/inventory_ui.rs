@@ -323,7 +323,7 @@ impl Layout {
         l.panel = l.d(16.0, 12.0, 1248.0, 696.0);
         l.close = l.d(1220.0, 22.0, 28.0, 28.0);
         l.portrait = l.d(32.0, 58.0, 96.0, 96.0);
-        l.points = l.d(466.0, 94.0, 150.0, 26.0);
+        l.points = l.d(466.0, 64.0, 150.0, 26.0);
         for i in 0..6 {
             let x = 34.0 + i as f32 * 98.0;
             l.attributes[i] = l.d(x, 166.0, 90.0, 80.0);
@@ -1364,8 +1364,8 @@ pub(crate) fn portrait(ui: &mut Ui, r: Rect, k: f32, picture: impl FnOnce(&mut U
     corner_ticks(ui, r.inset(-3.0 * k), 8.0 * k, 2.0 * k, BRONZE);
 }
 
-/// Portrait with the class emblem; the name, level and class; the trait;
-/// and under the rule the rest's buff that counts ([`rested_line`]).
+/// Portrait with the class emblem; the name; the level, race and class; the
+/// trait; and under the rule the rest's buff that counts ([`rested_line`]).
 fn draw_header(ui: &mut Ui, l: &Layout, ch: &Character) {
     let k = l.k();
     let r = l.portrait;
@@ -1378,23 +1378,24 @@ fn draw_header(ui: &mut Ui, l: &Layout, ch: &Character) {
 
     let x = l.p(146.0, 0.0).x;
     let max_w = l.p(616.0, 0.0).x - x;
-    let name = l.title().fit(&ch.name, max_w);
-    l.title().draw(ui, x, l.p(0.0, NAME_Y).y, BONE, &name);
-    let level = format!("Level {} {}", ch.level, ch.class.name());
-    let level_y = l.p(0.0, 98.0).y;
-    let level_w = if ch.points > 0 {
-        // Unspent points, in the brightest brass, at the end of the level
-        // line, just above the tiles they go on: a label, as the HUD has it.
+    let name_y = l.p(0.0, NAME_Y).y;
+    let name_w = if ch.points > 0 {
+        // Unspent points, in the brightest brass, at the end of the name's
+        // line: a label, as the HUD has it.
         let p = l.points;
         let note = l.label().fit(&points_to_spend(ch.points), p.w);
         l.label()
-            .draw_right(ui, p.right(), level_y + 5.0 * k, SELECT, &note);
+            .draw_right(ui, p.right(), name_y + 5.0 * k, SELECT, &note);
         p.right() - l.label().width(&note) - x - 12.0 * k
     } else {
         max_w
     };
+    let name = l.title().fit(&ch.name, name_w);
+    l.title().draw(ui, x, name_y, BONE, &name);
+    let level = format!("Level {} {}", ch.level, ch.race.and_class(ch.class));
+    let level_y = l.p(0.0, 98.0).y;
     l.body()
-        .draw(ui, x, level_y, GOLD, &l.body().fit(&level, level_w));
+        .draw(ui, x, level_y, GOLD, &l.body().fit(&level, max_w));
     if let Some(t) = ch.run_trait {
         let line = l.body().fit(&format!("Trait: {}", t.name()), max_w);
         l.body().draw(ui, x, l.p(0.0, 124.0).y, DIM_TEXT, &line);
@@ -5492,11 +5493,15 @@ mod tests {
     #[test]
     fn points_text_fits() {
         let l = Layout::new(DESIGN_W, DESIGN_H);
-        // The note in the header, and the level line beside it.
+        // The note in the header, the longest name a player can give beside
+        // it, and the level line under them.
         let note_w = l.label().width(&points_to_spend(99));
         assert!(note_w <= l.points.w);
-        let level_room = l.points.right() - note_w - 146.0 - 12.0;
-        assert!(l.body().width("Level 99 Barbarian") <= level_room);
+        let name_room = l.points.right() - note_w - 146.0 - 12.0;
+        let name = "W".repeat(crate::race_ui::NAME_MAX);
+        assert!(l.title().width(&name) <= name_room);
+        let level = format!("Level 99 {}", crate::races::longest_who());
+        assert!(l.body().width(&level) <= 616.0 - 146.0, "{level}");
         // The name sits clear above the level line.
         assert!(NAME_Y + l.title().height() + 6.0 <= 98.0);
         // The status bar keeps the description at full size.

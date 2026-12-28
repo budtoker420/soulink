@@ -8,7 +8,7 @@
 //!
 //! Under the game's name, the list: a heading for each class that has any
 //! characters, and a row for each character with its class emblem, its
-//! name, level and class, where it waits, the coin in its purse, the
+//! name, level and race, where it waits, the coin in its purse, the
 //! enemies it has slain and how long ago it was played. A character whom
 //! death is not the end of has [`NO_PERMADEATH`] in small letters after its
 //! name; the others, who are the rule, have nothing. The list scrolls when
@@ -55,7 +55,7 @@ use crate::{
 pub enum SavesChoice {
     /// Carry on with this character.
     Continue(SaveId),
-    /// Start a new character: on to the class screen.
+    /// Start a new character: on to the race screen.
     New,
     /// Delete this character for good. The player has already confirmed
     /// it. The screen stays up; the next tick's list is without it.
@@ -198,9 +198,9 @@ fn cannot_read(why: &str) -> String {
     format!("{UNREAD}: {why}")
 }
 
-/// "Level 6 Barbarian".
-fn level_and_class(s: &Summary) -> String {
-    format!("Level {} {}", s.level, s.class.name())
+/// "Level 6 Orc": all a row says, under its class's heading.
+fn level_and_race(s: &Summary) -> String {
+    format!("Level {} {}", s.level, s.race.name())
 }
 
 /// "Waits in Town, before layer 2" or "Waits on Layer 1  Floor 3/5".
@@ -213,11 +213,15 @@ fn waits(at: Where) -> String {
 
 /// The question the status bar asks before `s` is deleted, with the name
 /// cut down if it must be for the whole to fit `room` pixels in `lt`:
-/// "Delete Brakka, level 6 Barbarian?".
+/// "Delete Brakka, level 6 Orc Barbarian?".
 pub(crate) fn delete_question(s: &Summary, lt: Lettering, room: f32) -> String {
     let ask = |name: &str| match s.unread {
         Some(_) => format!("Delete {name}, which cannot be read?"),
-        None => format!("Delete {name}, level {} {}?", s.level, s.class.name()),
+        None => format!(
+            "Delete {name}, level {} {}?",
+            s.level,
+            s.race.and_class(s.class)
+        ),
     };
     let whole = ask(&s.name);
     if lt.width(&whole) <= room {
@@ -905,7 +909,7 @@ fn draw_heading_row(l: &SavesLayout, ui: &mut Ui, r: Rect, class: Option<Class>)
 }
 
 /// One saved character: the class emblem, the name and whether death is not
-/// the end of it, the level and class and where it waits, then the purse,
+/// the end of it, the level and race and where it waits, then the purse,
 /// the enemies slain and when it was played. One that cannot be read is
 /// greyed, and has only its name and why. `mark` is the delete mark on the
 /// selected row: lit while the screen asks.
@@ -947,7 +951,7 @@ fn draw_save_row(
     if let Some(at) = spared {
         small.draw(ui, at.x, at.y, DIM_TEXT, NO_PERMADEATH);
     }
-    let first = small.fit(&level_and_class(s), room);
+    let first = small.fit(&level_and_race(s), room);
     small.draw(ui, p.text_x, p.line2, GOLD, &first);
     let x = p.text_x + small.width(&first) + TEXT_GAP * k;
     let rest = small.fit(&s.at.label(), p.text_right - x);
@@ -995,7 +999,8 @@ fn status(saves: &[Summary], pick: Pick, now: u64) -> (StatusText, Option<(Strin
                 return ((s.name.clone(), FAINT, cannot_read(why), Vec::new()), None);
             }
             let detail = format!("{}   {} coin   {} slain", waits(s.at), s.currency, s.kills);
-            let tag = vec![(level_and_class(s), GOLD)];
+            let who = format!("Level {} {}", s.level, s.race.and_class(s.class));
+            let tag = vec![(who, GOLD)];
             let note = (format!("Played {}", time_ago(now, s.saved_at)), DIM_TEXT);
             ((s.name.clone(), BONE, detail, tag), Some(note))
         }
@@ -1011,7 +1016,7 @@ fn status(saves: &[Summary], pick: Pick, now: u64) -> (StatusText, Option<(Strin
             )
         }
         _ => {
-            let detail = "Choose a class and begin a new run".to_string();
+            let detail = "Choose a name, a race and a class, and begin a new run".to_string();
             ((NEW_LABEL.to_string(), GOLD, detail, Vec::new()), None)
         }
     }
@@ -1213,8 +1218,8 @@ mod tests {
             assert!(body.width("Fourteen chars") <= room, "{w}x{h}");
             if w >= 1280 {
                 assert!(body.width("Twenty letters, near") <= room, "{w}x{h}");
-                for class in Class::ALL {
-                    let line = format!("Level 12 {}   Town, before layer 4", class.name());
+                for race in Race::ALL {
+                    let line = format!("Level 12 {}   Town, before layer 4", race.name());
                     assert!(small.width(&line) <= room, "{line}");
                 }
             }
@@ -1237,13 +1242,13 @@ mod tests {
             let mut s = samples()[0].clone();
             assert_eq!(
                 delete_question(&s, body, room),
-                "Delete Brakka, level 6 Barbarian?"
+                "Delete Brakka, level 6 Orc Barbarian?"
             );
             assert!(body.width(CONFIRM_LINE) <= room, "{w}x{h}");
             s.name = "A name far longer than anyone would ever give a character".into();
             let q = delete_question(&s, body, room);
             assert!(body.width(&q) <= room, "{w}x{h}");
-            assert!(q.ends_with("level 6 Barbarian?"), "{q}");
+            assert!(q.ends_with("level 6 Orc Barbarian?"), "{q}");
         }
         // In full at the design size.
         let f = SavesLayout::new(1280, 720).frame;
@@ -1825,7 +1830,7 @@ mod tests {
         let saves = samples();
         let ((title, _, detail, tag), note) = status(&saves, Pick::Save(0), SAMPLE_NOW);
         assert_eq!(title, "Brakka");
-        assert_eq!(tag[0].0, "Level 6 Barbarian");
+        assert_eq!(tag[0].0, "Level 6 Orc Barbarian");
         assert_eq!(
             detail,
             "Waits in Town, before layer 2   1840 coin   97 slain"

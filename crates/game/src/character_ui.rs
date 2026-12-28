@@ -137,7 +137,7 @@ struct SheetLayout {
     /// The inventory screen's layout at the same size: its scale, its
     /// lettering, its panel and its close button.
     kit: Layout,
-    /// The name, the level and the class, level with the tabs.
+    /// The name, the level, the race and the class, level with the tabs.
     who: Rect,
     /// The plates of the list and of the detail.
     list: Rect,
@@ -616,9 +616,13 @@ fn page(
         word(body, FAINT, x, middle(body, l.list), none)
     });
 
-    // The name, and at the right the level and class.
-    let level = format!("Level {} {}", ch.level, ch.class.name());
-    let level = word_right(body, GOLD, l.who.right(), middle(body, l.who), level);
+    // The name, and at the right the level, race and class: as big as
+    // leaves the name whole, and whole itself whatever the name.
+    let small = l.kit.small();
+    let level = format!("Level {} {}", ch.level, ch.race.and_class(ch.class));
+    let left = l.who.w - title.width(&ch.name) - 2.0 * GAP * k;
+    let (lt, level) = best(&[body, label, small], &level, left.max(small.width(&level)));
+    let level = word_right(lt, GOLD, l.who.right(), middle(lt, l.who), level);
     let room = level.rect.x - l.who.x - 2.0 * GAP * k;
     let y = middle(title, l.who);
     let name = word(title, BONE, l.who.x, y, title.fit(&ch.name, room));

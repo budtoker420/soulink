@@ -237,8 +237,8 @@ impl TownFrame {
         let room = self.purse.x - 16.0 * k - x;
         let t = self.title();
         t.draw(ui, x, r.y + 6.0 * k, BONE, &t.fit(title, room));
-        let b = self.body();
-        b.draw(ui, x, r.y + 34.0 * k, GOLD, &b.fit(subtitle, room));
+        let (b, subtitle) = inv::best(&[self.body(), self.label()], subtitle, room);
+        b.draw(ui, x, r.y + 34.0 * k, GOLD, &subtitle);
 
         draw_purse_plate(self, ui, currency);
         inv::close_button(ui, self.close, k);
@@ -2677,7 +2677,10 @@ mod tests {
             // The title and the line under it, by the purse.
             let room = f.purse.x - f.portrait.right() - 32.0 * f.k();
             assert!(f.title().width("Merchant") <= room, "{w}x{h}");
-            assert!(f.body().width("Level 999 Barbarian") <= room, "{w}x{h}");
+            let who = format!("Level 99 {}", crate::races::longest_who());
+            let (lt, text) = inv::best(&[f.body(), f.label()], &who, room);
+            assert_eq!(text, who, "{w}x{h}");
+            assert!(w < 1024 || lt == f.body(), "{w}x{h}");
         }
         // At the design size a goods row shows a long name in full beside a
         // big price it cannot meet.

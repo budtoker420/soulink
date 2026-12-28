@@ -671,7 +671,7 @@ impl TrainerScreen {
         let f = &l.frame;
         let k = f.k();
         f.draw_base(ui);
-        let subtitle = format!("Level {} {}", ch.level, ch.class.name());
+        let subtitle = format!("Level {} {}", ch.level, ch.race.and_class(ch.class));
         let portrait = Portrait::Class(ch.class);
         f.draw_header(ui, portrait, "Trainer", &subtitle, ch.currency);
 
