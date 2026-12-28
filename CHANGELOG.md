@@ -10,6 +10,32 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 28 December 2026
 
+#### A name and a race
+
+- **You name your own character**, up to 16 letters, or draw a name at random.
+  A new character begins on a screen of its own for this, before the class.
+- **There are six races, and any of them may be any class.** Each has its own
+  attributes, a gift, what the gift costs, and one way the dungeon or the town
+  treats it differently:
+  - **Human**: a ward when brought low, 10% more experience, a trainer 10%
+    cheaper.
+  - **Elf**: noticed from nearer and 25% harder on the unaware, and sees secret
+    doors from beside them. 8% less health.
+  - **Skeleton**: gets up from a killing blow once every 3 minutes, mends by
+    killing, and is noticed from half as far by the dead. Potions heal half.
+  - **Gnome**: skills are ready sooner, using one quickens you, and trap plates
+    do not feel you. 12 less stamina.
+  - **Goblin**: 20% more damage from behind and 25% more coin. Every keeper asks
+    15% more.
+  - **Orc**: brought low, staggers everyone close and is quicker for 6 seconds.
+    Skills take 10% longer and enemies notice you from further.
+- **You see from your race's own height and cry out in its voice.** A Gnome
+  looks up at nearly everything, and a Skeleton rattles.
+- **The characters you already have are Human**, and so gain the ward, the
+  experience and the cheaper trainer.
+- After a death both screens come up filled in as the fallen was.
+- An older version opens a character of another race as a Human, for good.
+
 #### Blood that stays
 
 - **Blood stains the floor and the walls**, and runs down flat stone. It stays
