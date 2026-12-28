@@ -1017,10 +1017,13 @@ impl World {
             dt,
             &mut self.events,
         );
-        // Shoved out of something solid: don't smear the correction. A
-        // dodge's own movement is smeared like walking.
-        let shoved = self.player.pos - before - self.combat.fighter.dashed;
-        if shoved != Vec2::ZERO {
+        // Put down somewhere else (a Blink): don't smear the way between.
+        // Anything less is smeared like walking: a prop that takes back
+        // this tick's step must leave the view still, not a step behind.
+        let dashed = self.combat.fighter.dashed;
+        let own = (before - self.player.prev_pos + dashed).length();
+        let shoved = self.player.pos - before - dashed;
+        if shoved.length() > crate::player::RADIUS {
             self.player.prev_pos += shoved;
         }
         // A Shadowstep leaves them facing the back it put them behind.
@@ -1128,7 +1131,8 @@ impl World {
             crate::sound::Hand::of(self.held()),
             crate::sound::Listener::of(&self.player),
         );
-        let walked = self.player.pos.distance(self.player.prev_pos);
+        // Hauled or shoved along, their feet do no more than their own part.
+        let walked = self.player.pos.distance(self.player.prev_pos).min(own);
         let floor = &self.floor;
         self.sfx
             .charging(self.combat.fighter.charge().is_some(), me);
@@ -2786,6 +2790,37 @@ mod tests {
         assert!(gone > combat::DODGE_DISTANCE * 0.95, "{gone}");
         assert_eq!(camera_cue(&world.combat.fighter), (0.0, 0.0));
         assert_eq!(world.frame_params(1.0).camera.position.y, EYE_HEIGHT);
+    }
+
+    #[test]
+    fn the_view_holds_still_against_a_prop_and_never_jumps_back() {
+        let mut world = calm(1);
+        let ahead = world.player.forward();
+        // Met head on, then off centre, so that they slide round it.
+        for aside in [0.0, 0.1] {
+            let start = world.player.pos;
+            let side = world.player.right() * aside;
+            world.combat.fixed = vec![(start + ahead * 0.8 + side, 0.3)];
+            for tick in 0..60 {
+                let shown = world.frame_params(1.0).camera.position;
+                run_ticks(&mut world, &[KeyCode::KeyW], 1);
+                let next = world.frame_params(0.0).camera.position;
+                assert!(
+                    shown.distance(next) < 1e-4,
+                    "{aside} {tick}: {shown} {next}"
+                );
+            }
+            let gone = world.player.pos.distance(start);
+            if aside == 0.0 {
+                assert!((0.2..0.25).contains(&gone), "{gone}");
+                let still = world.player.pos.distance(world.player.prev_pos);
+                assert!(still < 1e-3, "{still}");
+            } else {
+                assert!(gone > 0.25, "{gone}");
+            }
+            world.player.pos = start;
+            world.player.prev_pos = start;
+        }
     }
 
     #[test]
