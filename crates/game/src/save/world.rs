@@ -11,6 +11,7 @@
 
 use dungeon::Floor;
 
+use super::PastRun;
 use super::format::{Back, EnemyState, FloorState, Save, Spot, fingerprint, word};
 use crate::{
     collision,
@@ -22,6 +23,7 @@ use crate::{
     player,
     potions::Effects,
     run::Run,
+    shop,
     town::{PORTAL_RADIUS, Portal},
     waystone::Parked,
     world::{Phase, World},
@@ -110,6 +112,29 @@ impl World {
             spot,
             fallen,
         })
+    }
+
+    /// What is remembered of this run, which death ended at `ended_at`.
+    pub fn past_run(&self, ended_at: u64) -> PastRun {
+        let ch = &self.character;
+        let slain_by = self.combat.fighter.slain_by;
+        PastRun {
+            ended_at,
+            name: ch.name.clone(),
+            race: ch.race,
+            class: ch.class,
+            run_trait: ch.run_trait,
+            level: ch.level,
+            depth: self.run.depth.max(1),
+            kills: self.kills,
+            worth: ch
+                .inventory
+                .items()
+                .map(|(_, item)| shop::value(item))
+                .fold(ch.currency, u64::saturating_add),
+            played: self.played as u64,
+            slain_by: slain_by.map_or_else(String::new, |by| by.to_string()),
+        }
     }
 
     /// What has changed on this floor of the dungeon since it was made.

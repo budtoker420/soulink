@@ -411,6 +411,19 @@ mod tests {
     }
 
     #[test]
+    fn a_fall_that_is_not_the_end_is_no_past_run_however_often() {
+        let mut world = deep_in_a_floor(3);
+        for fall in 1..=3 {
+            fall_fighting(&mut world);
+            assert_eq!(world.session.saves.past_runs(), [], "fall {fall}");
+            press_on(&mut world);
+            ticks(&mut world, &[], (FADE_TIME / DT).ceil() as u32 + 2);
+            through_the_portal(&mut world);
+        }
+        assert_eq!(world.session.saves.past_runs(), []);
+    }
+
+    #[test]
     fn the_towns_portal_leads_back_to_somewhere_safe_near_where_they_fell() {
         for depth in [1, 3, 7] {
             let mut world = deep_in_a_floor(depth);
@@ -677,12 +690,39 @@ mod tests {
     fn permadeath_is_as_it_was() {
         let mut world = deep_in_a_floor(3);
         world.character.permadeath = true;
+        (world.kills, world.played) = (7, 90.0);
         fall_fighting(&mut world);
         assert_eq!(world.session.slot, None, "the save went with them");
         assert_eq!(world.to_save(1), None);
         assert_eq!(world.session.saves.carried(), 25, "a share is passed on");
+
+        // The run is remembered as it ended, purse and pack and all.
+        let ch = &world.character;
+        let carried: u64 = ch
+            .inventory
+            .items()
+            .map(|(_, item)| crate::shop::value(item))
+            .sum();
+        assert!(carried > 0);
+        let runs = world.session.saves.past_runs();
+        let [run] = &runs[..] else {
+            panic!("one run, not {runs:?}");
+        };
+        assert_eq!(
+            (&run.name, run.race, run.class),
+            (&ch.name, ch.race, ch.class)
+        );
+        assert_eq!((run.level, run.depth, run.kills), (ch.level, 3, 7));
+        assert_eq!(run.worth, 500 + carried);
+        assert!((90..100).contains(&run.played), "{}", run.played);
+        assert!(run.ended_at > 0);
+        let names = world.combat.enemies.iter().map(|e| e.kind.def().name);
+        let slayer = run.slain_by.trim_start_matches("Elite ");
+        assert!(names.into_iter().any(|name| name == slayer), "{run:?}");
+
         press_on(&mut world);
         assert_eq!(world.session.menu, Some(Menu::Races));
+        assert_eq!(world.session.saves.past_runs(), runs, "and only once");
     }
 
     #[test]

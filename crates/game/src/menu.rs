@@ -590,9 +590,17 @@ impl World {
     }
 
     /// The character has died, and with permadeath that is the end of
-    /// them: their save is deleted, for good, and the share of their coin
-    /// that passes on is banked for whoever sets out next (spec 3, 4.7).
+    /// them: the run is recorded, if it is one that is kept, their save is
+    /// deleted, for good, and the share of their coin that passes on is
+    /// banked for whoever sets out next (spec 3, 4.7).
     pub(crate) fn mourn(&mut self) {
+        // Before the save goes: a game stopped between the two loses nothing.
+        if let Some(id) = self.session.slot.clone() {
+            let run = self.past_run(save::now());
+            if let Err(e) = self.session.saves.record(&id, &run) {
+                eprintln!("could not record the run: {e}");
+            }
+        }
         self.save_now();
         let carried = crate::purse::carry_over(self.character.currency);
         if let Err(e) = self.session.saves.pass_on(carried) {
@@ -1092,6 +1100,8 @@ mod tests {
             }
             assert!(world.session.saves.list().is_empty(), "closing: {closing}");
             assert_eq!(world.session.saves.take_carried(), 50, "passed on once");
+            let runs = world.session.saves.past_runs().len();
+            assert_eq!(runs, 1 + usize::from(closing), "recorded once");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
