@@ -76,6 +76,12 @@ On the character screen:
   Arrows or mouse     Choose a number or a bonus
   Mouse wheel         Scroll the bonuses
 
+On the leaderboard:
+
+  Up, Down or mouse   Choose a run
+  Mouse wheel         Go through the runs
+  Esc                 Back to the characters
+
 On the race screen:
 
   Tab, or a click     Type a name; Enter, Tab or Esc when it is done
@@ -94,6 +100,16 @@ The game saves by itself: when you arrive somewhere, when you get up from a
 rest, every minute, and when you close it. Each character has its own save.
 Death deletes it, unless the character was made with permadeath off: then
 you wake in town with everything you carried, but your coin is gone.
+
+A death that ends a character for good leaves a record of the run, and
+Leaderboard on the characters screen lists them, best first: how deep each
+got, what they were worth, how many they slew, how long they lasted and what
+killed them. Only characters with permadeath count: one made with it off is
+never on the leaderboard. It stays on this computer and is sent nowhere.
+Runs that ended before this version are not on it, nor is a character you
+delete, and time played counts from this version on. Each is a small file
+ending .run in the "saves" folder: delete the file and the run is off the
+list.
 
 A character is played in one copy of the game at a time. A second copy says
 who is being played, and will not carry them on or delete them. 0.3.0 does

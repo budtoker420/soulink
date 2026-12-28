@@ -71,8 +71,12 @@ uses, and Shift + right click (or X) drops. Dragging works too.
 ## Settings and saves
 
 Both are kept beside the program: `settings.cfg`, and a `saves` folder with a
-`.sav` file for each character. Run with cargo, that is `target/debug` or
-`target/release`, so **`cargo clean` deletes your saves**. Copy them out first.
+`.sav` file for each character and a `.run` file for each run that death has
+ended. Run with cargo, that is `target/debug` or `target/release`, so
+**`cargo clean` deletes your saves**. Copy them out first.
+
+The `.run` files are what the leaderboard lists. They stay on your computer,
+and deleting one takes that run off the list.
 
 A game with neither beside it starts with a copy of what an older version kept
 in `%APPDATA%\Soulink` or `%APPDATA%\Dungeon Engine`, if there is any, and

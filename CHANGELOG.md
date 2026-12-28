@@ -38,6 +38,23 @@ figures quoted are the ones in force when that day's work landed; the spec
   Swashbuckler", and the floor as "Layer 2: Floor 3/5".
 - An older version opens a character of another race as a Human, for good.
 
+#### A leaderboard
+
+- **Your past runs are kept, and listed best first.** Leaderboard on the
+  characters screen puts them up: the deepest floor, then the level, then the
+  net worth, then the latest.
+- Each says who the character was, how far they got, how many they slew, what
+  they were worth (the purse and everything worn and carried), how long they
+  were played, when it ended and what dealt the last blow.
+- Over the list are the bests of them all: how many runs, the deepest, the
+  richest, the most slain and the longest.
+- **It never leaves your computer.** Each run is a small `.run` file in the
+  `saves` folder. Delete the file and the run is off the list.
+- **Only characters with permadeath count.** One made without it is never on
+  the leaderboard, and neither is one you delete.
+- Runs that ended before this version are not on it, and for the characters you
+  already have the time played counts from now on.
+
 #### Every sigil redrawn
 
 - **All 137 sigils are new**: every skill, perk, passive, trait and race. They
