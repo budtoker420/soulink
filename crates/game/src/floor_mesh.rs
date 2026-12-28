@@ -992,7 +992,8 @@ mod tests {
 
     #[test]
     fn the_head_clears_every_lintel_and_beam_the_player_walks_under() {
-        use crate::player::{EYE_HEIGHT, RADIUS};
+        use crate::player::{RADIUS, every_eyes, near_corners};
+        let eyes = every_eyes().into_iter().fold(0.0, f32::max);
         // Two rooms with beams overhead, joined by a doorway.
         let grid = AsciiGrid::new(&["#####", "#...#", "#...#", "##+##", "#...#", "#####"]);
         let mesh = build(&grid);
@@ -1007,13 +1008,13 @@ mod tests {
             }
         }
         assert!(stands.len() > 1000);
-        // Anything over or near the eyes (further out than the camera's
-        // near plane reaches however it turns) leaves room for the crown
-        // of the head; only the floor is lower.
-        let near = engine::Camera::default().near;
-        let reach = 3.0 * near;
-        let headroom = 0.15;
-        assert!(headroom > near + 0.05);
+        // Anything over or near the tallest eyes (further out than the
+        // camera's near plane reaches however it turns, on a screen up to
+        // 21:9) leaves room for that plane's corners; only the floor is
+        // lower.
+        let reach = 3.0 * engine::Camera::default().near;
+        let headroom = 0.11;
+        assert!(headroom > near_corners());
         let mut under = 0;
         for q in mesh.vertices.chunks(4) {
             let ys = q.iter().map(|v| v.position[1]);
@@ -1029,10 +1030,7 @@ mod tests {
                 },
             );
             if stands.iter().any(|&p| p.distance(p.clamp(lo, hi)) < reach) {
-                assert!(
-                    low >= EYE_HEIGHT + headroom,
-                    "{lo} to {hi} comes down to {low}"
-                );
+                assert!(low >= eyes + headroom, "{lo} to {hi} comes down to {low}");
                 under += 1;
             }
         }

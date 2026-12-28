@@ -682,6 +682,7 @@ impl World {
             self.character.name = name.to_string();
         }
         self.character.race = race;
+        self.player.eyes = race.def().eyes;
         self.character.health = self.character.max_health();
         self.character.mana = self.character.max_mana();
         self.apply_gear();
@@ -951,7 +952,8 @@ impl World {
         self.torches = torches::place(&self.floor, seed);
         self.places = crate::sound::ambience::Places::of(&self.floor, &self.torches, seed);
         let pitch = self.player.pitch;
-        self.player = Player::spawn(&self.floor, self.floor.entrance);
+        let entrance = Player::spawn(&self.floor, self.floor.entrance);
+        self.player = self.player.moved_to(entrance.pos, entrance.yaw);
         self.player.pitch = pitch;
         self.mesh_dirty = true;
         self.on_floor_for = 0.0;
@@ -1613,7 +1615,7 @@ impl World {
     pub fn draw_scene(&self, scene: &mut Scene, alpha: f32) {
         let Some(models) = &self.models else { return };
         let p = self.player.interpolated_pos(alpha);
-        let eye = Vec3::new(p.x, EYE_HEIGHT, p.y);
+        let eye = Vec3::new(p.x, self.player.eyes, p.y);
         torches::draw(
             scene,
             models,
@@ -1649,6 +1651,7 @@ impl World {
             scene,
             models,
             &self.combat,
+            eye,
             self.held_arm(),
             &self.held_charm(),
             torch && shot.is_none(),
@@ -1675,7 +1678,7 @@ impl World {
         crate::traps::draw(scene, models, &self.combat.traps, stratum, p);
         if let Some(town) = &self.town {
             for npc in &town.npcs {
-                town_art::draw_npc(scene, models, npc, p, self.time);
+                town_art::draw_npc(scene, models, npc, eye, self.time);
             }
             for fixture in &town.fixtures {
                 town_art::draw_fixture(scene, models, fixture, eye, self.time, self.brightness());
@@ -1900,9 +1903,13 @@ impl World {
             f.lighting.fog_end = stratum.fog_end;
         }
         let (dip, nod) = camera_cue(&self.combat.fighter);
-        // Sat down to a rest, the view is nearer the floor.
+        // Sat down to a rest, the view is nearer the floor: by as much of
+        // their height, however tall.
         let sat = match self.phase {
-            Phase::Resting { t, kind } => crate::rest::SIT * crate::rest::settled(kind, t),
+            Phase::Resting { t, kind } => {
+                let sinks = crate::rest::SIT * self.player.eyes / EYE_HEIGHT;
+                sinks * crate::rest::settled(kind, t)
+            }
             _ => 0.0,
         };
         f.camera.position.y -= dip + sat;
@@ -2529,7 +2536,7 @@ pub fn frame_params(
 ) -> FrameParams {
     let p = player.interpolated_pos(alpha);
     let camera = Camera {
-        position: Vec3::new(p.x, EYE_HEIGHT, p.y),
+        position: Vec3::new(p.x, player.eyes, p.y),
         yaw: player.yaw,
         pitch: player.pitch,
         ..Default::default()
@@ -2549,7 +2556,7 @@ pub fn frame_params(
     FrameParams {
         camera,
         lighting: Lighting {
-            light_pos: Vec3::new(hand.x, EYE_HEIGHT - held.hold.z, hand.y),
+            light_pos: Vec3::new(hand.x, player.eyes - held.hold.z, hand.y),
             light_radius: held.radius,
             light_color: carried * brightness,
             ambient: AMBIENT * brightness,

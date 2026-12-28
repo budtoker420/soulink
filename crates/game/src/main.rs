@@ -894,7 +894,7 @@ fn start_player(floor: &dungeon::Floor, mut player: Player, opts: &Options) -> R
         if !(0.0..w as f32).contains(&x) || !(0.0..h as f32).contains(&z) {
             anyhow::bail!("--pos: {x} {z} is off the floor, which is {w} by {h} tiles");
         }
-        player = Player::new(Vec2::new(x, z), player.yaw);
+        player = player.moved_to(Vec2::new(x, z), player.yaw);
         if floor.blocks(x.floor() as i32, z.floor() as i32) {
             eprintln!("warning: --pos {x} {z} is inside a wall");
         } else if collision::overlaps_wall(floor, player.pos, player::RADIUS) {

@@ -2651,7 +2651,9 @@ impl Moon {
                     .iter()
                     .map(|&c| c.distance(v))
                     .fold(f32::MAX, f32::min);
-                cap = cap.min(crate::player::EYE_HEIGHT + self.rise * near);
+                // The lowest eyes see the most of it over the roofs.
+                let eyes = crate::races::Race::Gnome.def().eyes;
+                cap = cap.min(eyes + self.rise * near);
             }
         }
         cap
@@ -3666,8 +3668,12 @@ mod tests {
         let side = dir.cross(Vec3::Y).normalize();
         let up = side.cross(dir);
         let off = (MOON_CLEAR * 0.75).tan();
-        for &v in &moon.seen_from {
-            let eye = Vec3::new(v.x, crate::player::EYE_HEIGHT, v.y);
+        let stands = moon
+            .seen_from
+            .iter()
+            .flat_map(|&v| crate::player::every_eyes().map(|high| (v, high)));
+        for (v, high) in stands {
+            let eye = Vec3::new(v.x, high, v.y);
             for k in 0..9 {
                 let a = k as f32 * TAU / 8.0;
                 let d = if k == 8 {

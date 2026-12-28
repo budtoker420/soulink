@@ -8,11 +8,11 @@ use crate::{collision, grid::TileGrid};
 
 /// Collision radius in tiles.
 pub const RADIUS: f32 = 0.28;
-/// Eye height above the floor, in world units (one tile = one unit): a
-/// man's own eye level, a little under a skeleton's eye sockets, so a
-/// skeleton or a townsman is met nearly eye to eye, a ghoul is looked down
-/// on, and the brute and the lord loom. The crown of the head is well
-/// under a doorway's lintel.
+/// A man's eye height above the floor, in world units (one tile = one unit);
+/// other races have their own ([`crate::races::RaceDef::eyes`]). It is a
+/// little under a skeleton's eye sockets, so a skeleton or a townsman is met
+/// nearly eye to eye, a ghoul is looked down on, and the brute and the lord
+/// loom. The crown of the head is well under a doorway's lintel.
 pub const EYE_HEIGHT: f32 = 0.82;
 /// Walking speed in tiles per second: a little quicker than a skeleton and
 /// no quicker than the boss, so a ghoul runs down anyone who only walks.
@@ -46,6 +46,8 @@ pub struct Player {
     pub yaw: f32,
     /// Radians; positive looks up.
     pub pitch: f32,
+    /// How high the eyes are above the floor: the race's own.
+    pub eyes: f32,
 }
 
 impl Player {
@@ -55,6 +57,15 @@ impl Player {
             prev_pos: pos,
             yaw,
             pitch: 0.0,
+            eyes: EYE_HEIGHT,
+        }
+    }
+
+    /// The same player stood somewhere else, looking ahead.
+    pub fn moved_to(&self, pos: Vec2, yaw: f32) -> Self {
+        Self {
+            eyes: self.eyes,
+            ..Self::new(pos, yaw)
         }
     }
 
@@ -125,6 +136,21 @@ impl Player {
     pub fn interpolated_pos(&self, alpha: f32) -> Vec2 {
         self.prev_pos.lerp(self.pos, alpha.clamp(0.0, 1.0))
     }
+}
+
+/// How high the eyes of each race are: what the dungeon must look right from.
+#[cfg(test)]
+pub fn every_eyes() -> [f32; crate::races::Race::ALL.len()] {
+    crate::races::Race::ALL.map(|race| race.def().eyes)
+}
+
+/// How far from the eye the corners of the camera's near plane are, on a
+/// screen up to 21:9: nothing nearer is sure to be drawn whole.
+#[cfg(test)]
+pub fn near_corners() -> f32 {
+    let camera = engine::Camera::default();
+    let up = (camera.fov_y / 2.0).tan();
+    camera.near * engine::glam::Vec3::new(1.0, up, up * 21.0 / 9.0).length()
 }
 
 /// The yaw (radians) of the cardinal direction from `tile` with the most

@@ -13,7 +13,6 @@ use crate::{
     grid::TileGrid,
     interact,
     inventory_ui::ScreenInput,
-    player::Player,
     run::FLOORS_PER_LAYER,
     shop::{Keeper, Stock},
     sound::{self, Listener},
@@ -460,7 +459,7 @@ impl World {
         let leads_to = leads_to.max(1);
         let pitch = self.player.pitch;
         self.set_floor(layout.floor.clone());
-        self.player = Player::new(layout.arrival, layout.arrival_yaw);
+        self.player = self.player.moved_to(layout.arrival, layout.arrival_yaw);
         self.player.pitch = pitch;
         // No sconces on the house fronts: braziers and lanterns light the
         // square.
@@ -833,6 +832,7 @@ mod in_the_world {
     use super::*;
     use crate::{
         combat::EnemyKind,
+        player::Player,
         run::Run,
         world::{ATTACK_KEYS, DEATH_PAUSE, FADE_TIME, USE_KEY},
     };

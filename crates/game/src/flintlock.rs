@@ -34,7 +34,6 @@ use crate::{
     items::{Character, Rarity, WeaponKind},
     models::{Blaze, FLINTLOCK_MUZZLE, Model},
     moves::{Grip, sway},
-    player::EYE_HEIGHT,
     textures::fire::FRAMES,
     traits::{Gauge, Trait, TraitState},
     world::{TRAIT_KEY, World},
@@ -275,13 +274,13 @@ fn in_the_right(held: Option<WeaponKind>) -> bool {
 
 /// How far from its true path a bullet that has `flown` so many tiles along
 /// `dir` is drawn: at first at the muzzle in the hand that fired it, across
-/// from the middle and higher than shots fly.
-pub fn from_the_hand(held: Option<WeaponKind>, flown: f32, dir: Vec2) -> Vec3 {
+/// from the middle and by the `eyes`, which are higher than shots fly.
+pub fn from_the_hand(held: Option<WeaponKind>, eyes: f32, flown: f32, dir: Vec2) -> Vec3 {
     let muzzle = pose(0.0, 0.0, false, in_the_right(held)).transform_point3(FLINTLOCK_MUZZLE);
     let off = 1.0 - (flown / EASED).clamp(0.0, 1.0);
     Vec3::new(
         -dir.y * muzzle.x,
-        EYE_HEIGHT + muzzle.y - SHOT_HEIGHT,
+        eyes + muzzle.y - SHOT_HEIGHT,
         dir.x * muzzle.x,
     ) * off
 }
@@ -402,6 +401,7 @@ pub fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::player::EYE_HEIGHT;
     use crate::{
         classes::Class,
         combat::{Controls, Enemy, EnemyKind},
@@ -706,12 +706,12 @@ mod tests {
 
     #[test]
     fn the_bullet_is_seen_to_leave_the_muzzle_and_joins_its_path() {
-        let off = |held, flown| from_the_hand(held, flown, Vec2::NEG_Y);
+        let off = |held, flown| from_the_hand(held, EYE_HEIGHT, flown, Vec2::NEG_Y);
         let left = off(None, 0.0);
         assert!(left.x < -0.1 && left.y.abs() < 0.1, "{left}");
         assert!(off(Some(WeaponKind::Bow), 0.0).x > 0.1);
         // To the left of a shot to the east is north.
-        assert!(from_the_hand(None, 0.0, Vec2::X).z < -0.1);
+        assert!(from_the_hand(None, EYE_HEIGHT, 0.0, Vec2::X).z < -0.1);
         assert!(off(None, 1.0).length() < left.length());
         assert_eq!(off(None, EASED), Vec3::ZERO);
     }

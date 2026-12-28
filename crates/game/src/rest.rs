@@ -261,7 +261,7 @@ pub const WARY: f32 = 7.0;
 pub const EYES_TIME: f32 = 0.6;
 /// How bright the dungeon is through closed eyes, 0 (black) to 1.
 pub const EYES_SHUT: f32 = 0.06;
-/// How far the view sinks as the player sits down to rest, in tiles.
+/// How far a man's view sinks as he sits down to rest, in tiles.
 pub const SIT: f32 = 0.38;
 
 /// How far through sitting down the player is `t` seconds into a rest of

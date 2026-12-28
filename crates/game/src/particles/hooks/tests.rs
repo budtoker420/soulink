@@ -7,7 +7,7 @@ use crate::{
     combat::{Enemy, Mind, Wound},
     grid::AsciiGrid,
     items::Class,
-    player::Player,
+    player::{EYE_HEIGHT, Player},
     run::Run,
     sigils::Sigil,
 };
@@ -24,6 +24,7 @@ fn room() -> AsciiGrid {
 fn me() -> Me {
     Me {
         pos: Vec2::new(3.5, 3.5),
+        eyes: EYE_HEIGHT,
         forward: Vec2::NEG_Y,
         health: 100.0,
         steel: Some(0.9),

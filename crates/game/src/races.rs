@@ -252,7 +252,8 @@ impl Race {
                 effects: &[Effect::Cooldown(-0.1)],
                 rules: ORC_RULES,
                 noticed: 1.25,
-                eyes: 0.92,
+                // As high as clears a lintel, looking straight up under one.
+                eyes: 0.88,
                 voice: 0.78,
                 names: [
                     "Grosh", "Urzog", "Magra", "Thokk", "Brakka", "Yazga", "Drog", "Shura",

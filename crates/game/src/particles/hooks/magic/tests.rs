@@ -19,6 +19,7 @@ const FOE: Vec2 = Vec2::new(3.5, 2.5);
 fn me() -> Me {
     Me {
         pos: Vec2::new(3.5, 3.5),
+        eyes: EYE_HEIGHT,
         forward: Vec2::NEG_Y,
         health: 100.0,
         steel: Some(0.9),

@@ -1007,6 +1007,16 @@ mod tests {
         });
         assert!(hi.x > 0.42 && lo.z < -0.42, "{lo} {hi}");
         assert!((0.92..1.1).contains(&lo.y), "{lo}");
+        // None of it is in the eyes of the tallest, stood in the corner.
+        let r = crate::player::RADIUS;
+        let eyes = crate::player::every_eyes().into_iter().fold(0.0, f32::max);
+        for p in &corner {
+            let eye = Vec3::new(p.x.max(r), eyes, p.z.min(-r));
+            assert!(
+                p.distance(eye) > crate::player::near_corners(),
+                "corner web at {p}"
+            );
+        }
 
         let span = points(Model::CobwebSpan);
         for p in &span {

@@ -19,7 +19,7 @@ use crate::{
     grid::TileGrid,
     ground::GroundItem,
     items::ItemIds,
-    player::{self, Player},
+    player,
     potions::Effects,
     run::Run,
     town::{PORTAL_RADIUS, Portal},
@@ -211,6 +211,7 @@ impl World {
         let run = Run::at_depth(save.seed, save.depth);
         let mut world = World::with_trait(run, class, save.character.run_trait);
         world.character = save.character.clone();
+        world.player.eyes = world.character.race.def().eyes;
         crate::training::refresh(&mut world.character);
         world.kills = save.kills;
         let as_left = match &save.spot {
@@ -281,7 +282,7 @@ impl World {
             && save.pos.is_finite()
             && !collision::overlaps_wall(&world.floor, save.pos, player::RADIUS)
         {
-            world.player = Player::new(save.pos, save.yaw);
+            world.player = world.player.moved_to(save.pos, save.yaw);
             world.player.look(0.0, save.pitch);
         }
 
@@ -440,6 +441,8 @@ mod tests {
     use crate::{
         combat::{EnemyKind, Event},
         items::{Class, Slot},
+        player::Player,
+        races::Race,
         rest::{self, Rests},
         town::Role,
     };
@@ -461,6 +464,35 @@ mod tests {
             .map(|seed| World::new(Run::at_depth(seed, depth)))
             .find(|w| !w.floor.secret_doors().is_empty() && w.combat.enemies.len() >= 4)
             .expect("some floor has a secret door and a few enemies")
+    }
+
+    #[test]
+    fn each_race_sees_from_its_own_height_wherever_it_goes() {
+        let at_height = |world: &World, race: Race, when: &str| {
+            let f = world.frame_params(1.0);
+            let eyes = race.def().eyes;
+            assert_eq!(f.camera.position.y, eyes, "{race:?} {when}");
+            assert!(f.lighting.light_pos.y < eyes, "{race:?} {when}");
+        };
+        for race in Race::ALL {
+            let mut world = World::new(Run::new(7));
+            at_height(&world, Race::Human, "before being anyone");
+            world.be("", race);
+            at_height(&world, race, "at the start");
+            at_height(&through_a_file(&world), race, "in a save of a floor");
+            world.visit_town();
+            at_height(&world, race, "in town");
+            at_height(&through_a_file(&world), race, "in a save of the town");
+            world.leave_town();
+            at_height(&world, race, "back from a visit");
+            world.wake_in_town();
+            at_height(&world, race, "after a death");
+            world.leave_town();
+            world.enter_town(6);
+            world.leave_town();
+            assert_eq!(world.run.depth, 6);
+            at_height(&world, race, "on a new floor");
+        }
     }
 
     /// The middle of the floor of the first room that is not the one the

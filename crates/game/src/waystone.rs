@@ -23,7 +23,7 @@ use crate::{
     explored::Explored,
     ground::Ground,
     items::{Attributes, BELT_SIZE, Consumable, Item, ItemId, ItemKind, Place, Rarity},
-    player::{self, Player},
+    player,
     potions::Drink,
     save::{
         format::FloorState,
@@ -303,7 +303,7 @@ impl World {
         } else if parked.pos.is_finite()
             && !collision::overlaps_wall(&self.floor, parked.pos, player::RADIUS)
         {
-            self.player = Player::new(parked.pos, parked.yaw);
+            self.player = self.player.moved_to(parked.pos, parked.yaw);
             self.player.pitch = pitch;
         }
         // It has done what it was called for.
@@ -366,6 +366,7 @@ mod tests {
     use crate::{
         combat::{EnemyKind, Mind},
         grid::TileGrid,
+        player::Player,
         potions::BELT_KEYS,
         run::Run,
         save::format::{Save, Spot},

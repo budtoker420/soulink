@@ -392,19 +392,23 @@ mod tests {
 
     #[test]
     fn the_end_in_the_player_stays_out_of_their_eyes() {
-        use crate::player::EYE_HEIGHT;
-        // From across the room to right up against him.
-        for off in [5.0, 3.0, 1.5, 0.8, 0.6] {
+        let foot = (engine::Camera::default().fov_y / 2.0).tan();
+        // From across the room to right up against him, from any height.
+        let offs = [5.0, 3.0, 1.5, 0.8, 0.6];
+        for (off, high) in offs
+            .iter()
+            .flat_map(|&off| crate::player::every_eyes().map(|high| (off, high)))
+        {
             let me = Vec2::new(5.0, 5.0 - off);
             let e = gaoler(Mind::Hauling { t: 0.5 }, Some((me, true)));
             for i in 0..12 {
                 let (_, irons) = drawn(&e, i as f32 * 0.05);
-                let eyes = Vec3::new(me.x, EYE_HEIGHT, me.y);
+                let eyes = Vec3::new(me.x, high, me.y);
                 let last = irons.runs.last().map(ends).unwrap()[1];
-                // Its end is well below where they look, and no part of it
-                // comes near the eye.
-                let down = (EYE_HEIGHT - last.y) / (last - eyes).with_y(0.0).length();
-                assert!(down > 1.0, "{off}: {down}");
+                // Its end is below the foot of what they see looking ahead,
+                // and no part of it comes near the eye.
+                let down = (high - last.y) / (last - eyes).with_y(0.0).length();
+                assert!(down > foot, "{off}: {down}");
                 for p in irons.runs.iter().flat_map(ends).chain([eye(&irons)]) {
                     assert!(p.distance(eyes) > 0.25, "{off}: {p}");
                 }

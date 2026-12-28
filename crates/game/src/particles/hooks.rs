@@ -15,7 +15,6 @@ use crate::{
     inventory_ui::rarity_color,
     items::{AttackKind, Consumable, OffHandKind, Slot},
     models::{self, FLINTLOCK_MUZZLE, PORTAL_CENTRE, SCONCE_FLAME_BASE},
-    player::EYE_HEIGHT,
     skills::{Refusal, Skill},
     town::{FixtureKind, PORTAL_OPEN_TIME},
     traps::PLATE_HALF,
@@ -128,6 +127,8 @@ fn wall_ahead(grid: &impl TileGrid, p: Vec2, dir: Vec2, reach: f32) -> Option<f3
 /// Who the player is to what their blows throw up.
 struct Me {
     pos: Vec2,
+    /// How high their eyes are.
+    eyes: f32,
     forward: Vec2,
     /// Their most health, which says how bad a blow is.
     health: f32,
@@ -159,7 +160,7 @@ impl Me {
         let out = side - dir * held.z;
         let (way, far) = (out.normalize_or_zero(), out.length());
         let far = wall_ahead(grid, self.pos, way, far).unwrap_or(far);
-        let at = over(self.pos + way * far, EYE_HEIGHT + held.y);
+        let at = over(self.pos + way * far, self.eyes + held.y);
         (at, side.normalize_or_zero())
     }
 
@@ -200,7 +201,7 @@ impl Particles {
 
     /// Throws what the fight's `events` of this tick call for.
     fn see(&mut self, events: &[Event], grid: &impl TileGrid, combat: &Combat, me: &Me) {
-        let guard = over(me.pos + me.forward * GUARD, EYE_HEIGHT - 0.1);
+        let guard = over(me.pos + me.forward * GUARD, me.eyes - 0.1);
         let back = Vec3::new(-me.forward.x, 0.6, -me.forward.y);
         // Each enemy a blow reached, from the side it was struck on and along
         // the blow: the more was taken the more of it, and the most for the
@@ -579,7 +580,7 @@ impl World {
                 .burst(Effect::Dust, over(near, 0.1), Vec3::Y, 2.0);
         }
         self.stir(dt);
-        let eye = over(me.pos, EYE_HEIGHT);
+        let eye = over(me.pos, me.eyes);
         self.particles.step(&self.floor, eye, dt);
     }
 
@@ -602,6 +603,7 @@ impl World {
             });
         Me {
             pos: self.player.pos,
+            eyes: self.player.eyes,
             forward: self.player.forward(),
             health: self.combat.fighter.max_health,
             steel: melee.then_some(self.combat.fighter.weapon.reach),

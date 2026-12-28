@@ -20,7 +20,6 @@ use crate::{
     actors::{ModelSet, standing},
     fire::{Flame, Seen},
     models::{self, BRAZIER_FIRE, LANTERN_FLAME, Model, PORTAL_CENTRE},
-    player::EYE_HEIGHT,
     town::{Fixture, FixtureKind, Npc, Portal, Role},
 };
 
@@ -67,12 +66,12 @@ pub struct NpcPose {
     pub head: Mat4,
 }
 
-/// How `npc` stands at `time` with the player at `player`: breathing,
+/// How `npc` stands at `time` with the player's eye at `eye`: breathing,
 /// shifting their weight now and then, and turning their head (and
 /// nodding down a little) towards a player within a few tiles, in front
 /// of them or to one side. Further off, or behind, they look about on
 /// their own.
-pub fn npc_pose(npc: &Npc, player: Vec2, time: f32) -> NpcPose {
+pub fn npc_pose(npc: &Npc, eye: Vec3, time: f32) -> NpcPose {
     let model = model_of(npc.role);
     let joints = models::townsfolk(model).expect("every role has one of the townsfolk");
     let phase = match npc.role {
@@ -92,7 +91,7 @@ pub fn npc_pose(npc: &Npc, player: Vec2, time: f32) -> NpcPose {
             1.0 + 0.007 * breath,
             1.0 + 0.006 * breath,
         ));
-    let (turn, nod) = look(npc, player, joints.eyes.y, time, phase);
+    let (turn, nod) = look(npc, eye, joints.eyes.y, time, phase);
     let neck = joints.neck;
     let head = body
         * Mat4::from_translation(neck)
@@ -103,27 +102,24 @@ pub fn npc_pose(npc: &Npc, player: Vec2, time: f32) -> NpcPose {
 }
 
 /// How far `npc`'s head turns (to their right is positive) and nods down,
-/// in radians, their eyes `eyes` high.
-fn look(npc: &Npc, player: Vec2, eyes: f32, time: f32, phase: f32) -> (f32, f32) {
-    let to = player - npc.pos;
+/// in radians, their own eyes `eyes` high, towards the player's at `eye`.
+fn look(npc: &Npc, eye: Vec3, eyes: f32, time: f32, phase: f32) -> (f32, f32) {
+    let to = Vec2::new(eye.x, eye.z) - npc.pos;
     let dist = to.length();
     let rel = wrap(to.x.atan2(-to.y) - npc.yaw);
     let heed =
         smoothstep(LOOK_FAR, LOOK_NEAR, dist) * (1.0 - smoothstep(SHOULDER, BEHIND, rel.abs()));
     let idle = 0.12 * (time * 0.21 + phase).sin() + 0.05 * (time * 0.53 + 2.0 * phase).sin();
     let turn = heed * rel.clamp(-MAX_TURN, MAX_TURN) + (1.0 - heed) * idle;
-    let nod = heed
-        * (eyes - EYE_HEIGHT)
-            .atan2(dist.max(0.3))
-            .clamp(-MAX_NOD, MAX_NOD);
+    let nod = heed * (eyes - eye.y).atan2(dist.max(0.3)).clamp(-MAX_NOD, MAX_NOD);
     (turn, nod)
 }
 
-/// Draws one of the townsfolk standing at their place. `player` is where
-/// the player stands (they may turn their head, or shift, towards a player
+/// Draws one of the townsfolk standing at their place. `eye` is where
+/// the player's is (they may turn their head, or shift, towards a player
 /// who comes close) and `time` the world's clock, for an idle sway.
-pub fn draw_npc(scene: &mut Scene, models: &ModelSet, npc: &Npc, player: Vec2, time: f32) {
-    let pose = npc_pose(npc, player, time);
+pub fn draw_npc(scene: &mut Scene, models: &ModelSet, npc: &Npc, eye: Vec3, time: f32) {
+    let pose = npc_pose(npc, eye, time);
     let [body, head] = models.townsfolk(model_of(npc.role));
     scene.draw(body, pose.body, Vec3::ONE);
     scene.draw(head, pose.head, Vec3::ONE);
@@ -366,6 +362,7 @@ mod tests {
     use crate::{
         inventory_ui::rarity_color,
         items::Rarity,
+        player::EYE_HEIGHT,
         torches::{TORCH_INTENSITY, TORCH_LIGHT, TORCH_RADIUS},
         town::{NPC_RADIUS, PORTAL_OPEN_TIME},
     };
@@ -390,9 +387,10 @@ mod tests {
 
     /// The player `dist` tiles from `npc`, `rel` radians round to its right
     /// from where it faces.
-    fn player_at(npc: &Npc, rel: f32, dist: f32) -> Vec2 {
+    fn player_at(npc: &Npc, rel: f32, dist: f32) -> Vec3 {
         let a = npc.yaw + rel;
-        npc.pos + Vec2::new(a.sin(), -a.cos()) * dist
+        let at = npc.pos + Vec2::new(a.sin(), -a.cos()) * dist;
+        Vec3::new(at.x, EYE_HEIGHT, at.y)
     }
 
     #[test]
@@ -471,7 +469,7 @@ mod tests {
     fn townsfolk_are_drawn_as_body_and_head() {
         let mut scene = Scene::new();
         let n = npc(Role::Merchant);
-        draw_npc(&mut scene, &ModelSet::empty(), &n, Vec2::ZERO, 1.0);
+        draw_npc(&mut scene, &ModelSet::empty(), &n, Vec3::ZERO, 1.0);
         assert_eq!(scene.len(), 2);
         assert_eq!(scene.light_count(), 0);
         assert!(scene.instances().iter().all(|i| !i.glow));

@@ -585,10 +585,9 @@ fn draw_brand(
     scene.light(tip, BRAND_LIGHT * lit, BRAND_LIGHT_RADIUS);
 }
 
-/// Adds everything that moves to `scene`. `held` is the weapon in the
-/// player's hand, if any, as its rarity is made, `charm` what is magic
-/// about it, and `torch` whether a torch burns in their
-/// off hand; `flashes` are the bursts of light where bolts have just
+/// Adds everything that moves to `scene`, seen from `eye`. `held` is the
+/// weapon in the player's hand, if any, as its rarity is made, `charm` what
+/// is magic about it, and `torch` whether a torch burns in their off hand; `flashes` are the bursts of light where bolts have just
 /// landed and skills gone off. `brightness` (0 to 1) dims what glows in
 /// the player's hands, for fades.
 #[allow(clippy::too_many_arguments)]
@@ -596,6 +595,7 @@ pub fn draw(
     scene: &mut Scene,
     models: &ModelSet,
     combat: &Combat,
+    eye: Vec3,
     held: Option<(Form, Rarity)>,
     charm: &Charm,
     torch: bool,
@@ -689,7 +689,7 @@ pub fn draw(
             ShotKind::Bullet => {
                 let weapon = held.map(|(form, _)| form.kind());
                 let flown = crate::flintlock::RANGE - shot.left;
-                let off = crate::flintlock::from_the_hand(weapon, flown, shot.dir);
+                let off = crate::flintlock::from_the_hand(weapon, eye.y, flown, shot.dir);
                 let seen = Mat4::from_translation(off) * transform;
                 scene.draw_glow(models.id(Model::Bolt), seen, BULLET_GLOW);
             }
@@ -1611,7 +1611,6 @@ mod tests {
 
     #[test]
     fn shots_fly_at_the_chest_and_leave_in_view() {
-        use crate::player::EYE_HEIGHT;
         // Through a skeleton between its elbows and its shoulders, where
         // its ribs are, and through a crouching ghoul's body.
         for m in [
@@ -1630,11 +1629,14 @@ mod tests {
             );
             assert!(SHOT_HEIGHT > j.waist.y, "{}", m.name());
         }
-        // Under the player's eyes, and seen leaving: where a shot starts,
-        // in front of the body, it is inside the bottom of the view.
+        // Never over the player's eyes, whoever they are, and seen leaving:
+        // where a shot starts, in front of the body, it is at the foot of
+        // the view, and at once inside it.
         let camera = engine::Camera::default();
-        let below = (EYE_HEIGHT - SHOT_HEIGHT).atan2(crate::combat::MUZZLE);
-        assert!(below > 0.1 && below < camera.fov_y / 2.0 - 0.05, "{below}");
+        for eyes in crate::player::every_eyes() {
+            let below = (eyes - SHOT_HEIGHT).atan2(crate::combat::MUZZLE + 0.05);
+            assert!(below >= 0.0 && below < camera.fov_y / 2.0, "{below}");
+        }
     }
 
     #[test]
@@ -1801,7 +1803,10 @@ mod tests {
                             part.model.name()
                         );
                         // Glint and all, below the player's eyes.
-                        assert!(p.y < crate::player::EYE_HEIGHT - 0.1);
+                        assert!(
+                            crate::player::every_eyes().iter().all(|e| p.y < e - 0.02),
+                            "{kind:?} {p}"
+                        );
                     }
                 }
                 // Over it, a glint.
@@ -2395,6 +2400,7 @@ mod tests {
                 &mut scene,
                 &models,
                 combat,
+                Vec3::Y * crate::player::EYE_HEIGHT,
                 Some((Form::Sword, Rarity::Common)),
                 &Charm::NONE,
                 torch,

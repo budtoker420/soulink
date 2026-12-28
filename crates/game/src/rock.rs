@@ -336,6 +336,7 @@ mod tests {
     #[test]
     fn rock_comes_into_the_room_and_never_reaches_the_eye() {
         let (grid, rock) = (cave(), rock(&[]));
+        let eyes = player::every_eyes().into_iter().fold(0.0, f32::max);
         let mut most = 0.0f32;
         // Along the north wall of the room, and the west.
         for i in 0..=80 {
@@ -345,7 +346,7 @@ mod tests {
                 let q = rock.bend(p);
                 assert!(q.z >= p.z - 1e-5, "{p} went back to {q}");
                 most = most.max(q.z - p.z);
-                if y <= player::EYE_HEIGHT + 0.2 {
+                if y <= eyes + 0.2 {
                     assert!(q.z - p.z < player::RADIUS - 0.08, "{q}");
                 }
                 // The foot of a wall stays on the ground.
@@ -357,10 +358,7 @@ mod tests {
         for z in 0..grid.size().1 * 4 {
             for x in 0..grid.size().0 * 4 {
                 let q = rock.bend(Vec3::new(x as f32 / 4.0, WALL_HEIGHT, z as f32 / 4.0));
-                assert!(
-                    q.y > player::EYE_HEIGHT + 0.3 && q.y < WALL_HEIGHT + 0.06,
-                    "{q}"
-                );
+                assert!(q.y > eyes + 0.3 && q.y < WALL_HEIGHT + 0.06, "{q}");
             }
         }
     }
