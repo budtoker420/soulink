@@ -97,6 +97,7 @@ impl World {
             seed: self.run.seed,
             depth: self.run.depth,
             kills: self.kills,
+            played: self.played as u64,
             next_item_id: self.ids.peek(),
             character,
             health,
@@ -214,6 +215,7 @@ impl World {
         world.player.eyes = world.character.race.def().eyes;
         crate::training::refresh(&mut world.character);
         world.kills = save.kills;
+        world.played = save.played as f64;
         let as_left = match &save.spot {
             Spot::Town {
                 leads_to,
@@ -526,6 +528,7 @@ mod tests {
         world.combat.enemies.remove(0);
         world.combat.enemies.remove(1);
         world.kills = 2;
+        world.played = 61.75;
         let hurt = &mut world.combat.enemies[0];
         hurt.health = (hurt.stats.max_health / 3.0).max(1.0);
         hurt.mind = Mind::Chasing;
@@ -565,6 +568,7 @@ mod tests {
         assert_eq!(back.floor, world.floor, "tiles, found door and all");
         assert_ne!(back.floor, fresh.floor);
         assert_eq!(back.kills, 2);
+        assert_eq!(back.played, 61.0, "whole seconds");
         assert_eq!(back.deeds, 1);
         assert_eq!(back.made, world.made);
         // Who is left, where, and how they are.

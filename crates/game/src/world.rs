@@ -158,6 +158,9 @@ pub struct World {
     thrown: Vec<Event>,
     /// Enemies slain this run.
     pub kills: u32,
+    /// Seconds played this run, paused and in menus not counted. Not an
+    /// `f32`: after a few days of play a tick would no longer add to one.
+    pub played: f64,
     /// Uploaded models, once the GPU is ready.
     models: Option<ModelSet>,
     /// Who the player is: class, attributes, gear.
@@ -335,6 +338,7 @@ impl World {
             events: Vec::new(),
             thrown: Vec::new(),
             kills: 0,
+            played: 0.0,
             models: None,
             character,
             screen: InventoryScreen::new(),

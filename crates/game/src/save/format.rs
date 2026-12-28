@@ -151,6 +151,8 @@ pub struct Save {
     pub depth: u32,
     /// Enemies slain this run.
     pub kills: u32,
+    /// Whole seconds played ([`crate::world::World::played`]).
+    pub played: u64,
     /// The id the run's next new item takes.
     pub next_item_id: u32,
     /// Who they are and what they carry. Their perks are as
@@ -419,6 +421,11 @@ impl Save {
         line("seed", self.seed.to_string());
         line("depth", self.depth.to_string());
         line("kills", self.kills.to_string());
+        // Written since play was timed, and only once there is some of it.
+        // Any other file reads as it always did and the version stands.
+        if self.played > 0 {
+            line("played", self.played.to_string());
+        }
         line("next_item_id", self.next_item_id.to_string());
         line("name", one_line(&ch.name));
         // Written since there were races, and only of one who is not Human.
@@ -1092,6 +1099,11 @@ impl Save {
             seed: lines.num("seed")?,
             depth,
             kills: lines.num("kills")?,
+            // A file from before play was timed has no such line.
+            played: match lines.opt("played") {
+                None => 0,
+                Some(_) => lines.num("played")?,
+            },
             next_item_id: lines.num::<u32>("next_item_id")?.max(1),
             character: ch,
             health,
@@ -1294,6 +1306,7 @@ pub(crate) mod tests {
             seed: 0xDEAD_BEEF_0000_0042,
             depth: 8,
             kills: 41,
+            played: 5000,
             next_item_id: 600,
             health: ch.max_health() as f32 - 12.5,
             mana: 3.25,
@@ -1790,6 +1803,21 @@ pub(crate) mod tests {
             .to_text()
             .replace("\nclass = ", "\nrace = dwarf\nclass = ");
         assert!(Save::parse(&broken).unwrap_err().contains("race"));
+    }
+
+    #[test]
+    fn time_played_comes_back_and_a_save_without_it_has_none() {
+        let mut save = sample(Class::Mage);
+        let text = save.to_text();
+        assert!(text.contains("\nplayed = 5000\n"), "{text}");
+        assert_eq!(Save::parse(&text).unwrap().played, 5000);
+        // Without any the file is as it was before play was timed.
+        save.played = 0;
+        let old = save.to_text();
+        assert_eq!(old, text.replace("\nplayed = 5000\n", "\n"));
+        assert_eq!(Save::parse(&old).unwrap().played, 0);
+        let bad = text.replace("played = 5000", "played = long");
+        assert!(Save::parse(&bad).unwrap_err().starts_with("played:"));
     }
 
     #[test]

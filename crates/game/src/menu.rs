@@ -576,11 +576,13 @@ impl World {
         }
     }
 
-    /// Counts play towards the next autosave, and makes it when it is due.
+    /// Counts the time played, and towards the next autosave, which is made
+    /// when it is due.
     pub(crate) fn tick_autosave(&mut self, dt: f32) {
         if self.phase != Phase::Playing {
             return;
         }
+        self.played += f64::from(dt);
         self.session.since_save += dt;
         if self.session.since_save >= AUTOSAVE_EVERY {
             self.save_now();
@@ -997,6 +999,24 @@ mod tests {
         assert_eq!(only_save(&world).at, Where::Visit { depth: 1 });
         let kept = world.session.saves.load(&id).expect("it reads");
         assert!(!kept.fallen);
+    }
+
+    #[test]
+    fn only_play_counts_as_time_played() {
+        let mut world = opened(5);
+        ticks(&mut world, &[], 60);
+        assert_eq!(world.played, 0.0, "a menu is up");
+        world.begin(Class::Mage);
+        ticks(&mut world, &[], 60);
+        assert!(
+            (world.played - 1.0).abs() < 1e-3,
+            "in town, {}",
+            world.played
+        );
+        let played = world.played;
+        ticks(&mut world, &[KeyCode::Escape], 60);
+        assert!(world.pause.open);
+        assert_eq!(world.played, played, "paused");
     }
 
     #[test]
