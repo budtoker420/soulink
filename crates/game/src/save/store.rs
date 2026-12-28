@@ -1,6 +1,6 @@
 //! Where saved characters are kept: a folder with a file for each, beside
-//! the settings file, and with them the coin the dead have passed on to
-//! whoever sets out next.
+//! the settings file, and with them the runs death has ended and the coin
+//! the dead have passed on to whoever sets out next.
 //!
 //! The default keeps everything in memory and touches no file: what tests
 //! and the headless modes get, so they never read or write the player's
@@ -19,9 +19,9 @@ use std::{
 };
 
 use super::{
-    SaveId, Summary,
+    PastRun, SaveId, Summary,
     format::{Save, name_in},
-    in_order,
+    in_order, ranked,
 };
 use crate::{
     items::Class,
@@ -30,6 +30,8 @@ use crate::{
 
 /// A saved character's file is its id and this.
 const EXTENSION: &str = ".sav";
+/// A past run's file is its character's id, when it ended and this.
+const RUN_EXTENSION: &str = ".run";
 /// The file locked while a character is played is its id and this. It is
 /// not the save itself, which each saving puts a new file in the place of.
 const LOCK_EXTENSION: &str = ".lock";
@@ -283,9 +285,29 @@ impl Store {
             .expect("there is always another number")
     }
 
-    /// Every past run there is, ranked ([`super::ranked`]).
-    pub fn past_runs(&self) -> Vec<super::PastRun> {
-        Vec::new()
+    /// Keeps the `run` that the character with this id has ended. Never over
+    /// another: an id comes again when a seed does, so the file is named for
+    /// when the run ended too, with a number after it if that is taken.
+    pub fn record(&mut self, id: &SaveId, run: &PastRun) -> io::Result<()> {
+        // Refused unless the id is a fit one.
+        Self::file_of(id)?;
+        let base = format!("{}-{}", id.0, run.ended_at);
+        let taken = self.names();
+        let name = std::iter::once(format!("{base}{RUN_EXTENSION}"))
+            .chain((2u32..).map(|n| format!("{base}-{n}{RUN_EXTENSION}")))
+            .find(|name| !taken.contains(name))
+            .expect("there is always another number");
+        self.write(&name, &run.to_text())
+    }
+
+    /// Every past run there is, ranked ([`super::ranked`]). A file that
+    /// cannot be read as one is passed over, and left as it is.
+    pub fn past_runs(&self) -> Vec<PastRun> {
+        let names = self.names().into_iter();
+        let runs = names
+            .filter(|name| name.ends_with(RUN_EXTENSION))
+            .filter_map(|name| PastRun::parse(&self.read(&name).ok()?).ok());
+        ranked(runs.collect())
     }
 
     /// The coin the dead have passed on and nobody has yet set out with.
@@ -365,7 +387,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::save::{Where, format::tests::sample};
+    use crate::save::{Where, format::tests::sample, past_samples};
 
     /// A fresh folder under the system's temp folder for one test.
     fn scratch_dir(name: &str) -> PathBuf {
@@ -440,18 +462,43 @@ mod tests {
         assert!(store.list().is_empty());
     }
 
+    /// Every run recorded is had back, ranked, whoever's it was.
+    fn keeps_runs(mut store: Store) {
+        assert!(store.past_runs().is_empty());
+        let runs = past_samples();
+        for run in runs.iter().rev() {
+            store.record(&id("a"), run).unwrap();
+        }
+        assert_eq!(store.past_runs(), runs);
+        // The same id in the same second is another run still.
+        store.record(&id("a"), &runs[0]).unwrap();
+        store.record(&id("a"), &runs[0]).unwrap();
+        let again = store.past_runs();
+        assert_eq!(again.len(), runs.len() + 2);
+        assert_eq!(again[..3], [&runs[0], &runs[0], &runs[0]].map(Clone::clone));
+        assert!(store.record(&id("../up"), &runs[0]).is_err());
+        // They are no saves, and never listed as any.
+        assert!(store.list().is_empty());
+        // One that is no such file hides none of the others, and is kept.
+        store.write("b.run", "name = Dag\n").unwrap();
+        assert_eq!(store.past_runs(), again);
+        assert!(store.read("b.run").is_ok());
+    }
+
     #[test]
-    fn a_store_in_memory_keeps_saves_and_coin() {
+    fn a_store_in_memory_keeps_saves_and_runs_and_coin() {
         keeps_saves(Store::default());
+        keeps_runs(Store::default());
         keeps_coin(Store::default());
     }
 
     #[test]
-    fn a_store_in_a_folder_keeps_saves_and_coin() {
+    fn a_store_in_a_folder_keeps_saves_and_runs_and_coin() {
         let dir = scratch_dir("folder");
         // The folder is made when first written to, and not before.
         keeps_saves(Store::at(dir.join("nested").join("saves")));
         assert!(dir.join("nested").join("saves").join("m.sav").is_file());
+        keeps_runs(Store::at(dir.join("runs")));
         keeps_coin(Store::at(dir.join("coin")));
         // What one store wrote another finds: that is the point of it.
         let mut first = Store::at(dir.join("shared"));

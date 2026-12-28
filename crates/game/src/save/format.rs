@@ -39,6 +39,7 @@ use crate::modifiers::{Modification, Modifier};
 use crate::races::Race;
 use crate::rest::{self, Rests};
 use crate::shop::Stock;
+use crate::traits::Trait;
 
 /// The format this game writes. A file saying a later one is not read.
 pub const VERSION: u32 = 1;
@@ -318,7 +319,7 @@ fn item_text(item: &Item) -> String {
 }
 
 /// `text` with nothing in it that would break a line of the file in two.
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     text.replace(['\n', '\r'], " ").trim().to_string()
 }
 
@@ -829,12 +830,12 @@ fn perk_by_old_index(class: Class, index: usize) -> Option<&'static str> {
 }
 
 /// The lines of a file, by key.
-struct Lines<'a> {
+pub(super) struct Lines<'a> {
     lines: Vec<(&'a str, &'a str)>,
 }
 
 impl<'a> Lines<'a> {
-    fn of(text: &'a str) -> Self {
+    pub(super) fn of(text: &'a str) -> Self {
         let lines = text
             .lines()
             .map(str::trim)
@@ -854,12 +855,12 @@ impl<'a> Lines<'a> {
     }
 
     /// The value given for `key`, if any (the last, if several).
-    fn opt(&self, key: &'a str) -> Option<&'a str> {
+    pub(super) fn opt(&self, key: &'a str) -> Option<&'a str> {
         self.all(key).last()
     }
 
     /// The value given for `key`, which must be there.
-    fn one(&self, key: &'a str) -> Result<&'a str, String> {
+    pub(super) fn one(&self, key: &'a str) -> Result<&'a str, String> {
         self.opt(key).ok_or_else(|| format!("{key} is missing"))
     }
 
@@ -874,7 +875,7 @@ impl<'a> Lines<'a> {
     }
 
     /// The single number given for `key`.
-    fn num<T: std::str::FromStr>(&self, key: &'a str) -> Result<T, String> {
+    pub(super) fn num<T: std::str::FromStr>(&self, key: &'a str) -> Result<T, String> {
         let mut w = Words::of(key, self.one(key)?);
         let n = w.num()?;
         w.end()?;
@@ -887,6 +888,32 @@ impl<'a> Lines<'a> {
         let x = w.float()?;
         w.end()?;
         Ok(x)
+    }
+
+    /// The class it is of.
+    pub(super) fn class(&self) -> Result<Class, String> {
+        let key = self.one("class")?;
+        Class::from_key(key).ok_or_else(|| format!("class: no such class as {key:?}"))
+    }
+
+    /// The race it is of. A save says nothing of a Human's.
+    pub(super) fn race(&self) -> Result<Race, String> {
+        let Some(key) = self.opt("race") else {
+            return Ok(Race::Human);
+        };
+        Race::from_key(key).ok_or_else(|| format!("race: no such race as {key:?}"))
+    }
+
+    /// The trait it names, if any, which must be one of `class`'s.
+    pub(super) fn run_trait(&self, class: Class) -> Result<Option<Trait>, String> {
+        let Some(name) = self.opt("trait") else {
+            return Ok(None);
+        };
+        Trait::from_key(name)
+            .or_else(|| Trait::from_name(name))
+            .filter(|t| t.class() == class)
+            .ok_or_else(|| format!("trait: {} has no trait called {name:?}", class.name()))
+            .map(Some)
     }
 }
 
@@ -901,19 +928,10 @@ impl Save {
                 "it is from another version of the game (format {version}; this game reads {VERSION})"
             ));
         }
-        let class_name = lines.one("class")?;
-        let class = Class::from_key(class_name)
-            .ok_or_else(|| format!("class: no such class as {class_name:?}"))?;
+        let class = lines.class()?;
         let mut ch = Character::new(lines.one("name")?, class);
-        if let Some(key) = lines.opt("race") {
-            ch.race =
-                Race::from_key(key).ok_or_else(|| format!("race: no such race as {key:?}"))?;
-        }
-        if let Some(name) = lines.opt("trait") {
-            let t = crate::traits::Trait::from_key(name)
-                .or_else(|| crate::traits::Trait::from_name(name))
-                .filter(|t| t.class() == class)
-                .ok_or_else(|| format!("trait: {} has no trait called {name:?}", class.name()))?;
+        ch.race = lines.race()?;
+        if let Some(t) = lines.run_trait(class)? {
             ch.run_trait = Some(t);
             if let Some(counted) = lines.opt("trait_state") {
                 let mut w = Words::of("trait_state", counted);

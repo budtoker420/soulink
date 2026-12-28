@@ -445,7 +445,9 @@ fn copy_saves(from: &Path, to: &Path) -> io::Result<()> {
             for entry in std::fs::read_dir(from)? {
                 let path = entry?.path();
                 // Not the locks and scratch files of a copy being played.
-                let kept = path.extension().is_some_and(|e| e == "sav" || e == "cfg");
+                let kept = path
+                    .extension()
+                    .is_some_and(|e| e == "sav" || e == "run" || e == "cfg");
                 if let Some(name) = path.file_name().filter(|_| kept) {
                     std::fs::copy(&path, scratch.join(name))?;
                 }
@@ -1075,7 +1077,7 @@ mod tests {
         let [old, older] = OLD_FOLDERS.map(|name| roaming.join(name));
         write_whole(&older.join(SAVES_FOLDER).join("z.sav"), "older").unwrap();
         write_whole(&old.join(FILE_NAME), "volume = 7").unwrap();
-        for name in ["a.sav", "carried.cfg", "a.lock", "a.sav.tmp"] {
+        for name in ["a.sav", "a-1.run", "carried.cfg", "a.lock", "a.sav.tmp"] {
             write_whole(&old.join(SAVES_FOLDER).join(name), name).unwrap();
         }
         // A save that cannot be read: all stays where it was, for now.
@@ -1093,8 +1095,9 @@ mod tests {
         assert_eq!(load(&file).volume, 7);
         let saves = dir.join(SAVES_FOLDER);
         assert_eq!(read(saves.join("a.sav")), "a.sav");
+        assert_eq!(read(saves.join("a-1.run")), "a-1.run");
         assert_eq!(read(saves.join("carried.cfg")), "carried.cfg");
-        assert_eq!(std::fs::read_dir(&saves).unwrap().count(), 2);
+        assert_eq!(std::fs::read_dir(&saves).unwrap().count(), 3);
         assert_eq!(count(), 2, "the settings and the saves");
         // The old ones are still there, and are not copied over newer ones.
         write_whole(&saves.join("a.sav"), "played on").unwrap();
