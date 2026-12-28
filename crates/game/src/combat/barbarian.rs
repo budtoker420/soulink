@@ -11,7 +11,7 @@ const BLOOD_PRICE: f32 = 0.5;
 /// has to wait.
 const AVALANCHE_STRUCK: usize = 3;
 const AVALANCHE_WAIT: f32 = 2.0;
-/// Red Mist: the share of speed each bleeding enemy near is worth, and the
+/// Red Mist: the share of speed and of damage each bleeding enemy near is worth, and the
 /// most of it.
 const MIST: f32 = 0.06;
 const MIST_CAP: f32 = 0.24;
@@ -25,22 +25,30 @@ impl Fighter {
     /// The share of speed being Quickened adds, Red Mist's with it: never
     /// more than [`QUICK_CAP`] between them.
     pub fn quickness(&self) -> f32 {
-        let mist = if self.has(Twist::RedMist) {
+        (self.knack.quick + self.mist()).min(QUICK_CAP)
+    }
+
+    /// What Red Mist adds, to speed and to damage alike.
+    pub(super) fn mist(&self) -> f32 {
+        if self.has(Twist::RedMist) {
             (MIST * self.knack.about.bleeding as f32).min(MIST_CAP)
         } else {
             0.0
-        };
-        (self.knack.quick + mist).min(QUICK_CAP)
+        }
     }
 
     /// A Whirl has landed, on whom `events` tells from `told` on. With
-    /// Avalanche it is soon ready again if it struck enough of them.
+    /// Avalanche it is soon ready again, and paid for, if it struck enough of
+    /// them.
     pub(super) fn whirled(&mut self, told: usize, events: &mut Vec<Event>) {
         let struck = |e: &&Event| matches!(e, Event::Struck { .. } | Event::EnemyGuarded { .. });
         if self.has(Twist::Avalanche)
             && events[told..].iter().filter(struck).count() >= AVALANCHE_STRUCK
             && self.ready_in(Skill::Whirl, AVALANCHE_WAIT)
         {
+            if let Cost::Stamina(cost) = Skill::Whirl.def().cost {
+                self.stamina = (self.stamina + cost).min(self.max_stamina);
+            }
             self.tell(Twist::Avalanche, None, events);
         }
     }
@@ -137,8 +145,27 @@ mod tests {
     }
 
     #[test]
+    fn a_guard_that_is_unbowed_holds_against_what_would_break_it() {
+        // Far more than there is stamina for.
+        let block = |keys: &[&str], stamina: f32| {
+            let mut c = among(keys, &[before(0.9)]);
+            c.fighter.stamina = stamina;
+            let (outcome, _) = struck(&mut c, 0, 150.0, Some(1.0));
+            (outcome, c.fighter.stamina)
+        };
+        assert_ne!(block(&[], 100.0).0, Outcome::Blocked);
+        for key in ["bulwark", "unmoved"] {
+            let (outcome, left) = block(&[key], 100.0);
+            let c = among(&[], &[]);
+            assert_eq!(outcome, Outcome::Blocked, "{key}");
+            nearly(left, 100.0 - c.fighter.max_stamina * UNBOWED_COST);
+            assert_ne!(block(&[key], 20.0).0, Outcome::Blocked, "{key}, winded");
+        }
+    }
+
+    #[test]
     fn earthshaker_wears_at_those_near_one_a_heavy_breaks() {
-        let at = [before(0.9), before(2.5), before(4.5)];
+        let at = [before(0.9), before(2.5), before(5.0)];
         for (stroke, poise, shaken) in
             [(HEAVY, 1.0, true), (LIGHT, 1.0, false), (HEAVY, 1e3, false)]
         {
@@ -147,7 +174,7 @@ mod tests {
             swing(&mut c, stroke);
             go(&mut c, Controls::default(), DT);
             let near = c.enemies[1].poise;
-            nearly(near, if shaken { 970.0 } else { 1000.0 });
+            nearly(near, if shaken { 940.0 } else { 1000.0 });
             nearly(c.enemies[2].poise, 1000.0);
             assert_eq!(lost(&c.enemies[1]), 0.0);
         }
@@ -155,7 +182,7 @@ mod tests {
 
     #[test]
     fn butcher_mends_by_the_bleeding_he_kills() {
-        for (stroke, first, mended) in [(HEAVY, true, 10.0), (LIGHT, false, 0.0)] {
+        for (stroke, first, mended) in [(HEAVY, true, 16.0), (LIGHT, false, 0.0)] {
             let mut c = among(&["heavy-hands", "butcher"], &[before(0.9)]);
             c.fighter.health = 100.0;
             if first {
@@ -172,9 +199,11 @@ mod tests {
     fn drumbeat_hurries_the_skills_a_second_for_a_stagger() {
         let mut c = among(&["drumbeat"], &[before(0.9), before(2.0), HERE - NORTH]);
         c.fighter.cooldowns[0] = 8.0;
-        // Three thrown off their feet at once are one beat.
+        c.fighter.stamina = 50.0;
+        // Three thrown off their feet at once are one beat: of the skills
+        // and of the wind both.
         let events = skill(&mut c, 1);
-        assert_eq!(told(&events, "drumbeat"), 1);
+        assert_eq!(told(&events, "drumbeat"), 2);
         let gone = Skill::WarCry.def().windup.seconds(0.0);
         let left = c.fighter.cooldowns[0];
         assert!((left - (8.0 - 1.0 - gone)).abs() < 3.0 * DT, "{left}");

@@ -2464,7 +2464,12 @@ impl Fighter {
                 }
                 let rooted = self.is_rooted();
                 let share = if rooted { ROOTED_COST } else { 1.0 };
-                let cost = (BLOCK_COST * damage).max(BLOCK_COST_MIN) * share;
+                let cost = (BLOCK_COST * damage).max(BLOCK_COST_MIN);
+                let cost = if self.has(Twist::Unbowed) {
+                    cost.min(rules::UNBOWED_COST * self.max_stamina)
+                } else {
+                    cost
+                } * share;
                 if self.stamina >= cost || self.iron > 0.0 {
                     self.spend(cost);
                     if rooted {

@@ -1119,7 +1119,7 @@ mod passives {
         swing(&mut c, Stroke::Heavy { charge: 0.0 });
         assert!(!c.enemies[0].is_marked());
         skill(&mut c, 0);
-        assert!((3.5..=4.0).contains(&c.enemies[0].marked));
+        assert!((7.5..=8.0).contains(&c.enemies[0].marked));
         assert!(!c.enemies[1].is_marked(), "one mark at a time");
     }
 

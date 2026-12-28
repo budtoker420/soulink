@@ -48,6 +48,9 @@ pub const PRESSED: f32 = 3.0;
 /// ([`Twist::Brawler`]), and the most of it.
 pub const BRAWL: f32 = 0.06;
 pub const BRAWL_CAP: f32 = 0.24;
+/// The most a block costs with [`Twist::Unbowed`], as a share of maximum
+/// stamina.
+pub const UNBOWED_COST: f32 = 1.0 / 3.0;
 
 /// A moment in the fight that a rule may answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -255,6 +258,9 @@ impl Reply {
 /// name where it does its work ([`Fighter::has`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Twist {
+    /// The Barbarian's and the Monk's: no block costs more than
+    /// [`UNBOWED_COST`].
+    Unbowed,
     // The Barbarian's.
     BloodPrice,
     Avalanche,
@@ -550,8 +556,8 @@ impl Fighter {
     }
 
     /// The share of damage the rules add to a blow about to reach `foe` as
-    /// `how`: Edge, every [`Rule::More`] that is so, and a Brawler's for the
-    /// press about them. It adds with what the enchants give.
+    /// `how`: Edge, every [`Rule::More`] that is so, a Brawler's for the
+    /// press about them, and the Red Mist's. It adds with what the enchants give.
     pub(super) fn more(&self, foe: &Foe, how: Hit) -> f32 {
         let mut share = self.knack.edge;
         for trained in &self.knack.rules {
@@ -565,6 +571,7 @@ impl Fighter {
         if self.has(Twist::Brawler) {
             share += (BRAWL * self.knack.about.pressed as f32).min(BRAWL_CAP);
         }
+        share += self.mist();
         share
     }
 

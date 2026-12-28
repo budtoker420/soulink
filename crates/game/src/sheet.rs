@@ -691,7 +691,7 @@ fn rule_wants(ch: &Character, rule: &Rule) -> Option<String> {
             Twist::ThroughAndThrough => skill_wants(ch, Skill::PiercingShot),
             Twist::Echo | Twist::Overchannel | Twist::StillWaters => magic(),
             Twist::Afterimage => skill_wants(ch, Skill::Blink),
-            Twist::ReturningTide | Twist::Rooted | Twist::SeaLegs => melee(),
+            Twist::Unbowed | Twist::ReturningTide | Twist::Rooted | Twist::SeaLegs => melee(),
             Twist::EmptyVessel => skill_wants(ch, Skill::IronBody),
             Twist::EchoingStroke => skill_wants(ch, Skill::MasterStroke),
             Twist::FlowState => skill_wants(ch, Skill::SecondNature),

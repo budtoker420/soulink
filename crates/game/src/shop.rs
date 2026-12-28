@@ -3104,7 +3104,7 @@ pub(crate) mod in_the_world {
 
         /// What a minute of fighting comes to against four at a time on the
         /// floor at `depth`, by someone who swings when they can, dodges
-        /// half the blows they see coming and blocks some of the rest, and
+        /// half the blows they see coming, blocks a fifth, parries a tenth, and
         /// uses both skills whenever there is a use for them: the damage
         /// dealt a second, the maximum healths lost a minute, and how often
         /// the passive with `sigil` was told of in that time. `ch` has
@@ -3175,11 +3175,15 @@ pub(crate) mod in_the_world {
                     (near.pos - pos).normalize_or(Vec2::NEG_Y),
                     near.pos.distance(pos) - near.stats.radius,
                 );
-                let coming = c.enemies.iter().any(|e| {
-                    matches!(e.mind, Mind::WindingUp { t } if e.stats.windup - t < 0.12)
-                        && e.pos.distance(pos) < 2.5
-                });
-                if !coming {
+                let within = |seconds: f32| {
+                    c.enemies.iter().any(|e| {
+                        matches!(e.mind, Mind::WindingUp { t } if e.stats.windup - t < seconds)
+                            && e.pos.distance(pos) < 2.5
+                    })
+                };
+                // A guard up early blocks, and one up late parries.
+                let (coming, seen) = (within(0.12), within(0.4));
+                if !seen {
                     answer = rng.unit();
                 }
                 let melee = c.fighter.weapon.attack == Attack::Melee;
@@ -3197,7 +3201,7 @@ pub(crate) mod in_the_world {
                 if coming && answer < 0.5 {
                     controls.dodge = true;
                     controls.move_dir = toward.perp();
-                } else if coming && answer < 0.75 {
+                } else if coming && answer < 0.6 || seen && (0.6..0.8).contains(&answer) {
                     controls.guard = true;
                 } else if tick % 7 == 0 {
                     let slot = (tick as usize / 7) % SLOTS;

@@ -182,21 +182,24 @@ const BARBARIAN: &[PerkDef] = &[
     PerkDef {
         key: "bulwark",
         name: "Bulwark",
-        description: "A blocked blow lets 40% less of its damage through. Each blow blocked makes your next one 15% harder, to 60%.",
+        description: "A blocked blow lets 40% less of its damage through, for a third of your stamina at most, and makes your next blow 15% harder.",
         sigil: Sigil::Bulwark,
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::Guard(0.4)],
-        rules: &[Rule::On(on(When::Blocked, Does::Edge(0.15)))],
+        rules: &[
+            Rule::Twist(Twist::Unbowed),
+            Rule::On(on(When::Blocked, Does::Edge(0.15))),
+        ],
         skill: None,
     },
     PerkDef {
         key: "earthshaker",
         name: "Earthshaker",
-        description: "A heavy blow that breaks footing shakes everyone within 2 tiles.",
+        description: "A heavy blow that breaks footing shakes everyone within 3 tiles.",
         sigil: Sigil::Earthshaker,
         rules: &[Rule::On(
-            on(When::Broke, Does::Shake(2.0, 30.0))
+            on(When::Broke, Does::Shake(3.0, 60.0))
                 .by(By::Heavy)
                 .every(0.2),
         )],
@@ -205,19 +208,22 @@ const BARBARIAN: &[PerkDef] = &[
     PerkDef {
         key: "butcher",
         name: "Butcher",
-        description: "Killing a bleeding enemy heals 5% of your health.",
+        description: "Killing a bleeding enemy heals 8% of your health.",
         sigil: Sigil::Butcher,
         rules: &[Rule::On(
-            on(When::Slew, Does::Heal(0.05)).given(If::Bleeding),
+            on(When::Slew, Does::Heal(0.08)).given(If::Bleeding),
         )],
         ..pick(0)
     },
     PerkDef {
         key: "drumbeat",
         name: "Drumbeat",
-        description: "Staggering an enemy makes your skills ready a second sooner, once a second.",
+        description: "Staggering an enemy makes your skills ready a second sooner and gives back 8 stamina, once a second.",
         sigil: Sigil::Drumbeat,
-        rules: &[Rule::On(on(When::Broke, Does::Hurry(1.0)).every(1.0))],
+        rules: &[
+            Rule::On(on(When::Broke, Does::Hurry(1.0)).every(1.0)),
+            Rule::On(on(When::Broke, Does::Stamina(8.0)).every(1.0)),
+        ],
         ..pick(1)
     },
     PerkDef {
@@ -247,7 +253,7 @@ const BARBARIAN: &[PerkDef] = &[
     PerkDef {
         key: "avalanche",
         name: "Avalanche",
-        description: "A Whirl that strikes three or more is ready again in 2 seconds.",
+        description: "A Whirl that strikes three or more is ready again in 2 seconds, and gives its stamina back.",
         sigil: Sigil::Avalanche,
         rules: &[Rule::Twist(Twist::Avalanche)],
         ..pick(3)
@@ -255,7 +261,7 @@ const BARBARIAN: &[PerkDef] = &[
     PerkDef {
         key: "red-mist",
         name: "Red Mist",
-        description: "Each bleeding enemy near you quickens you by 6%, to 24%.",
+        description: "Each bleeding enemy near you makes you 6% quicker and your blows 6% harder, to 24%.",
         sigil: Sigil::RedMist,
         rules: &[Rule::Twist(Twist::RedMist)],
         ..pick(3)
@@ -572,12 +578,15 @@ const MONK: &[PerkDef] = &[
     PerkDef {
         key: "unmoved",
         name: "Unmoved",
-        description: "A blocked blow lets 35% less of its damage through. A sixth of a blow blocked goes into your next swing.",
+        description: "A blocked blow lets 35% less of its damage through, for a third of your stamina at most. A sixth of it goes into your next swing.",
         sigil: Sigil::Unmoved,
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::Guard(0.35)],
-        rules: &[Rule::On(on(When::Blocked, Does::Store(1.0 / 6.0)))],
+        rules: &[
+            Rule::Twist(Twist::Unbowed),
+            Rule::On(on(When::Blocked, Does::Store(1.0 / 6.0))),
+        ],
         skill: None,
     },
     PerkDef {
@@ -599,21 +608,21 @@ const MONK: &[PerkDef] = &[
     PerkDef {
         key: "hundred-hands",
         name: "Hundred Hands",
-        description: "Every hit makes Palm Strike ready 0.3 seconds sooner.",
+        description: "Every hit makes Palm Strike ready 0.3 seconds sooner, and gives back 3 stamina.",
         sigil: Sigil::HundredHands,
-        rules: &[Rule::On(on(
-            When::Connected,
-            Does::Sooner(Skill::PalmStrike, 0.3),
-        ))],
+        rules: &[
+            Rule::On(on(When::Connected, Does::Sooner(Skill::PalmStrike, 0.3))),
+            Rule::On(on(When::Connected, Does::Stamina(3.0))),
+        ],
         ..pick(1)
     },
     PerkDef {
         key: "pressure-point",
         name: "Pressure Point",
-        description: "Palm Strike leaves a Death Mark for 4 seconds.",
+        description: "Palm Strike leaves a Death Mark for 8 seconds.",
         sigil: Sigil::PressurePoint,
         rules: &[Rule::On(
-            on(When::Landed, Does::Mark(4.0)).by(By::Skill(Skill::PalmStrike)),
+            on(When::Landed, Does::Mark(8.0)).by(By::Skill(Skill::PalmStrike)),
         )],
         ..pick(1)
     },
@@ -636,11 +645,12 @@ const MONK: &[PerkDef] = &[
     PerkDef {
         key: "perfect-moment",
         name: "Perfect Moment",
-        description: "A parry makes Palm Strike ready, once every 6 seconds.",
+        description: "A parry makes Palm Strike ready, and your next blow 40% harder. Once every 6 seconds.",
         sigil: Sigil::PerfectMoment,
-        rules: &[Rule::On(
-            on(When::Parried, Does::Ready(Skill::PalmStrike, 0.0)).every(6.0),
-        )],
+        rules: &[
+            Rule::On(on(When::Parried, Does::Ready(Skill::PalmStrike, 0.0)).every(6.0)),
+            Rule::On(on(When::Parried, Does::Edge(0.4)).every(6.0)),
+        ],
         ..pick(3)
     },
     PerkDef {
@@ -1029,21 +1039,23 @@ const SWASHBUCKLER: &[PerkDef] = &[
     PerkDef {
         key: "flourish",
         name: "Flourish",
-        description: "A kill by the third blow of a chain makes Lunge ready.",
+        description: "A kill by the third blow of a chain makes Lunge ready, and gives back 15 stamina.",
         sigil: Sigil::Flourish,
-        rules: &[Rule::On(
-            on(When::Slew, Does::Ready(Skill::Lunge, 0.0)).by(By::Finisher),
-        )],
+        rules: &[
+            Rule::On(on(When::Slew, Does::Ready(Skill::Lunge, 0.0)).by(By::Finisher)),
+            Rule::On(on(When::Slew, Does::Stamina(15.0)).by(By::Finisher)),
+        ],
         ..pick(1)
     },
     PerkDef {
         key: "quick-reply",
         name: "Quick Reply",
-        description: "A blow dodged makes Lunge ready, once every 5 seconds.",
+        description: "A blow dodged makes Lunge ready, and your next blow 30% harder. Once every 5 seconds.",
         sigil: Sigil::QuickReply,
-        rules: &[Rule::On(
-            on(When::Slipped, Does::Ready(Skill::Lunge, 0.0)).every(5.0),
-        )],
+        rules: &[
+            Rule::On(on(When::Slipped, Does::Ready(Skill::Lunge, 0.0)).every(5.0)),
+            Rule::On(on(When::Slipped, Does::Edge(0.3)).every(5.0)),
+        ],
         ..pick(2)
     },
     PerkDef {
