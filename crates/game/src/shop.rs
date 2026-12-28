@@ -2503,6 +2503,7 @@ pub(crate) mod in_the_world {
             derived,
             items::{AttackKind, Attribute, Inventory, OffHandKind, PerkState},
             loot::weapon_mid,
+            races::Race,
         };
         use std::sync::OnceLock;
 
@@ -2602,10 +2603,11 @@ pub(crate) mod in_the_world {
         }
 
         impl Keeper {
-            fn new(who: Wearer, seed: u64, ids: &mut ItemIds) -> Self {
+            fn new(who: Wearer, race: Race, seed: u64, ids: &mut ItemIds) -> Self {
                 let start = loot::starting_character(who, seed, ids);
                 let mut ch = Character::new("Test", who.class);
                 ch.specialty = who.specialty;
+                ch.race = race;
                 let mut keeper = Self {
                     ch,
                     who,
@@ -2682,7 +2684,8 @@ pub(crate) mod in_the_world {
             /// Levels from `xp`, the points they bring spent, and every perk
             /// the level allows learned.
             fn grow(&mut self, xp: u64) {
-                self.ch.gain_xp(xp);
+                let learning = f64::from(self.ch.race.def().learning);
+                self.ch.gain_xp((xp as f64 * learning) as u64);
                 let damage = damage_attribute(self.who);
                 while self.ch.points > 0 {
                     let a = if self.spent % 3 == 2 {
@@ -2762,11 +2765,11 @@ pub(crate) mod in_the_world {
             }
         }
 
-        /// How `who` on `seed` stands on each floor of the first two
+        /// How `who` of `race` on `seed` stands on each floor of the first two
         /// layers, first floor first.
-        fn kept_up(who: Wearer, seed: u64) -> Vec<Standing> {
+        fn kept_up(who: Wearer, race: Race, seed: u64) -> Vec<Standing> {
             let mut ids = ItemIds::new();
-            let mut keeper = Keeper::new(who, seed, &mut ids);
+            let mut keeper = Keeper::new(who, race, seed, &mut ids);
             let mut stood = Vec::new();
             for depth in 1..=FLOORS {
                 stood.push(keeper.standing());
@@ -2803,7 +2806,7 @@ pub(crate) mod in_the_world {
         /// `who` on `seed` having kept up through every floor above `depth`.
         fn keeper_at(who: Wearer, seed: u64, depth: u32) -> Keeper {
             let mut ids = ItemIds::new();
-            let mut keeper = Keeper::new(who, seed, &mut ids);
+            let mut keeper = Keeper::new(who, Race::Human, seed, &mut ids);
             for above in 1..depth {
                 let mut haul = Haul::default();
                 clear_floor(seed, above, who, &mut haul, &mut ids);
@@ -2822,7 +2825,12 @@ pub(crate) mod in_the_world {
             MEASURED.get_or_init(|| {
                 goers()
                     .into_iter()
-                    .map(|who| (who, (1..=SEEDS).map(|s| kept_up(who, s)).collect()))
+                    .map(|who| {
+                        (
+                            who,
+                            (1..=SEEDS).map(|s| kept_up(who, Race::Human, s)).collect(),
+                        )
+                    })
                     .collect()
             })
         }
@@ -3401,6 +3409,44 @@ pub(crate) mod in_the_world {
                 assert!((0.3..0.65).contains(&skeleton), "floor {depth}: {skeleton}");
                 assert!((0.45..0.85).contains(&ghoul), "floor {depth}: {ghoul}");
             }
+        }
+
+        #[test]
+        fn no_race_strays_far_from_a_human_of_its_class() {
+            // On the same floors with the same finds. Measured over twelve
+            // seeds: a race deals from 8.4% less a second (a Gnome Ranger on
+            // the fifth floor) to 4.1% more (an Orc Ranger on the first), and
+            // stands from 10% fewer of a skeleton's blows (a Skeleton or a
+            // Gnome who is a Mage, on the first) to 10% more (an Orc Mage).
+            // What the gifts do in the fight itself is not counted.
+            const RUNS: usize = 4;
+            let check = |race: Race| {
+                for (who, men) in measured() {
+                    let runs: Vec<_> = (1..=RUNS as u64).map(|s| kept_up(*who, race, s)).collect();
+                    for depth in 1..=FLOORS {
+                        let against = |what: &str, f: &dyn Fn(&Standing) -> f32| {
+                            let of = |runs: &[Vec<Standing>]| {
+                                spread(runs.iter().map(|r| f(&r[depth as usize - 1]))).0
+                            };
+                            let ratio = of(&runs) / of(&men[..RUNS]);
+                            assert!(
+                                (0.89..=1.11).contains(&ratio),
+                                "{race:?} {:?} on floor {depth}, {what}: {ratio}",
+                                who.class
+                            );
+                        };
+                        for kind in wields(*who) {
+                            against(kind.def().name, &|s| a_second(s, kind));
+                        }
+                        against("blows stood", &|s| 1.0 / Blow::Skeleton.share(s, depth));
+                    }
+                }
+            };
+            std::thread::scope(|s| {
+                for race in Race::ALL {
+                    s.spawn(move || check(race));
+                }
+            });
         }
 
         // The bands below hold what the table above shows against the
