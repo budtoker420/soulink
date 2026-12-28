@@ -79,8 +79,8 @@ impl World {
         let spot = match &self.town {
             Some(town) => Spot::Town {
                 leads_to: town.leads_to,
-                stock: town.stock.items.clone(),
-                jewels: Some(town.jewels.items.clone()),
+                stock: town.stock.clone(),
+                jewels: Some(town.jewels.clone()),
                 contraband: crate::traits::shunned(&self.character)
                     .then(|| town.contraband.clone()),
                 // On a visit by waystone, the floor it goes back to.
@@ -229,11 +229,11 @@ impl World {
                 };
                 world.arrive_in_town(leads_to, back.is_some());
                 if let Some(town) = &mut world.town {
-                    town.stock = crate::shop::Stock::of(stock.clone());
+                    town.stock = stock.clone();
                     // A file from before the jeweller keeps the goods just
                     // laid out.
                     if let Some(jewels) = jewels {
-                        town.jewels.items = jewels.clone();
+                        town.jewels = jewels.clone();
                     }
                     if let Some(contraband) = contraband {
                         town.contraband = contraband.clone();
@@ -262,7 +262,7 @@ impl World {
                     .town
                     .iter()
                     .flat_map(|town| [&town.stock, &town.jewels, &town.contraband])
-                    .flat_map(|stock| &stock.items)
+                    .flat_map(|stock| stock.items.iter().chain(&stock.sold))
                     .map(|item| item.id.0),
             )
             .chain(
@@ -958,6 +958,65 @@ mod tests {
             // New goods take ids nothing has.
             assert!(back.ids.peek() > sold.id.0);
             assert_eq!(back.ids, world.ids);
+        }
+    }
+
+    #[test]
+    fn what_was_sold_comes_back_from_a_file_to_be_bought_back() {
+        use crate::{shop::Keeper, shop::Stock, town::Town, traits::Trait};
+        fn at(keeper: Keeper, town: &mut Option<Town>) -> &mut Stock {
+            let town = town.as_mut().expect("in town");
+            match keeper {
+                Keeper::Merchant => &mut town.stock,
+                Keeper::Jeweller => &mut town.jewels,
+                Keeper::Smuggler => &mut town.contraband,
+            }
+        }
+        for keeper in Keeper::ALL {
+            let thief = (keeper == Keeper::Smuggler).then_some(Trait::Thief);
+            let mut world = World::with_trait(Run::at_depth(21, 5), Class::Rogue, thief);
+            world.enter_town(6);
+            // Made last, so theirs are the highest ids there are.
+            let wares = crate::loot::valuables_kit(Class::Rogue, 5, 11, &mut world.ids);
+            let mut paid = Vec::new();
+            for item in &wares[..3] {
+                let place = world.character.inventory.add(item.clone()).unwrap();
+                let stock = at(keeper, &mut world.town);
+                paid.push(keeper.sell(&mut world.character, stock, place).unwrap());
+            }
+            let stock = at(keeper, &mut world.town).clone();
+            assert!(stock.sold.iter().eq(wares[..3].iter().rev()), "{keeper:?}");
+
+            let mut back = through_a_file(&world);
+            assert_eq!(*at(keeper, &mut back.town), stock, "{keeper:?}");
+            for (item, coin) in wares[..3].iter().zip(paid).rev() {
+                let had = back.character.currency;
+                let stock = at(keeper, &mut back.town);
+                let place = keeper.buy_back(&mut back.character, stock, 0).unwrap();
+                assert_eq!(back.character.inventory.get(place), Some(item));
+                assert_eq!(back.character.currency, had - coin, "{keeper:?}");
+            }
+
+            // No new item takes an id that only something sold has.
+            let mut save = world.to_save(1).unwrap();
+            save.next_item_id = 1;
+            let highest = stock.sold[0].id.0;
+            assert_eq!(World::from_save(&save).ids.peek(), highest + 1);
+
+            // A file from before has none of the lines, and nothing sold.
+            let text = save.to_text();
+            let before: String = text
+                .lines()
+                .filter(|l| !l.split(' ').next().unwrap().ends_with("sold"))
+                .map(|l| format!("{l}\n"))
+                .collect();
+            assert_eq!(text.lines().count(), before.lines().count() + 3);
+            let mut back = World::from_save(&Save::parse(&before).unwrap());
+            let unsold = Stock {
+                sold: Vec::new(),
+                ..stock
+            };
+            assert_eq!(*at(keeper, &mut back.town), unsold, "{keeper:?}");
         }
     }
 
