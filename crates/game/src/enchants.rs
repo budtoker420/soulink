@@ -370,7 +370,7 @@ impl Enchant {
                 grows_with_depth: false,
                 // Whoever leaves neither: see [`Enchant::works_for`].
                 unsuited: &[],
-                describe: |p| format!("Kills spread {p}% of poison or Death Mark"),
+                describe: |p| format!("Kills spread {p}% of poison, blood, marks"),
             },
             Self::Thorns => &EnchantDef {
                 name: "Thorns",
@@ -664,9 +664,12 @@ impl Enchant {
     }
 
     /// Whether anyone of `class` could ever use it. One nobody could is
-    /// never rolled: only a Rogue poisons and only a Necromancer marks.
+    /// never rolled: a Rogue poisons, a Necromancer marks, and a Barbarian and
+    /// a Swashbuckler learn to draw blood. What a pick alone would give a
+    /// class is not counted.
     pub fn works_for(self, class: Class) -> bool {
-        self != Self::Contagion || matches!(class, Class::Rogue | Class::Necromancer)
+        use Class::*;
+        self != Self::Contagion || matches!(class, Rogue | Necromancer | Barbarian | Swashbuckler)
     }
 
     /// Whether `class` gets anything from it as the class is played: a bow

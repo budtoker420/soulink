@@ -623,11 +623,18 @@ fn an_enchant_with_nothing_to_work_on_says_why() {
             Some(WeaponKind::Mace),
             Some("a staff or a wand"),
         ),
+        (Class::Barbarian, true, Some(WeaponKind::Axe), None),
         (
             Class::Barbarian,
             true,
+            Some(WeaponKind::Bow),
+            Some("poisons, bleeds or marks"),
+        ),
+        (
+            Class::Barbarian,
+            false,
             Some(WeaponKind::Axe),
-            Some("a Rogue's poison"),
+            Some("poisons, bleeds or marks"),
         ),
     ] {
         let said = idle(&worn_by(class, trained, kind), Enchant::Contagion);

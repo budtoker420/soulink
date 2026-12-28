@@ -25,6 +25,7 @@ use crate::{
     combat::{
         self, ARROW_COST, Attack, DODGE_COST, EnemyKind, HEALTH_REGEN, HEAVY_COST, MANA_REGEN,
         MAX_STAMINA, STAMINA_REGEN, Stroke, Weapon,
+        rules::{By, Does, If, Rule},
     },
     derived::{self, Derived},
     enchants::{self, Enchant, Unit},
@@ -1064,7 +1065,22 @@ fn enchant_kit(
         Enchant::Contagion => {
             let mark = Skill::DeathMark;
             let needs = mark.def().needs;
+            // What a passive leaves on them of itself, with this in hand.
+            let melee = derived::base_weapon(ch).attack == Attack::Melee;
+            let laces = training::rules(ch).any(|(_, rule)| match rule {
+                Rule::On(r) => {
+                    matches!(r.does, Does::Bleed(_) | Does::Poison(_) | Does::Mark(_))
+                        && !r.given.contains(&If::Marked)
+                        && match r.by {
+                            By::Swing | By::Finisher | By::Heavy => melee,
+                            By::Shot | By::Magic => !melee,
+                            By::Any | By::Skill(_) => true,
+                        }
+                }
+                _ => false,
+            });
             idle = match ch.class {
+                _ if laces => None,
                 Class::Rogue if poison::venom(ch) <= 0.0 => {
                     Some("Needs a dagger or a sword in hand".to_string())
                 }
@@ -1075,7 +1091,7 @@ fn enchant_kit(
                     Some(format!("Needs {} in hand", needs.words()))
                 }
                 Class::Rogue | Class::Necromancer => None,
-                _ => Some("Needs a Rogue's poison or a Death Mark".to_string()),
+                _ => Some("Needs something that poisons, bleeds or marks".to_string()),
             };
         }
         Enchant::Resolve if derived::base_weapon(ch).attack != Attack::Melee => {

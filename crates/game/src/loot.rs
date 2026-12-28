@@ -2679,7 +2679,7 @@ mod tests {
     }
 
     #[test]
-    fn contagion_is_only_made_for_a_rogue_or_a_necromancer() {
+    fn contagion_is_only_made_for_those_with_something_to_hand_on() {
         // Shops and the black market have their goods of the same smith.
         for class in Class::ALL {
             for rarity in [Rarity::Rare, Rarity::Epic, Rarity::Legendary] {
@@ -2688,7 +2688,7 @@ mod tests {
                     .iter()
                     .flat_map(|it| it.enchants.iter().map(|e| e.kind))
                     .collect();
-                let theirs = matches!(class, Class::Rogue | Class::Necromancer);
+                let theirs = Enchant::Contagion.works_for(class);
                 assert_eq!(seen.contains(&Enchant::Contagion), theirs, "{class:?}");
                 // Everything else turns up for anyone, suited or not.
                 let all = Enchant::ALL.len() - usize::from(!theirs);

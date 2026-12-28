@@ -182,8 +182,8 @@ impl Ails {
     }
 }
 
-/// Contagion: every enemy that has died with poison on it hands a share of
-/// it ([`crate::enchants::Gear::contagion`]) to whoever is nearest (see
+/// Contagion: every enemy that has died poisoned or bleeding hands a share
+/// of it ([`crate::enchants::Gear::contagion`]) to whoever is nearest (see
 /// [`next_to_catch`]). Run before [`tick`], which leaves nothing on the
 /// dead.
 pub fn pass_on(
@@ -200,22 +200,29 @@ pub fn pass_on(
         if enemies[i].is_alive() {
             continue;
         }
-        let Some(on) = enemies[i].ails.take(Lasting::Poison) else {
+        let had = Lasting::ALL.map(|what| (what, enemies[i].ails.take(what)));
+        if had.iter().all(|(_, on)| on.is_none()) {
             continue;
-        };
+        }
         let Some(next) = next_to_catch(enemies, grid, enemies[i].pos) else {
             continue;
         };
         let e = &mut enemies[next];
-        e.ails.catch(Lasting::Poison, on, share);
+        for (what, on) in had {
+            if let Some(on) = on {
+                e.ails.catch(what, on, share);
+            }
+        }
         events.push(Event::Proc {
             enchant: Enchant::Contagion,
         });
-        events.push(Event::Poisoned {
-            kind: e.kind,
-            pos: e.pos,
-            share: e.ails.get(Lasting::Poison).map_or(0.0, |on| on.share),
-        });
+        if had[Lasting::Poison as usize].1.is_some() {
+            events.push(Event::Poisoned {
+                kind: e.kind,
+                pos: e.pos,
+                share: e.ails.get(Lasting::Poison).map_or(0.0, |on| on.share),
+            });
+        }
     }
 }
 
@@ -506,6 +513,21 @@ mod tests {
         // Once: there is nothing left on the body to hand on.
         pass_on(&mut foes, &fighter, &walled(), &mut events);
         assert_eq!(events.len(), 2);
+    }
+
+    #[test]
+    fn contagion_hands_on_blood_as_it_does_poison() {
+        let at = [Vec2::new(2.5, 3.5), Vec2::new(4.5, 3.5)];
+        let (mut foes, fighter) = catching(0.5, &at);
+        foes[0].ails.take(Lasting::Poison);
+        foes[0].ails.dose(Lasting::Bleed, 4.0);
+        let mut events = Vec::new();
+        pass_on(&mut foes, &fighter, &walled(), &mut events);
+        let caught = foes[1].ails.get(Lasting::Bleed).unwrap();
+        assert_eq!(caught.strength, 2.0);
+        assert!(foes[1].ails.get(Lasting::Poison).is_none());
+        let enchant = Enchant::Contagion;
+        assert_eq!(events, [Event::Proc { enchant }], "and no one is poisoned");
     }
 
     #[test]
