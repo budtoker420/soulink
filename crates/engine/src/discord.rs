@@ -69,6 +69,10 @@ pub struct Activity {
     /// When what the elapsed clock counts from began, in seconds since the
     /// Unix epoch. `None` shows no clock.
     pub since: Option<u64>,
+    /// The `https` address of the large picture, which Discord fetches
+    /// itself and says nothing about if it cannot. Empty for the
+    /// application's own icon.
+    pub picture: String,
 }
 
 impl Activity {
@@ -88,6 +92,14 @@ impl Activity {
                 out,
                 "{sep}\"timestamps\":{{\"start\":{}}}",
                 since.saturating_mul(1000)
+            );
+            sep = ",";
+        }
+        if !self.picture.is_empty() {
+            let _ = write!(
+                out,
+                "{sep}\"assets\":{{\"large_image\":{}}}",
+                quoted(&self.picture)
             );
         }
         out.push('}');
@@ -690,7 +702,7 @@ mod tests {
         Activity {
             details: details.to_string(),
             state: state.to_string(),
-            since: None,
+            ..Activity::default()
         }
     }
 
@@ -767,6 +779,19 @@ mod tests {
         assert_eq!(
             act(r#"The "Deep""#, "").to_json(),
             r#"{"details":"The \"Deep\""}"#
+        );
+        a.picture = "https://example.com/a.png".to_string();
+        assert_eq!(
+            a.to_json(),
+            r#"{"details":"Layer 2: Floor 3/5","timestamps":{"start":1700000000000},"assets":{"large_image":"https://example.com/a.png"}}"#
+        );
+        a = Activity {
+            picture: a.picture,
+            ..Activity::default()
+        };
+        assert_eq!(
+            a.to_json(),
+            r#"{"assets":{"large_image":"https://example.com/a.png"}}"#
         );
     }
 

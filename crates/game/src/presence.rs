@@ -23,6 +23,11 @@ use crate::{
 /// (`discord_app_id`) in their settings file.
 pub const APP_ID: u64 = 1_584_693_609_557_528_658;
 
+/// Where the classes' pictures are, each named by its class's key. Discord
+/// fetches them, not the game. Every game already out looks here, so the
+/// files must stay where they are and keep their names.
+const PICTURES: &str = "https://raw.githubusercontent.com/budtoker420/soulink/main/assets/rpc";
+
 /// Who is being played, as the profile says it: "Lv. 12 Captain Skeleton
 /// Swashbuckler".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,12 +168,24 @@ impl Doing {
         }
     }
 
-    /// Both lines, with the clock counting from `since`.
+    /// The picture of the class being played, or empty (the application's own
+    /// icon) when nobody is.
+    pub fn picture(self) -> String {
+        match self {
+            Self::Choosing(_) => String::new(),
+            Self::Playing { who, .. } | Self::Dead { who, .. } => {
+                format!("{PICTURES}/{}.png", who.class.def().key)
+            }
+        }
+    }
+
+    /// Both lines and the picture, with the clock counting from `since`.
     pub fn activity(self, since: Option<u64>) -> Activity {
         Activity {
             details: self.details(),
             state: self.state(),
             since,
+            picture: self.picture(),
         }
     }
 }
@@ -389,6 +406,23 @@ mod tests {
         let (_, details, state) = lines(&world);
         assert_eq!(details, "Layer 2: Floor 1/5");
         assert_eq!(state, "Lv. 12 Captain Skeleton Swashbuckler");
+    }
+
+    #[test]
+    fn the_picture_is_the_class_played_or_the_games_own() {
+        for class in Class::ALL {
+            let mut world = World::with_class(Run::at_depth(3, 1), class);
+            let playing = Doing::of(&world).activity(None).picture;
+            let file = playing.strip_prefix(PICTURES).expect("one of ours");
+            let here = format!("{}/../../assets/rpc{file}", env!("CARGO_MANIFEST_DIR"));
+            assert!(std::path::Path::new(&here).is_file(), "no {file}");
+            assert!(file.contains(class.def().key), "{file}");
+            world.die();
+            assert_eq!(Doing::of(&world).picture(), playing, "still theirs");
+            // Back at the menus, over the same world.
+            world.session.menu = Some(Menu::Characters);
+            assert_eq!(Doing::of(&world).activity(None).picture, "");
+        }
     }
 
     #[test]

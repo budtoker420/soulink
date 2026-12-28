@@ -27,6 +27,11 @@ figures quoted are the ones in force when that day's work landed; the spec
 - The character sheet says how many of your kills rise, and what Wisdom and
   Intelligence do for the raised.
 
+#### Discord
+
+- **Discord shows your class's picture** while you play, and the game's own
+  icon while you are at the menus.
+
 ## 0.8.0, pre-alpha (28 December 2026)
 
 The tenth release, and still a pre-alpha. It is about who your character is and

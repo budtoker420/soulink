@@ -3331,7 +3331,7 @@ once, and leaves the character stronger for some minutes after.
 - It goes by a Discord application id, which is what names the game there.
   One is built in (`presence::APP_ID`); `discord_app_id` in the player's
   settings file is used in its place.
-- Two lines and a clock:
+- Two lines, a clock and a picture:
   - The first says where: "Choosing a character", "Looking over past runs"
     at the leaderboard, with nothing of the runs themselves, or, at the race
     and the class screen alike, "Choosing a class" before a run; "In Town";
@@ -3347,6 +3347,11 @@ once, and leaves the character stronger for some minutes after.
     being played.
   - The clock counts from when the game was opened and does not start
     again with a floor, a run or a death.
+  - The picture is the class's while somebody is being played, dead or
+    alive, and the application's own icon at the screens before a run. The
+    game sends only the address of `assets/rpc/<class key>.png` in its
+    public repository, which Discord fetches. Those files keep their names
+    and place, since every game already out looks for them there.
 - Nothing else is sent, and nothing that says who the player is: no
   character or save name, no seed, no path. Discord's answers are read and
   thrown away.

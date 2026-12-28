@@ -3,7 +3,7 @@
 //! then takes them off again. With an id Discord does not know it says so
 //! and shows nothing.
 //!
-//! `cargo run -p engine --example discord -- <application id> [first line] [second line] [seconds]`
+//! `cargo run -p engine --example discord -- <application id> [first line] [second line] [seconds] [picture address]`
 
 use std::{
     process::ExitCode,
@@ -15,7 +15,9 @@ use engine::discord::{Activity, Presence};
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let Some(app_id) = args.next().and_then(|id| id.parse::<u64>().ok()) else {
-        eprintln!("usage: discord <application id> [first line] [second line] [seconds]");
+        eprintln!(
+            "usage: discord <application id> [first line] [second line] [seconds] [picture address]"
+        );
         return ExitCode::from(2);
     };
     let details = args.next().unwrap_or_else(|| "Trying it out".to_string());
@@ -26,6 +28,7 @@ fn main() -> ExitCode {
         .next()
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(30);
+    let picture = args.next().unwrap_or_default();
     let since = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
@@ -35,6 +38,7 @@ fn main() -> ExitCode {
         details,
         state,
         since,
+        picture,
     });
     println!("showing for {seconds} s, if Discord is running and knows the id");
     std::thread::sleep(Duration::from_secs(seconds));
