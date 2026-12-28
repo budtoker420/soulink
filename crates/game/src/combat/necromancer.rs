@@ -213,7 +213,7 @@ impl Combat {
 
 /// Whether `ally` is one of the raised and still standing: what an Unbind
 /// bursts.
-fn bound(ally: &crate::allies::Ally) -> bool {
+pub(super) fn bound(ally: &crate::allies::Ally) -> bool {
     ally.body.is_alive() && matches!(ally.bond, Bond::Raised { .. })
 }
 

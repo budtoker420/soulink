@@ -13,8 +13,12 @@ use crate::{
 /// `ch` with everything their class can learn trained.
 fn learned(mut ch: Character) -> Character {
     training::refresh(&mut ch);
-    for perk in &mut ch.perks {
-        perk.state = PerkState::Trained;
+    let class = ch.class;
+    for (i, perk) in ch.perks.iter_mut().enumerate() {
+        // Of a pick, the first.
+        if training::rival(class, i).is_none_or(|r| r > i) {
+            perk.state = PerkState::Trained;
+        }
     }
     ch
 }

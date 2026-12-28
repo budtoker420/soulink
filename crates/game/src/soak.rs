@@ -146,12 +146,11 @@ fn every_class_with_every_trait_fights_down_and_is_saved_and_carried_on() {
                     let depth = [1, 4, 8][go % 3];
                     let run = Run::at_depth((40 + n + 100 * (go / 3)) as u64, depth);
                     let mut world = World::with_specialty(run, class, run_trait, weapon);
-                    world.gain_xp(4_000);
-                    crate::training::refresh(&mut world.character);
-                    for i in 0..world.character.perks.len() {
-                        world.character.currency = 1_000_000;
-                        let _ = crate::training::train(&mut world.character, i);
-                    }
+                    // Every other go with all there is to learn, one side of
+                    // each pick and then the other.
+                    world.gain_xp(if go % 2 == 0 { 70_000 } else { 4_000 });
+                    crate::training::learn_all(&mut world.character, go / 2 % 2);
+                    world.apply_gear();
                     felled += brawl(&mut world, 12.0, &mut rng, &what);
 
                     let save = world.to_save(0).expect("a run in play is saved");

@@ -717,6 +717,7 @@ mod tests {
                 left: 5.0,
                 pierce: 0,
                 practised: false,
+                skill: None,
             });
             let events = go(&mut c, &mut pos, NORTH, Controls::default(), 0.2);
             assert!(events.contains(&Event::Parried), "{kind:?}");

@@ -642,6 +642,7 @@ mod tests {
                         flurry: crate::enchants::FLURRY_MAX,
                         ..combat::Fighter::default()
                     };
+                    fighter.knack.quick = combat::rules::QUICK_CAP;
                     fighter.gear.flurry = Enchant::Flurry.cap() as f32 / 100.0;
                     let ticks = fighter.swing_times().0 * 60.0;
                     // Over one is two: a windup ends on a tick. Measured,

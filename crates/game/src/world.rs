@@ -630,6 +630,9 @@ impl World {
         // What the worn enchants do in the fight (spec 4.5). A count or a
         // window whose enchant has come off goes with it.
         fighter.gear = crate::enchants::Gear::of(&self.character);
+        // And what the trained passives do (spec 4.6).
+        fighter.take_rules(crate::training::rules(&self.character));
+        (fighter.knack.bleed, fighter.knack.toxin) = crate::poison::dose(&self.character);
         if fighter.gear.flurry <= 0.0 {
             fighter.flurry = 0;
             fighter.flurry_left = 0.0;

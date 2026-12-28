@@ -318,6 +318,7 @@ fn an_arrow_from_the_front_is_turned_and_one_from_behind_is_not() {
             left: 6.0,
             pierce: 0,
             practised: false,
+            skill: None,
         });
         // The player stands off to the south-east, in its sight, so it
         // faces about south.
@@ -953,6 +954,7 @@ fn arrow(from: Vec2, dir: Vec2, speed: f32) -> Shot {
         left: 20.0,
         pierce: 0,
         practised: false,
+        skill: None,
     }
 }
 

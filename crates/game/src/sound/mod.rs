@@ -1610,7 +1610,9 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             Event::Marked { pos, .. } => out.push(Cue::new(SoundId::MarkSettles).at(pos)),
             // The raised going off, one after another and each from where it
             // stood; what they catch is heard under it.
-            Event::AllyBurst { pos, .. } => {
+            // What a passive sets off is told by what it does.
+            Event::Perk { .. } | Event::Bled { .. } => {}
+            Event::AllyBurst { pos, .. } | Event::Blast { pos, .. } => {
                 burst = true;
                 let soft = if raised_burst == 0 { 1.0 } else { 0.85 };
                 out.push(
@@ -5332,6 +5334,12 @@ mod tests {
             ForceLoosed: damages.map(|damage| Event::ForceLoosed { damage }),
             Marked: kinds.map(|kind| Event::Marked { kind, pos }),
             AllyBurst: kinds.map(|kind| Event::AllyBurst { kind, pos }),
+            Perk: [None, Some(pos)].map(|pos| Event::Perk {
+                sigil: crate::sigils::Sigil::ThickHide,
+                pos
+            }),
+            Blast: [Event::Blast { pos, radius: 1.5 }],
+            Bled: kinds.map(|kind| Event::Bled { kind, pos }),
             Countered: kinds.map(|kind| Event::Countered { kind, pos }),
             PoisonSpent: kinds.iter().flat_map(|&kind| {
                 shares.map(move |share| Event::PoisonSpent { kind, pos, share })

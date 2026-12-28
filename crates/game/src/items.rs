@@ -1290,6 +1290,8 @@ pub enum PerkState {
     Trainable,
     /// Becomes trainable at this level.
     Locked(u32),
+    /// The other of the pair was picked: never to be had this run.
+    Closed,
 }
 
 /// Attribute points a character earns each time it goes up a level, to
@@ -3087,7 +3089,8 @@ mod tests {
                     })
                     .collect();
                 assert!(!locked.is_empty());
-                assert!(locked.windows(2).all(|w| w[0] < w[1]));
+                // Two at one level are a pick.
+                assert!(locked.windows(2).all(|w| w[0] <= w[1]));
                 assert!(locked.iter().all(|&l| l > c.level));
 
                 // Level, experience and pools.

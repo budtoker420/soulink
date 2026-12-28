@@ -701,13 +701,10 @@ fn practised(
 ) -> World {
     let run = Run::at_depth(seed, depth);
     let mut world = World::with_specialty(run, class, run_trait, weapon);
-    while world.character.level < 10 {
+    while world.character.level < 20 {
         world.gain_xp(1_000);
     }
-    for i in 0..world.character.perks.len() {
-        world.character.currency = 1_000_000;
-        crate::training::train(&mut world.character, i).expect("nothing is out of reach");
-    }
+    crate::training::learn_all(&mut world.character, seed as usize % 2);
     world.apply_gear();
     world
 }

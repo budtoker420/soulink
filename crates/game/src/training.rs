@@ -14,7 +14,10 @@
 //! ([`PerkDef::skill`]); [`skills`] says which a character has, by key.
 
 use crate::{
-    combat::{Attack, Weapon},
+    combat::{
+        Attack, Weapon,
+        rules::{By, Does, If, Rule, Twist, When, on},
+    },
     items::{Character, Class, Perk, PerkState},
     sigils::Sigil,
     skills::{SLOTS, Skill},
@@ -38,6 +41,9 @@ pub struct PerkDef {
     pub price: u64,
     /// What it does to the numbers once trained. A skill's row has none.
     pub effects: &'static [Effect],
+    /// What it does in the fight besides, once trained: what it answers and
+    /// how ([`crate::combat::rules`]). A skill's row has none.
+    pub rules: &'static [Rule],
     /// The active skill it teaches, if it is one and not a perk: its name,
     /// description and sigil here are the skill's own
     /// ([`crate::skills::SkillDef`]).
@@ -56,6 +62,7 @@ const fn teaches(key: &'static str, skill: Skill, level: u32, price: u64) -> Per
         level,
         price,
         effects: &[],
+        rules: &[],
         skill: Some(skill),
     }
 }
@@ -113,50 +120,145 @@ pub const PRICE_LEVEL_9: u64 = 2800;
 pub const SKILL_LEVELS: [u32; SLOTS] = [3, 7];
 pub const SKILL_PRICES: [u64; SLOTS] = [300, 1700];
 
+/// The levels past the last of those where a class has a pick: two perks at
+/// one level, of which a character learns one, and the other is closed to
+/// them for good ([`rival`]). And their prices.
+pub const PICK_LEVELS: [u32; 4] = [11, 14, 17, 20];
+pub const PICK_PRICES: [u64; 4] = [4000, 6500, 10_000, 15_000];
+
+/// What the two perks of the `tier`th pick have in common: a row to fill in.
+const fn pick(tier: usize) -> PerkDef {
+    PerkDef {
+        key: "",
+        name: "",
+        description: "",
+        sigil: Sigil::ThickHide,
+        level: PICK_LEVELS[tier],
+        price: PICK_PRICES[tier],
+        effects: &[],
+        rules: &[],
+        skill: None,
+    }
+}
+
 /// The Barbarian: a heavy hitter but slow. Harder to bring down, harder
 /// blows, wind for more of them, and a guard that holds.
 const BARBARIAN: &[PerkDef] = &[
     PerkDef {
         key: "thick-hide",
         name: "Thick Hide",
-        description: "15% more maximum health.",
+        description: "15% more maximum health. A blow that takes a tenth of your health makes your next one 25% harder.",
         sigil: Sigil::ThickHide,
         level: 2,
         price: PRICE_LEVEL_2,
         effects: &[Effect::MaxHealth(0.15)],
+        rules: &[Rule::On(on(When::HardHit, Does::Edge(0.25)))],
         skill: None,
     },
     teaches("whirl", Skill::Whirl, SKILL_LEVELS[0], SKILL_PRICES[0]),
     PerkDef {
         key: "heavy-hands",
         name: "Heavy Hands",
-        description: "12% more damage with melee weapons and bare hands.",
+        description: "12% more damage with melee weapons and bare hands. Heavy blows leave the enemy bleeding.",
         sigil: Sigil::HeavyHands,
         level: 4,
         price: PRICE_LEVEL_4,
         effects: &[Effect::MeleeDamage(0.12)],
+        rules: &[Rule::On(on(When::Landed, Does::Bleed(1)).by(By::Heavy))],
         skill: None,
     },
     PerkDef {
         key: "second-wind",
         name: "Second Wind",
-        description: "Stamina comes back 35% faster.",
+        description: "Stamina comes back 35% faster. Breaking an enemy's footing gives back 12 stamina.",
         sigil: Sigil::SecondWind,
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::StaminaRegen(0.35)],
+        rules: &[Rule::On(on(When::Broke, Does::Stamina(12.0)).every(0.5))],
         skill: None,
     },
     teaches("war-cry", Skill::WarCry, SKILL_LEVELS[1], SKILL_PRICES[1]),
     PerkDef {
         key: "bulwark",
         name: "Bulwark",
-        description: "A blocked blow lets 40% less of its damage through.",
+        description: "A blocked blow lets 40% less of its damage through. Each blow blocked makes your next one 15% harder, to 60%.",
         sigil: Sigil::Bulwark,
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::Guard(0.4)],
+        rules: &[Rule::On(on(When::Blocked, Does::Edge(0.15)))],
         skill: None,
+    },
+    PerkDef {
+        key: "earthshaker",
+        name: "Earthshaker",
+        description: "A heavy blow that breaks footing shakes everyone within 2 tiles.",
+        sigil: Sigil::Earthshaker,
+        rules: &[Rule::On(
+            on(When::Broke, Does::Shake(2.0, 30.0))
+                .by(By::Heavy)
+                .every(0.2),
+        )],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "butcher",
+        name: "Butcher",
+        description: "Killing a bleeding enemy heals 5% of your health.",
+        sigil: Sigil::Butcher,
+        rules: &[Rule::On(
+            on(When::Slew, Does::Heal(0.05)).given(If::Bleeding),
+        )],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "drumbeat",
+        name: "Drumbeat",
+        description: "Staggering an enemy makes your skills ready a second sooner, once a second.",
+        sigil: Sigil::Drumbeat,
+        rules: &[Rule::On(on(When::Broke, Does::Hurry(1.0)).every(1.0))],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "blood-price",
+        name: "Blood Price",
+        description: "Below half health your skills cost nothing.",
+        sigil: Sigil::BloodPrice,
+        rules: &[Rule::Twist(Twist::BloodPrice)],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "last-stand",
+        name: "Last Stand",
+        description: "A blow that would kill leaves you at 1 health, warded. Once every 90 seconds.",
+        sigil: Sigil::LastStand,
+        rules: &[Rule::On(on(When::Brink, Does::Stand(0.2)).every(90.0))],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "executioner",
+        name: "Executioner",
+        description: "Staggered enemies below a fifth of their health die to any blow, but for bosses.",
+        sigil: Sigil::Executioner,
+        rules: &[Rule::Slay(By::Any, [If::Staggered, If::Weak(0.2)])],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "avalanche",
+        name: "Avalanche",
+        description: "A Whirl that strikes three or more is ready again in 2 seconds.",
+        sigil: Sigil::Avalanche,
+        rules: &[Rule::Twist(Twist::Avalanche)],
+        ..pick(3)
+    },
+    PerkDef {
+        key: "red-mist",
+        name: "Red Mist",
+        description: "Each bleeding enemy near you quickens you by 6%, to 24%.",
+        sigil: Sigil::RedMist,
+        rules: &[Rule::Twist(Twist::RedMist)],
+        ..pick(3)
     },
 ];
 
@@ -166,32 +268,37 @@ const RANGER: &[PerkDef] = &[
     PerkDef {
         key: "steady-aim",
         name: "Steady Aim",
-        description: "12% more damage with bows.",
+        description: "12% more damage with bows. 30% more to an enemy at full health.",
         sigil: Sigil::SteadyAim,
         level: 2,
         price: PRICE_LEVEL_2,
         effects: &[Effect::RangedDamage(0.12)],
+        rules: &[Rule::More(By::Shot, [If::Whole, If::Always], 0.3)],
         skill: None,
     },
     teaches("volley", Skill::Volley, SKILL_LEVELS[0], SKILL_PRICES[0]),
     PerkDef {
         key: "fleet-foot",
         name: "Fleet Foot",
-        description: "Walks and runs 8% faster.",
+        description: "Walks and runs 8% faster. A dodge makes your next hit 20% harder.",
         sigil: Sigil::FleetFoot,
         level: 4,
         price: PRICE_LEVEL_4,
         effects: &[Effect::Movement(0.08)],
+        rules: &[Rule::On(on(When::Dodged, Does::Edge(0.2)))],
         skill: None,
     },
     PerkDef {
         key: "quick-draw",
         name: "Quick Draw",
-        description: "Draws and looses a bow 12% faster.",
+        description: "Draws and looses a bow 12% faster. A kill quickens you by 25% for 2 seconds.",
         sigil: Sigil::QuickDraw,
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::RangedSpeed(0.12)],
+        rules: &[Rule::On(
+            on(When::Slew, Does::Quicken(0.25, 2.0)).by(By::Shot),
+        )],
         skill: None,
     },
     teaches(
@@ -203,12 +310,86 @@ const RANGER: &[PerkDef] = &[
     PerkDef {
         key: "long-wind",
         name: "Long Wind",
-        description: "25 more maximum stamina.",
+        description: "25 more maximum stamina. An arrow into a staggered enemy gives its stamina back.",
         sigil: Sigil::LongWind,
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::MaxStamina(25.0)],
+        rules: &[Rule::On(
+            on(When::Landed, Does::Stamina(crate::combat::ARROW_COST))
+                .by(By::Shot)
+                .given(If::Staggered),
+        )],
         skill: None,
+    },
+    PerkDef {
+        key: "barbed-arrows",
+        name: "Barbed Arrows",
+        description: "Arrows leave the enemy bleeding.",
+        sigil: Sigil::BarbedArrows,
+        rules: &[Rule::On(on(When::Landed, Does::Bleed(1)).by(By::Shot))],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "carry-through",
+        name: "Carry Through",
+        description: "An arrow that kills flies on into the next enemy.",
+        sigil: Sigil::CarryThrough,
+        rules: &[Rule::Twist(Twist::CarryThrough)],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "pinning-shot",
+        name: "Pinning Shot",
+        description: "Arrows chill what they strike for 1.5 seconds.",
+        sigil: Sigil::PinningShot,
+        rules: &[Rule::On(on(When::Landed, Does::Chill(1.5)).by(By::Shot))],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "quarry",
+        name: "Quarry",
+        description: "An arrow into an elite or a boss at full health leaves a Death Mark for 4 seconds.",
+        sigil: Sigil::Quarry,
+        rules: &[Rule::On(
+            on(When::Landed, Does::Mark(4.0))
+                .by(By::Shot)
+                .given(If::Big)
+                .given(If::Whole),
+        )],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "full-quiver",
+        name: "Full Quiver",
+        description: "Volley looses five arrows.",
+        sigil: Sigil::FullQuiver,
+        rules: &[Rule::Twist(Twist::FullQuiver)],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "through-and-through",
+        name: "Through and Through",
+        description: "A Piercing Shot hits 25% harder for each enemy it has gone through.",
+        sigil: Sigil::ThroughAndThrough,
+        rules: &[Rule::Twist(Twist::ThroughAndThrough)],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "stillness",
+        name: "Stillness",
+        description: "After a second and a half standing still, your next arrow goes through everyone.",
+        sigil: Sigil::Stillness,
+        rules: &[Rule::Twist(Twist::Stillness)],
+        ..pick(3)
+    },
+    PerkDef {
+        key: "skirmisher",
+        name: "Skirmisher",
+        description: "A blow dodged looses an arrow at whoever struck.",
+        sigil: Sigil::Skirmisher,
+        rules: &[Rule::On(on(When::Slipped, Does::Loose).every(0.5))],
+        ..pick(3)
     },
 ];
 
@@ -218,44 +399,123 @@ const MAGE: &[PerkDef] = &[
     PerkDef {
         key: "deep-well",
         name: "Deep Well",
-        description: "25% more maximum mana.",
+        description: "25% more maximum mana. With more than three quarters of it left, spells deal 15% more.",
         sigil: Sigil::DeepWell,
         level: 2,
         price: PRICE_LEVEL_2,
         effects: &[Effect::MaxMana(0.25)],
+        rules: &[Rule::More(By::Magic, [If::Mana(0.75), If::Always], 0.15)],
         skill: None,
     },
     teaches("nova", Skill::Nova, SKILL_LEVELS[0], SKILL_PRICES[0]),
     PerkDef {
         key: "quick-tongue",
         name: "Quick Tongue",
-        description: "Casts with a staff or wand 12% faster.",
+        description: "Casts with a staff or wand 12% faster. A kill by magic quickens you by 20% for 2 seconds.",
         sigil: Sigil::QuickTongue,
         level: 4,
         price: PRICE_LEVEL_4,
         effects: &[Effect::CastSpeed(0.12)],
+        rules: &[Rule::On(
+            on(When::Slew, Does::Quicken(0.2, 2.0)).by(By::Magic),
+        )],
         skill: None,
     },
     PerkDef {
         key: "wellspring",
         name: "Wellspring",
-        description: "Mana comes back 50% faster.",
+        description: "Mana comes back 50% faster. A blow dodged gives back 10 mana.",
         sigil: Sigil::Wellspring,
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::ManaRegen(0.5)],
+        rules: &[Rule::On(on(When::Slipped, Does::Mana(10.0)))],
         skill: None,
     },
     teaches("blink", Skill::Blink, SKILL_LEVELS[1], SKILL_PRICES[1]),
     PerkDef {
         key: "arcane-mastery",
         name: "Arcane Mastery",
-        description: "15% more damage with staves and wands.",
+        description: "15% more damage with staves and wands. Bolts chill what they strike for 2 seconds.",
         sigil: Sigil::ArcaneMastery,
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::SpellPower(0.15)],
+        rules: &[Rule::On(on(When::Landed, Does::Chill(2.0)).by(By::Shot))],
         skill: None,
+    },
+    PerkDef {
+        key: "shatter",
+        name: "Shatter",
+        description: "A chilled enemy bursts as it dies.",
+        sigil: Sigil::Shatter,
+        rules: &[Rule::On(
+            on(When::Slew, Does::Burst(1.5, 1.0)).given(If::Chilled),
+        )],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "glass-skin",
+        name: "Glass Skin",
+        description: "A third of what a blow would cost you is paid in mana.",
+        sigil: Sigil::GlassSkin,
+        rules: &[Rule::Twist(Twist::GlassSkin)],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "echo",
+        name: "Echo",
+        description: "Every fifth bolt is cast twice.",
+        sigil: Sigil::Echo,
+        rules: &[Rule::Twist(Twist::Echo)],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "overchannel",
+        name: "Overchannel",
+        description: "With no mana left, bolts cost health instead.",
+        sigil: Sigil::Overchannel,
+        rules: &[Rule::Twist(Twist::Overchannel)],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "afterimage",
+        name: "Afterimage",
+        description: "Blink leaves a Nova of half the strength where you stood.",
+        sigil: Sigil::Afterimage,
+        rules: &[Rule::Twist(Twist::Afterimage)],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "deep-freeze",
+        name: "Deep Freeze",
+        description: "Nova chills for 4 seconds, and staggers those already chilled.",
+        sigil: Sigil::DeepFreeze,
+        rules: &[
+            Rule::On(
+                on(When::Landed, Does::Stagger)
+                    .by(By::Skill(Skill::Nova))
+                    .given(If::Chilled),
+            ),
+            Rule::On(on(When::Landed, Does::Chill(4.0)).by(By::Skill(Skill::Nova))),
+        ],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "spellstorm",
+        name: "Spellstorm",
+        description: "A skill makes your next three bolts free.",
+        sigil: Sigil::Spellstorm,
+        rules: &[Rule::On(on(When::Used, Does::Free(3)))],
+        ..pick(3)
+    },
+    PerkDef {
+        key: "still-waters",
+        name: "Still Waters",
+        description: "After a second and a half standing still, a bolt's blast is half as wide again.",
+        sigil: Sigil::StillWaters,
+        rules: &[Rule::Twist(Twist::StillWaters)],
+        ..pick(3)
     },
 ];
 
@@ -267,11 +527,12 @@ const MONK: &[PerkDef] = &[
     PerkDef {
         key: "stone-body",
         name: "Stone Body",
-        description: "12% more maximum health.",
+        description: "12% more maximum health. A parry wards you for 6% of your health.",
         sigil: Sigil::StoneBody,
         level: 2,
         price: PRICE_LEVEL_2,
         effects: &[Effect::MaxHealth(0.12)],
+        rules: &[Rule::On(on(When::Parried, Does::Ward(0.06)))],
         skill: None,
     },
     teaches(
@@ -283,21 +544,23 @@ const MONK: &[PerkDef] = &[
     PerkDef {
         key: "open-palm",
         name: "Open Palm",
-        description: "10% more damage with melee weapons and bare hands.",
+        description: "10% more damage with melee weapons and bare hands. The third blow of a chain hurls its mark, and it slams into what it meets.",
         sigil: Sigil::OpenPalm,
         level: 4,
         price: PRICE_LEVEL_4,
         effects: &[Effect::MeleeDamage(0.1)],
+        rules: &[Rule::On(on(When::Landed, Does::Hurl).by(By::Finisher))],
         skill: None,
     },
     PerkDef {
         key: "light-step",
         name: "Light Step",
-        description: "Walks and runs 6% faster.",
+        description: "Walks and runs 6% faster. A blow dodged quickens you by 20% for 2 seconds.",
         sigil: Sigil::LightStep,
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::Movement(0.06)],
+        rules: &[Rule::On(on(When::Slipped, Does::Quicken(0.2, 2.0)))],
         skill: None,
     },
     teaches(
@@ -309,12 +572,84 @@ const MONK: &[PerkDef] = &[
     PerkDef {
         key: "unmoved",
         name: "Unmoved",
-        description: "A blocked blow lets 35% less of its damage through.",
+        description: "A blocked blow lets 35% less of its damage through. A sixth of a blow blocked goes into your next swing.",
         sigil: Sigil::Unmoved,
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::Guard(0.35)],
+        rules: &[Rule::On(on(When::Blocked, Does::Store(1.0 / 6.0)))],
         skill: None,
+    },
+    PerkDef {
+        key: "returning-tide",
+        name: "Returning Tide",
+        description: "A shot you parry flies back at whoever loosed it.",
+        sigil: Sigil::ReturningTide,
+        rules: &[Rule::Twist(Twist::ReturningTide)],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "rooted",
+        name: "Rooted",
+        description: "After a second and a half standing still, a block costs half the stamina.",
+        sigil: Sigil::Rooted,
+        rules: &[Rule::Twist(Twist::Rooted)],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "hundred-hands",
+        name: "Hundred Hands",
+        description: "Every hit makes Palm Strike ready 0.3 seconds sooner.",
+        sigil: Sigil::HundredHands,
+        rules: &[Rule::On(on(
+            When::Connected,
+            Does::Sooner(Skill::PalmStrike, 0.3),
+        ))],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "pressure-point",
+        name: "Pressure Point",
+        description: "Palm Strike leaves a Death Mark for 4 seconds.",
+        sigil: Sigil::PressurePoint,
+        rules: &[Rule::On(
+            on(When::Landed, Does::Mark(4.0)).by(By::Skill(Skill::PalmStrike)),
+        )],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "falling-stones",
+        name: "Falling Stones",
+        description: "An enemy slammed bursts the ground, and all near it are struck.",
+        sigil: Sigil::FallingStones,
+        rules: &[Rule::Twist(Twist::FallingStones)],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "empty-vessel",
+        name: "Empty Vessel",
+        description: "As Iron Body ends, a quarter of what it holds heals you.",
+        sigil: Sigil::EmptyVessel,
+        rules: &[Rule::Twist(Twist::EmptyVessel)],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "perfect-moment",
+        name: "Perfect Moment",
+        description: "A parry makes Palm Strike ready, once every 6 seconds.",
+        sigil: Sigil::PerfectMoment,
+        rules: &[Rule::On(
+            on(When::Parried, Does::Ready(Skill::PalmStrike, 0.0)).every(6.0),
+        )],
+        ..pick(3)
+    },
+    PerkDef {
+        key: "mountain",
+        name: "Mountain",
+        description: "Whoever strikes you in Iron Body loses their footing.",
+        sigil: Sigil::Mountain,
+        rules: &[Rule::On(on(When::Struck, Does::Stagger).given(If::Iron))],
+        ..pick(3)
     },
 ];
 
@@ -325,11 +660,12 @@ const APPRENTICE: &[PerkDef] = &[
     PerkDef {
         key: "hard-knocks",
         name: "Hard Knocks",
-        description: "12% more maximum health.",
+        description: "12% more maximum health. Being hurt makes your skills ready a second sooner.",
         sigil: Sigil::HardKnocks,
         level: 2,
         price: PRICE_LEVEL_2,
         effects: &[Effect::MaxHealth(0.12)],
+        rules: &[Rule::On(on(When::Hurt, Does::Hurry(1.0)).every(1.0))],
         skill: None,
     },
     teaches(
@@ -341,7 +677,7 @@ const APPRENTICE: &[PerkDef] = &[
     PerkDef {
         key: "by-rote",
         name: "By Rote",
-        description: "8% more damage with every kind of weapon.",
+        description: "8% more damage with every kind of weapon. Every fourth hit in a row deals 40% more.",
         sigil: Sigil::ByRote,
         level: 4,
         price: PRICE_LEVEL_4,
@@ -350,16 +686,21 @@ const APPRENTICE: &[PerkDef] = &[
             Effect::RangedDamage(0.08),
             Effect::SpellPower(0.08),
         ],
+        rules: &[Rule::More(By::Any, [If::Nth(4), If::Always], 0.4)],
         skill: None,
     },
     PerkDef {
         key: "long-hours",
         name: "Long Hours",
-        description: "Stamina and mana come back 30% faster.",
+        description: "Stamina and mana come back 30% faster. A kill with your own weapon gives back 8 of each.",
         sigil: Sigil::LongHours,
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::StaminaRegen(0.3), Effect::ManaRegen(0.3)],
+        rules: &[
+            Rule::On(on(When::Slew, Does::Stamina(8.0)).given(If::Own)),
+            Rule::On(on(When::Slew, Does::Mana(8.0)).given(If::Own)),
+        ],
         skill: None,
     },
     teaches(
@@ -371,7 +712,7 @@ const APPRENTICE: &[PerkDef] = &[
     PerkDef {
         key: "masterpiece",
         name: "Masterpiece",
-        description: "12% more damage with every kind of weapon.",
+        description: "12% more damage with every kind of weapon. A Master Stroke that kills is ready again in 2 seconds.",
         sigil: Sigil::Masterpiece,
         level: 9,
         price: PRICE_LEVEL_9,
@@ -380,7 +721,90 @@ const APPRENTICE: &[PerkDef] = &[
             Effect::RangedDamage(0.12),
             Effect::SpellPower(0.12),
         ],
+        rules: &[Rule::On(
+            on(When::Slew, Does::Ready(Skill::MasterStroke, 2.0))
+                .by(By::Skill(Skill::MasterStroke)),
+        )],
         skill: None,
+    },
+    PerkDef {
+        key: "measured-blow",
+        name: "Measured Blow",
+        description: "A Master Stroke against the staggered gives its stamina back.",
+        sigil: Sigil::MeasuredBlow,
+        rules: &[Rule::On(
+            on(When::Landed, Does::Stamina(15.0))
+                .by(By::Skill(Skill::MasterStroke))
+                .given(If::Staggered)
+                .every(0.5),
+        )],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "opening-move",
+        name: "Opening Move",
+        description: "A Master Stroke staggers an enemy at full health.",
+        sigil: Sigil::OpeningMove,
+        rules: &[Rule::On(
+            on(When::Landed, Does::Stagger)
+                .by(By::Skill(Skill::MasterStroke))
+                .given(If::Whole),
+        )],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "muscle-memory",
+        name: "Muscle Memory",
+        description: "A skill quickens you by 25% for 3 seconds.",
+        sigil: Sigil::MuscleMemory,
+        rules: &[Rule::On(on(When::Used, Does::Quicken(0.25, 3.0)))],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "unbroken",
+        name: "Unbroken",
+        description: "15% more damage once 10 seconds have passed since you were last hurt.",
+        sigil: Sigil::Unbroken,
+        rules: &[Rule::More(By::Any, [If::Unhurt(10.0), If::Always], 0.15)],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "echoing-stroke",
+        name: "Echoing Stroke",
+        description: "A Master Stroke lands again a moment later, half as hard.",
+        sigil: Sigil::EchoingStroke,
+        rules: &[Rule::Twist(Twist::EchoingStroke)],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "wide-lesson",
+        name: "Wide Lesson",
+        description: "A Master Stroke bursts where it lands.",
+        sigil: Sigil::WideLesson,
+        rules: &[Rule::On(
+            on(When::Landed, Does::Burst(1.5, 1.0))
+                .by(By::Skill(Skill::MasterStroke))
+                .every(0.5),
+        )],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "flow-state",
+        name: "Flow State",
+        description: "Every hit makes Second Nature last half a second longer, to 4 seconds more.",
+        sigil: Sigil::FlowState,
+        rules: &[Rule::Twist(Twist::FlowState)],
+        ..pick(3)
+    },
+    PerkDef {
+        key: "perfected",
+        name: "Perfected",
+        description: "A Master Stroke leaves a Death Mark for 5 seconds.",
+        sigil: Sigil::Perfected,
+        rules: &[Rule::On(
+            on(When::Landed, Does::Mark(5.0)).by(By::Skill(Skill::MasterStroke)),
+        )],
+        ..pick(3)
     },
 ];
 
@@ -391,11 +815,12 @@ const NECROMANCER: &[PerkDef] = &[
     PerkDef {
         key: "grave-cold",
         name: "Grave Cold",
-        description: "15% more maximum health.",
+        description: "15% more maximum health. When one of the raised falls, 4% of your health comes back.",
         sigil: Sigil::GraveCold,
         level: 2,
         price: PRICE_LEVEL_2,
         effects: &[Effect::MaxHealth(0.15)],
+        rules: &[Rule::On(on(When::RaisedFell, Does::Heal(0.04)).every(0.5))],
         skill: None,
     },
     teaches(
@@ -407,33 +832,108 @@ const NECROMANCER: &[PerkDef] = &[
     PerkDef {
         key: "last-rites",
         name: "Last Rites",
-        description: "What you raise fights on for 5 more seconds.",
+        description: "What you raise fights on for 5 more seconds. One whose time runs out bursts, half as hard as unbound.",
         sigil: Sigil::LastRites,
         level: 4,
         price: PRICE_LEVEL_4,
         effects: &[Effect::RaisedLife(5.0)],
+        rules: &[Rule::Twist(Twist::LastRites)],
         skill: None,
     },
     PerkDef {
         key: "black-well",
         name: "Black Well",
-        description: "30% more maximum mana.",
+        description: "30% more maximum mana. A kill by the raised gives you 6 mana.",
         sigil: Sigil::BlackWell,
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::MaxMana(0.3)],
+        rules: &[Rule::On(on(When::RaisedSlew, Does::Mana(6.0)))],
         skill: None,
     },
     teaches("unbind", Skill::Unbind, SKILL_LEVELS[1], SKILL_PRICES[1]),
     PerkDef {
         key: "black-tongue",
         name: "Black Tongue",
-        description: "15% more damage with staves and wands.",
+        description: "15% more damage with staves and wands. Bolts poison whoever bears your Death Mark.",
         sigil: Sigil::BlackTongue,
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::SpellPower(0.15)],
+        rules: &[Rule::On(
+            on(When::Landed, Does::Poison(1))
+                .by(By::Shot)
+                .given(If::Marked),
+        )],
         skill: None,
+    },
+    PerkDef {
+        key: "legion",
+        name: "Legion",
+        description: "One more of the raised may stand.",
+        sigil: Sigil::Legion,
+        rules: &[Rule::Twist(Twist::Legion)],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "champion",
+        name: "Champion",
+        description: "Only one may stand, with twice the health and twice the blows.",
+        sigil: Sigil::Champion,
+        rules: &[Rule::Twist(Twist::Champion)],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "blood-tithe",
+        name: "Blood Tithe",
+        description: "A tenth of what the raised deal heals you.",
+        sigil: Sigil::BloodTithe,
+        rules: &[Rule::Twist(Twist::BloodTithe)],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "grave-rot",
+        name: "Grave Rot",
+        description: "The blows of the raised poison.",
+        sigil: Sigil::GraveRot,
+        rules: &[Rule::On(on(When::RaisedHit, Does::Poison(1)))],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "scapegoat",
+        name: "Scapegoat",
+        description: "A blow that would kill you fells one of the raised instead. Once every 60 seconds.",
+        sigil: Sigil::Scapegoat,
+        rules: &[Rule::On(
+            on(When::Brink, Does::Scapegoat)
+                .given(If::Attended)
+                .every(60.0),
+        )],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "no-rest",
+        name: "No Rest",
+        description: "Whatever Unbind kills rises, if it can.",
+        sigil: Sigil::NoRest,
+        rules: &[Rule::Twist(Twist::NoRest)],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "second-burial",
+        name: "Second Burial",
+        description: "One of those you unbind gets up once more, with half its health.",
+        sigil: Sigil::SecondBurial,
+        rules: &[Rule::Twist(Twist::SecondBurial)],
+        ..pick(3)
+    },
+    PerkDef {
+        key: "procession",
+        name: "Procession",
+        description: "Each kill by the raised keeps all of them up 2 seconds longer.",
+        sigil: Sigil::Procession,
+        rules: &[Rule::Twist(Twist::Procession)],
+        ..pick(3)
     },
 ];
 
@@ -444,44 +944,126 @@ const SWASHBUCKLER: &[PerkDef] = &[
     PerkDef {
         key: "sea-legs",
         name: "Sea Legs",
-        description: "Walks and runs 6% faster.",
+        description: "Walks and runs 6% faster. A dodge does not break the chain.",
         sigil: Sigil::SeaLegs,
         level: 2,
         price: PRICE_LEVEL_2,
         effects: &[Effect::Movement(0.06)],
+        rules: &[Rule::Twist(Twist::SeaLegs)],
         skill: None,
     },
     teaches("lunge", Skill::Lunge, SKILL_LEVELS[0], SKILL_PRICES[0]),
     PerkDef {
         key: "cut-and-thrust",
         name: "Cut and Thrust",
-        description: "10% more damage with melee weapons and bare hands.",
+        description: "10% more damage with melee weapons and bare hands. The third blow of a chain leaves the enemy bleeding.",
         sigil: Sigil::CutAndThrust,
         level: 4,
         price: PRICE_LEVEL_4,
         effects: &[Effect::MeleeDamage(0.1)],
+        rules: &[Rule::On(on(When::Landed, Does::Bleed(1)).by(By::Finisher))],
         skill: None,
     },
     PerkDef {
         key: "full-sails",
         name: "Full Sails",
-        description: "25 more maximum stamina.",
+        description: "25 more maximum stamina. A parry gives back 15 stamina.",
         sigil: Sigil::FullSails,
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::MaxStamina(25.0)],
+        rules: &[Rule::On(on(When::Parried, Does::Stamina(15.0)))],
         skill: None,
     },
     teaches("en-garde", Skill::EnGarde, SKILL_LEVELS[1], SKILL_PRICES[1]),
     PerkDef {
         key: "turned-blade",
         name: "Turned Blade",
-        description: "A blocked blow lets 35% less of its damage through.",
+        description: "A blocked blow lets 35% less of its damage through. A parry quickens you by 25% for 2 seconds.",
         sigil: Sigil::TurnedBlade,
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::Guard(0.35)],
+        rules: &[Rule::On(on(When::Parried, Does::Quicken(0.25, 2.0)))],
         skill: None,
+    },
+    PerkDef {
+        key: "duellist",
+        name: "Duellist",
+        description: "20% more damage with only one enemy near.",
+        sigil: Sigil::Duellist,
+        rules: &[Rule::More(By::Any, [If::Alone, If::Always], 0.2)],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "brawler",
+        name: "Brawler",
+        description: "6% more damage for each enemy close to you, to 24%.",
+        sigil: Sigil::Brawler,
+        rules: &[Rule::Twist(Twist::Brawler)],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "dirty-fighting",
+        name: "Dirty Fighting",
+        description: "The third blow of a chain staggers a bleeding enemy.",
+        sigil: Sigil::DirtyFighting,
+        rules: &[Rule::On(
+            on(When::Landed, Does::Stagger)
+                .by(By::Finisher)
+                .given(If::Bleeding),
+        )],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "flourish",
+        name: "Flourish",
+        description: "A kill by the third blow of a chain makes Lunge ready.",
+        sigil: Sigil::Flourish,
+        rules: &[Rule::On(
+            on(When::Slew, Does::Ready(Skill::Lunge, 0.0)).by(By::Finisher),
+        )],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "quick-reply",
+        name: "Quick Reply",
+        description: "A blow dodged makes Lunge ready, once every 5 seconds.",
+        sigil: Sigil::QuickReply,
+        rules: &[Rule::On(
+            on(When::Slipped, Does::Ready(Skill::Lunge, 0.0)).every(5.0),
+        )],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "blade-dance",
+        name: "Blade Dance",
+        description: "En Garde answers everyone who strikes in its second, not only the first.",
+        sigil: Sigil::BladeDance,
+        rules: &[Rule::Twist(Twist::BladeDance)],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "showstopper",
+        name: "Showstopper",
+        description: "A kill by the third blow of a chain staggers everyone within 3 tiles.",
+        sigil: Sigil::Showstopper,
+        rules: &[Rule::On(
+            on(When::Slew, Does::Cow(3.0)).by(By::Finisher).every(0.2),
+        )],
+        ..pick(3)
+    },
+    PerkDef {
+        key: "thousand-cuts",
+        name: "Thousand Cuts",
+        description: "Every hit on a bleeding enemy opens the wound further.",
+        sigil: Sigil::ThousandCuts,
+        rules: &[Rule::On(
+            on(When::Landed, Does::Bleed(1))
+                .by(By::Swing)
+                .given(If::Bleeding),
+        )],
+        ..pick(3)
     },
 ];
 
@@ -492,11 +1074,12 @@ const ROGUE: &[PerkDef] = &[
     PerkDef {
         key: "soft-soles",
         name: "Soft Soles",
-        description: "Walks and runs 7% faster.",
+        description: "Walks and runs 7% faster. Killing one who had not noticed you rouses no one.",
         sigil: Sigil::SoftSoles,
         level: 2,
         price: PRICE_LEVEL_2,
         effects: &[Effect::Movement(0.07)],
+        rules: &[Rule::Twist(Twist::SoftSoles)],
         skill: None,
     },
     teaches(
@@ -508,21 +1091,23 @@ const ROGUE: &[PerkDef] = &[
     PerkDef {
         key: "knife-work",
         name: "Knife Work",
-        description: "10% more damage with melee weapons and bare hands.",
+        description: "10% more damage with melee weapons and bare hands. 20% more from behind.",
         sigil: Sigil::KnifeWork,
         level: 4,
         price: PRICE_LEVEL_4,
         effects: &[Effect::MeleeDamage(0.1)],
+        rules: &[Rule::More(By::Swing, [If::Behind, If::Always], 0.2)],
         skill: None,
     },
     PerkDef {
         key: "catch-breath",
         name: "Catch Breath",
-        description: "Stamina comes back 30% faster.",
+        description: "Stamina comes back 30% faster. An enemy dead of poison gives you 12 stamina.",
         sigil: Sigil::CatchBreath,
         level: 6,
         price: PRICE_LEVEL_6,
         effects: &[Effect::StaminaRegen(0.3)],
+        rules: &[Rule::On(on(When::Withered, Does::Stamina(12.0)))],
         skill: None,
     },
     teaches(
@@ -534,12 +1119,83 @@ const ROGUE: &[PerkDef] = &[
     PerkDef {
         key: "strong-brew",
         name: "Strong Brew",
-        description: "25% more spell power: a stronger poison.",
+        description: "25% more spell power: a stronger poison. An enemy with all the poison it can hold is chilled.",
         sigil: Sigil::StrongBrew,
         level: 9,
         price: PRICE_LEVEL_9,
         effects: &[Effect::SpellPower(0.25)],
+        rules: &[Rule::On(
+            on(When::Landed, Does::Chill(2.0)).given(If::Steeped),
+        )],
         skill: None,
+    },
+    PerkDef {
+        key: "festering",
+        name: "Festering",
+        description: "Poison bites the staggered twice as hard.",
+        sigil: Sigil::Festering,
+        rules: &[Rule::Twist(Twist::Festering)],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "twist-the-knife",
+        name: "Twist the Knife",
+        description: "15% more damage to the poisoned.",
+        sigil: Sigil::TwistTheKnife,
+        rules: &[Rule::More(By::Any, [If::Poisoned, If::Always], 0.15)],
+        ..pick(0)
+    },
+    PerkDef {
+        key: "vanish",
+        name: "Vanish",
+        description: "Falling below three tenths of your health, enemies lose you for 2 seconds. Once every 45 seconds.",
+        sigil: Sigil::Vanish,
+        rules: &[Rule::On(on(When::Low, Does::Vanish(2.0)).every(45.0))],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "opportunist",
+        name: "Opportunist",
+        description: "After a blow dodged, your next blow counts as one on the unaware.",
+        sigil: Sigil::Opportunist,
+        rules: &[Rule::On(on(When::Slipped, Does::Opening))],
+        ..pick(1)
+    },
+    PerkDef {
+        key: "chain-of-shadows",
+        name: "Chain of Shadows",
+        description: "Killing one who had not noticed you makes Shadowstep ready.",
+        sigil: Sigil::ChainOfShadows,
+        rules: &[Rule::On(
+            on(When::Slew, Does::Ready(Skill::Shadowstep, 0.0)).given(If::Unaware),
+        )],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "plague-bearer",
+        name: "Plague Bearer",
+        description: "Coup de Grace leaves two doses of poison in everyone within 2 tiles.",
+        sigil: Sigil::PlagueBearer,
+        rules: &[Rule::On(
+            on(When::Landed, Does::Spread(2.0, 2)).by(By::Skill(Skill::CoupDeGrace)),
+        )],
+        ..pick(2)
+    },
+    PerkDef {
+        key: "assassin",
+        name: "Assassin",
+        description: "A blow on the unaware below half health kills, but for bosses.",
+        sigil: Sigil::Assassin,
+        rules: &[Rule::Slay(By::Any, [If::Unaware, If::Weak(0.5)])],
+        ..pick(3)
+    },
+    PerkDef {
+        key: "long-goodbye",
+        name: "Long Goodbye",
+        description: "Poison builds to eight doses.",
+        sigil: Sigil::LongGoodbye,
+        rules: &[Rule::Twist(Twist::LongGoodbye)],
+        ..pick(3)
     },
 ];
 
@@ -574,6 +1230,14 @@ pub fn def_of(ch: &Character, index: usize) -> Option<&'static PerkDef> {
     (ch.perks.get(index)?.name == def.name).then_some(def)
 }
 
+/// The other perk of the pick that the `index`th entry of `class`'s
+/// [`catalogue`] is one of, if it is: the one at the same level.
+pub fn rival(class: Class, index: usize) -> Option<usize> {
+    let defs = catalogue(class);
+    let level = defs.get(index)?.level;
+    (0..defs.len()).find(|&i| i != index && defs[i].level == level)
+}
+
 /// Brings `ch.perks` in line with their class's [`catalogue`] and their
 /// level: one entry each, in order; what was trained stays trained, what
 /// the level now allows becomes trainable. Call it for a new character and
@@ -589,11 +1253,13 @@ pub fn refresh(ch: &mut Character) {
         .collect();
     ch.perks = defs
         .iter()
-        .zip(trained)
-        .map(|(def, trained)| Perk {
+        .enumerate()
+        .map(|(i, def)| Perk {
             name: def.name.to_string(),
-            state: if trained {
+            state: if trained[i] {
                 PerkState::Trained
+            } else if rival(ch.class, i).is_some_and(|r| trained[r]) {
+                PerkState::Closed
             } else if ch.level >= def.level {
                 PerkState::Trainable
             } else {
@@ -610,6 +1276,8 @@ pub enum TrainError {
     Locked(u32),
     /// Already learned.
     Trained,
+    /// The other of the pick was learned.
+    Closed,
     /// Not enough coin.
     CannotAfford,
     /// No such entry.
@@ -622,6 +1290,7 @@ impl TrainError {
         match self {
             TrainError::Locked(level) => format!("Come back at level {level}"),
             TrainError::Trained => "Already learned".to_string(),
+            TrainError::Closed => "You chose the other".to_string(),
             TrainError::CannotAfford => "Not enough coin".to_string(),
             TrainError::Nothing => "Nothing there".to_string(),
         }
@@ -639,6 +1308,7 @@ pub fn train(ch: &mut Character, index: usize) -> Result<(), TrainError> {
     match ch.perks[index].state {
         PerkState::Trained => return Err(TrainError::Trained),
         PerkState::Locked(level) => return Err(TrainError::Locked(level)),
+        PerkState::Closed => return Err(TrainError::Closed),
         PerkState::Trainable => {}
     }
     if ch.currency < def.price {
@@ -646,6 +1316,8 @@ pub fn train(ch: &mut Character, index: usize) -> Result<(), TrainError> {
     }
     ch.currency = ch.currency.saturating_sub(def.price);
     ch.perks[index].state = PerkState::Trained;
+    // The other of a pick is closed by it.
+    refresh(ch);
     Ok(())
 }
 
@@ -793,6 +1465,38 @@ pub fn boons(ch: &Character) -> Boons {
         .fold(Boons::NONE, Boons::with)
 }
 
+/// What `ch`'s trained perks do in the fight besides, each rule with the
+/// sigil of the perk it is of. Counted as [`boons`] counts them.
+pub fn rules(ch: &Character) -> impl Iterator<Item = (Sigil, Rule)> {
+    (0..ch.perks.len())
+        .filter(|&i| ch.perks[i].state == PerkState::Trained)
+        .filter_map(|i| def_of(ch, i))
+        .flat_map(|def| def.rules.iter().map(|&rule| (def.sigil, rule)))
+}
+
+/// The rules of the perk a save calls `key`, whoever's it is, as
+/// [`crate::combat::Fighter::take_rules`] takes them.
+#[cfg(test)]
+pub fn rules_of(key: &str) -> impl Iterator<Item = (Sigil, Rule)> {
+    let mut all = Class::ALL.into_iter().filter_map(|c| by_key(c, key));
+    let (_, def) = all.next().unwrap_or_else(|| panic!("no perk {key:?}"));
+    def.rules.iter().map(|&rule| (def.sigil, rule))
+}
+
+/// `ch` with everything learned that their level allows, for nothing: of
+/// each pick the first of the two, or with `side` 1 the second.
+#[cfg(test)]
+pub fn learn_all(ch: &mut Character, side: usize) {
+    refresh(ch);
+    for i in 0..ch.perks.len() {
+        let other = rival(ch.class, i).is_some_and(|r| (r < i) == (side == 0));
+        if ch.perks[i].state == PerkState::Trainable && !other {
+            ch.perks[i].state = PerkState::Trained;
+        }
+    }
+    refresh(ch);
+}
+
 /// The active skills `ch` has trained, each in its own slot
 /// ([`crate::skills::SkillDef::slot`]). Counted as a perk is: trained, and
 /// standing where the class's [`catalogue`] puts it.
@@ -841,19 +1545,35 @@ mod tests {
             // Something to learn from level 2, and each later one needs a
             // higher level and more coin than the one before.
             assert_eq!(defs.first().map(|d| d.level), Some(2), "{class:?}");
-            for w in defs.windows(2) {
-                assert!(w[0].level < w[1].level && w[0].price < w[1].price);
+            for (i, w) in defs.windows(2).enumerate() {
+                // Or, past the last of those everyone learns, it is the
+                // other of a pick, and asks the same.
+                if rival(class, i) == Some(i + 1) {
+                    assert!(PICK_LEVELS.contains(&w[0].level));
+                    assert_eq!(w[0].price, w[1].price);
+                } else {
+                    assert!(w[0].level < w[1].level && w[0].price < w[1].price);
+                }
+            }
+            for level in PICK_LEVELS {
+                let of = defs.iter().filter(|d| d.level == level);
+                assert_eq!(of.count(), 2, "{class:?} at {level}");
             }
             for (i, def) in defs.iter().enumerate() {
                 assert!(names.insert(def.name), "{} twice", def.name);
                 assert!(!def.description.is_empty() && def.description.is_ascii());
-                // A perk changes a number; a skill's row is the skill's own
-                // and changes none.
+                // A perk does something in the fight, and one of those
+                // everyone learns changes a number as well; a skill's row
+                // is the skill's own and does neither.
                 match def.skill {
-                    None => assert!(!def.effects.is_empty(), "{} does nothing", def.name),
+                    None => {
+                        assert!(!def.rules.is_empty(), "{} does nothing", def.name);
+                        let picked = rival(class, i).is_some();
+                        assert_eq!(def.effects.is_empty(), picked, "{}", def.name);
+                    }
                     Some(skill) => {
                         let own = skill.def();
-                        assert!(def.effects.is_empty(), "{}", def.name);
+                        assert!(def.effects.is_empty() && def.rules.is_empty());
                         assert_eq!(
                             (def.name, def.description, def.sigil),
                             (own.name, own.description, own.sigil)
@@ -921,6 +1641,14 @@ mod tests {
             let mut ch = at_level(class, top_level(class), coin);
             for (i, def) in defs.iter().enumerate() {
                 let before = ch.currency;
+                // Of a pick, the second is closed by the first.
+                if let Some(first) = rival(class, i).filter(|&r| r < i) {
+                    assert_eq!(ch.perks[i].state, PerkState::Closed);
+                    assert_eq!(train(&mut ch, i), Err(TrainError::Closed));
+                    assert_eq!(ch.currency, before);
+                    assert_eq!(ch.perks[first].state, PerkState::Trained);
+                    continue;
+                }
                 assert_eq!(train(&mut ch, i), Ok(()));
                 assert_eq!(ch.currency, before - def.price);
                 assert_eq!(ch.perks[i].state, PerkState::Trained);
@@ -1166,7 +1894,11 @@ mod in_the_world {
                 // on its key.
                 // A Rogue's spell power is their poison's, not the blade's,
                 // and nobody else has any.
-                assert_eq!(moved >= 1, def.skill.is_none(), "{}", def.name);
+                assert_eq!(moved >= 1, !def.effects.is_empty(), "{}", def.name);
+                // Its rules are the fight's, under its own sigil.
+                let told = &world.combat.fighter.knack.rules;
+                assert!(told.iter().all(|t| t.sigil == def.sigil));
+                assert!(told.iter().map(|t| t.rule).eq(def.rules.iter().copied()));
                 if let Some(skill) = def.skill {
                     let slot = skill.def().slot;
                     assert_eq!(skills(&world.character)[slot], Some(skill));

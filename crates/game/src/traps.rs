@@ -217,6 +217,7 @@ impl Trap {
             left: DART_RANGE,
             pierce: 0,
             practised: false,
+            skill: None,
         }
     }
 }

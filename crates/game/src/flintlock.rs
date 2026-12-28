@@ -149,6 +149,7 @@ pub fn fire(
         left: RANGE,
         pierce: 0,
         practised: false,
+        skill: None,
     });
     events.push(Event::Gunshot { pos: start, dir });
     start

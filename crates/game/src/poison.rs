@@ -1,5 +1,6 @@
 //! What lasts on an enemy after the blow that brought it (spec 4.3): so far
-//! only the Rogue's poison.
+//! the Rogue's poison, and the Bleeding that some passives leave
+//! ([`crate::combat::rules`]).
 //!
 //! A [`Lasting`] effect has a row of numbers ([`Lasting::def`]), and every
 //! enemy carries [`Ails`], room for one [`Ail`] of each. A dose starts it or
@@ -17,7 +18,7 @@ use engine::glam::Vec2;
 
 use crate::{
     classes::Class,
-    combat::{Enemy, Event, Fighter, line_of_sight},
+    combat::{Enemy, Event, Fighter, Told, When, line_of_sight},
     derived,
     enchants::{CONTAGION_RADIUS, Enchant},
     grid::TileGrid,
@@ -30,6 +31,8 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Lasting {
     Poison,
+    /// A wound of steel that will not close.
+    Bleed,
 }
 
 /// How a [`Lasting`] effect builds up and runs.
@@ -49,7 +52,7 @@ pub struct LastingDef {
 }
 
 impl Lasting {
-    pub const ALL: [Lasting; 1] = [Lasting::Poison];
+    pub const ALL: [Lasting; 2] = [Lasting::Poison, Lasting::Bleed];
 
     pub const fn def(self) -> &'static LastingDef {
         match self {
@@ -58,6 +61,13 @@ impl Lasting {
                 more: 1.0,
                 longest: 7.0,
                 doses: 5.0,
+                every: 0.5,
+            },
+            Self::Bleed => &LastingDef {
+                first: 5.0,
+                more: 5.0,
+                longest: 5.0,
+                doses: 3.0,
                 every: 0.5,
             },
         }
@@ -241,19 +251,35 @@ pub fn tick(enemies: &mut [Enemy], fighter: &mut Fighter, dt: f32, events: &mut 
         if enemy.is_beyond_harm() {
             continue;
         }
-        let mut toll = 0.0;
-        enemy.ails.run(dt, |_, health| toll += health);
+        let (mut toll, mut poison, mut blood) = (0.0, 0.0, 0.0);
+        enemy.ails.run(dt, |what, health| {
+            toll += health;
+            match what {
+                Lasting::Poison => poison += health,
+                Lasting::Bleed => blood += health,
+            }
+        });
         if toll <= 0.0 {
             continue;
         }
-        events.push(Event::PoisonBit {
-            kind: enemy.kind,
-            pos: enemy.pos,
-        });
+        let (kind, pos) = (enemy.kind, enemy.pos);
+        if poison > 0.0 {
+            events.push(Event::PoisonBit { kind, pos });
+        }
+        if blood > 0.0 {
+            events.push(Event::Bled { kind, pos });
+        }
         enemy.health -= toll;
         if enemy.health <= 0.0 {
             enemy.fall(events);
             fighter.reap(enemy.kind.kill_share(enemy.elite), false, events);
+            if poison > 0.0 {
+                let told = Told {
+                    at: Some(pos),
+                    ..Told::ALONE
+                };
+                fighter.moment(When::Withered, told, events);
+            }
         }
     }
 }
@@ -295,6 +321,15 @@ pub const COATED_HITS: u8 = 12;
 /// Whether `kind` is a light weapon, that a Rogue's oil will run along.
 pub fn light(kind: WeaponKind) -> bool {
     matches!(kind, WeaponKind::Dagger | WeaponKind::Sword)
+}
+
+/// What a dose that a passive leaves is measured by, for Bleeding and for
+/// poison: the damage a second of the weapon in `ch`'s hand, as they wield
+/// it, and for poison what they wear for it as well.
+pub fn dose(ch: &Character) -> (f32, f32) {
+    let weapon = derived::weapon(ch);
+    let blow = weapon.damage / (weapon.windup + weapon.recover).max(0.05);
+    (blow, blow * traits::boons(ch).poison)
 }
 
 /// Health a second one dose from `ch`'s weapon takes: [`DOSE`] of the damage

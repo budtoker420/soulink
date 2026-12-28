@@ -1533,12 +1533,14 @@ pub(crate) mod in_the_world {
 
     /// The price of the perks the trainer will teach `ch` that they have
     /// not learned, learning them all. The skills are weighed apart: they
-    /// are a choice against the stall, not part of what a layer must pay.
+    /// are a choice against the stall, not part of what a layer must pay, and
+    /// so are the picks that come after the last of the perks.
     fn train_everything(ch: &mut Character) -> u64 {
         training::refresh(ch);
         let mut spent = 0;
         for (i, def) in training::catalogue(ch.class).iter().enumerate() {
-            if def.skill.is_none() && ch.perks[i].state == crate::items::PerkState::Trainable {
+            let all_learn = def.skill.is_none() && training::rival(ch.class, i).is_none();
+            if all_learn && ch.perks[i].state == crate::items::PerkState::Trainable {
                 ch.currency += def.price;
                 training::train(ch, i).unwrap();
                 spent += def.price;
@@ -2629,8 +2631,11 @@ pub(crate) mod in_the_world {
                     self.spent += 1;
                 }
                 training::refresh(&mut self.ch);
-                for perk in &mut self.ch.perks {
-                    if perk.state == PerkState::Trainable {
+                // But for the picks: what each of those is worth is told
+                // where they are.
+                let class = self.ch.class;
+                for (i, perk) in self.ch.perks.iter_mut().enumerate() {
+                    if perk.state == PerkState::Trainable && training::rival(class, i).is_none() {
                         perk.state = PerkState::Trained;
                     }
                 }

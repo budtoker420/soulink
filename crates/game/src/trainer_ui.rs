@@ -717,7 +717,7 @@ fn state_colors(state: PerkState) -> (Color, Color, Color) {
     match state {
         PerkState::Trained => (BRONZE, BONE, DIM_TEXT),
         PerkState::Trainable => (GOLD, GOLD, DIM_TEXT),
-        PerkState::Locked(_) => (CELL_EDGE, FAINT, FAINT),
+        PerkState::Locked(_) | PerkState::Closed => (CELL_EDGE, FAINT, FAINT),
     }
 }
 
@@ -727,7 +727,7 @@ fn state_colors(state: PerkState) -> (Color, Color, Color) {
 pub(crate) fn sigil_style(state: PerkState) -> Style {
     match state {
         PerkState::Trained | PerkState::Trainable => Style::Full,
-        PerkState::Locked(_) => Style::Mono(FAINT),
+        PerkState::Locked(_) | PerkState::Closed => Style::Mono(FAINT),
     }
 }
 
@@ -751,7 +751,7 @@ pub(crate) fn draw_perk_mark(
     match state {
         PerkState::Trained => ui.rect(x, y, side, side, BLOOD_BRIGHT),
         PerkState::Trainable => ui.rect_outline(x, y, side, side, u, GOLD),
-        PerkState::Locked(_) => ui.rect_outline(x, y, side, side, u, FAINT),
+        PerkState::Locked(_) | PerkState::Closed => ui.rect_outline(x, y, side, side, u, FAINT),
     }
 }
 
@@ -761,6 +761,7 @@ fn state_word(state: PerkState) -> (&'static str, Color) {
         PerkState::Trained => ("Learned", DIM_TEXT),
         PerkState::Trainable => ("Ready to train", GOLD),
         PerkState::Locked(_) => ("Locked", FAINT),
+        PerkState::Closed => ("Closed", FAINT),
     }
 }
 
@@ -818,7 +819,7 @@ fn draw_row(
     let mid = p.line1 + (body.height() - label.height()) / 2.0;
     label.draw_right(ui, p.state_right, mid, word_color, &word);
     let level_color = match state {
-        PerkState::Locked(_) => FAINT,
+        PerkState::Locked(_) | PerkState::Closed => FAINT,
         _ => DIM_TEXT,
     };
     let level = body.fit(&format!("Lv {}", def.level), LEVEL_COL * k);
@@ -854,6 +855,7 @@ fn status(ch: &Character, defs: &[PerkDef], i: usize) -> (StatusText, Option<(St
             (format!("Locked until level {level}"), FAINT),
             Some((format!("Costs {}", def.price), DIM_TEXT)),
         ),
+        PerkState::Closed => (("You chose the other".to_string(), FAINT), None),
     };
     // A skill says so, and its key, by the state; and after what it does,
     // what it costs, waits and needs.
@@ -919,6 +921,7 @@ mod tests {
                 sigil: Sigil::ThickHide,
                 level: 1 + i as u32,
                 price: 100 * (i as u64 + 1),
+                rules: &[],
                 effects: &[],
                 skill: None,
             })

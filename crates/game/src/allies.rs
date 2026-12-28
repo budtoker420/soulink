@@ -256,7 +256,7 @@ impl Crew {
 
     /// The one of the raised with the least time left falls where it
     /// stands, to make room for another. With none standing nobody does.
-    fn make_way(&mut self, events: &mut Vec<Event>) {
+    pub(crate) fn make_way(&mut self, events: &mut Vec<Event>) {
         let left = |a: &Ally| match a.bond {
             Bond::Raised { left } if a.body.is_alive() => Some(left),
             _ => None,
@@ -961,6 +961,7 @@ mod tests {
             left: 10.0,
             pierce: 0,
             practised: false,
+            skill: None,
         });
         let events = wait(&mut c, ME, 0.5);
         assert!(events.iter().any(|e| matches!(e, Event::AllyStruck { .. })));

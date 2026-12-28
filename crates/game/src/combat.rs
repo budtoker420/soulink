@@ -905,6 +905,12 @@ pub struct Enemy {
     /// Seconds a Death Mark has left on it (see [`Skill::DeathMark`]); 0
     /// for none.
     pub marked: f32,
+    /// The mark was put on it just now by a rule, and any other enemy's
+    /// goes (see [`Combat::settle_marks`]).
+    pub fresh_mark: bool,
+    /// Seconds it is still Chilled for: slow to move and to strike (see
+    /// [`rules::CHILL`]).
+    pub chilled: f32,
     // The Monk's.
     /// What it takes if what a Palm Strike drove it into stops it short
     /// (see [`Skill::PalmStrike`]); 0 when it is not being driven.
@@ -969,6 +975,8 @@ impl Enemy {
             warded: false,
             // The Necromancer's.
             marked: 0.0,
+            fresh_mark: false,
+            chilled: 0.0,
             // The Monk's.
             hurled: 0.0,
         }
@@ -1608,6 +1616,8 @@ pub struct Shot {
     /// by striking an enemy may hurry the Master Stroke
     /// ([`Fighter::hurry_master_stroke`]).
     pub practised: bool,
+    /// The skill that loosed it, if one did.
+    pub skill: Option<Skill>,
 }
 
 impl Shot {
@@ -2024,6 +2034,9 @@ pub struct Fighter {
     /// until whoever holds the view has turned it (it is no part of the
     /// fight).
     pub turned: Option<Vec2>,
+    /// What the trained passives do in the fight, and what they have at
+    /// work on the player (see [`rules`]).
+    pub knack: Knack,
 }
 
 impl Default for Fighter {
@@ -2095,6 +2108,7 @@ impl Default for Fighter {
             // The Rogue's.
             unseen: 0.0,
             turned: None,
+            knack: Knack::default(),
         }
     }
 }
@@ -2144,6 +2158,7 @@ impl Fighter {
         self.lunge = None;
         self.unseen = 0.0;
         self.turned = None;
+        self.knack.settle();
     }
 
     /// Spends `cost` stamina, which then waits [`STAMINA_DELAY`] to return.
@@ -2215,9 +2230,10 @@ impl Fighter {
         }
     }
 
-    /// What Flurry's count divides the swing's times by: 1 without it.
+    /// What Flurry's count and being Quickened divide the swing's times by:
+    /// 1 without either.
     pub fn haste(&self) -> f32 {
-        1.0 + self.gear.flurry.max(0.0) * f32::from(self.flurry.min(FLURRY_MAX))
+        1.0 + self.gear.flurry.max(0.0) * f32::from(self.flurry.min(FLURRY_MAX)) + self.knack.quick
     }
 
     /// The share of damage Steady adds now: all of it once the player has
@@ -2246,6 +2262,7 @@ impl Fighter {
     /// spent by it too, Flurry or no Flurry.
     fn flurry_hit(&mut self, events: &mut Vec<Event>) {
         self.unseen = 0.0;
+        self.connected(events);
         if self.gear.flurry <= 0.0 {
             return;
         }
@@ -2262,6 +2279,7 @@ impl Fighter {
 
     /// Flurry: a swing or a shot reached nothing at all.
     fn flurry_miss(&mut self) {
+        self.knack.streak = 0;
         self.flurry = 0;
         self.flurry_left = 0.0;
     }
@@ -2296,12 +2314,14 @@ impl Fighter {
     /// Resolve's second passing, Flurry's count lapsing, and how long the
     /// player has stood still.
     fn tick_gear(&mut self, moving: bool, dt: f32) {
+        self.tick_knack(dt);
         self.riposte = (self.riposte - dt).max(0.0);
         self.resolved = (self.resolved - dt).max(0.0);
         if self.flurry > 0 {
             self.flurry_left -= dt;
             if self.flurry_left <= 0.0 {
-                self.flurry_miss();
+                self.flurry = 0;
+                self.flurry_left = 0.0;
             }
         }
         let carried = matches!(self.stance, Stance::Dodging { .. }) || self.is_lunging();
@@ -2415,13 +2435,19 @@ impl Fighter {
     ) -> Outcome {
         if self.is_invulnerable() {
             events.push(Event::Evaded);
-            if self.gear.slipstream > 0.0 && !self.slipped {
-                self.slipped = true;
-                let back = self.stamina + self.gear.slipstream;
-                self.stamina = back.min(self.max_stamina.max(self.stamina));
-                events.push(Event::Proc {
-                    enchant: Enchant::Slipstream,
-                });
+            if !std::mem::replace(&mut self.slipped, true) {
+                let told = Told {
+                    from,
+                    ..Told::ALONE
+                };
+                self.moment(When::Slipped, told, events);
+                if self.gear.slipstream > 0.0 {
+                    let back = self.stamina + self.gear.slipstream;
+                    self.stamina = back.min(self.max_stamina.max(self.stamina));
+                    events.push(Event::Proc {
+                        enchant: Enchant::Slipstream,
+                    });
+                }
             }
             return Outcome::Dodged;
         }
@@ -2440,13 +2466,19 @@ impl Fighter {
                     self.spend(cost);
                     let taken = self.armoured(damage) * self.block_share;
                     let taken = self.withstand(taken);
-                    self.health -= taken;
+                    let taken = self.suffer(taken, events);
                     if taken > 0.0 {
                         self.hurt = self.hurt.max(HURT_TIME * 0.4);
                     }
                     self.recoil = Some((Outcome::Blocked, 0.0));
                     events.push(Event::Blocked { damage: taken });
                     self.hold_firm(events);
+                    let told = Told {
+                        damage,
+                        from,
+                        ..Told::ALONE
+                    };
+                    self.moment(When::Blocked, told, events);
                     return Outcome::Blocked;
                 }
                 self.break_guard();
@@ -2455,9 +2487,20 @@ impl Fighter {
         }
         let damage = self.armoured(damage);
         let damage = self.withstand(damage);
-        self.health -= damage;
+        let damage = self.suffer(damage, events);
         self.hurt = HURT_TIME;
         events.push(Event::PlayerHit { damage });
+        if damage > 0.0 && !self.is_dead() {
+            let told = || Told {
+                damage,
+                from,
+                ..Told::ALONE
+            };
+            self.moment(When::Hurt, told(), events);
+            if damage >= 0.1 * self.max_health {
+                self.moment(When::HardHit, told(), events);
+            }
+        }
         Outcome::Hit
     }
 
@@ -2468,6 +2511,7 @@ impl Fighter {
         if self.gear.riposte > 0.0 {
             self.riposte = RIPOSTE_WINDOW;
         }
+        self.moment(When::Parried, Told::ALONE, events);
         Outcome::Parried
     }
 
@@ -2639,6 +2683,7 @@ impl Fighter {
             self.combo_window = 0.0;
         }
         events.push(Event::DodgeStarted);
+        self.moment(When::Dodged, Told::ALONE, events);
     }
 
     /// A swing's recovery is over: after a light swing early in the chain,
@@ -2936,6 +2981,7 @@ impl Fighter {
         self.acting = Some(skill);
         self.swing = Swing::WindingUp { t: 0.0 };
         events.push(Event::SkillStarted { skill });
+        self.moment(When::Used, Told::ALONE, events);
     }
 
     /// The attack button with a bow, staff or wand: held (or pressed), it
@@ -2982,6 +3028,22 @@ impl Fighter {
 /// Something that happened this tick, for sound, screen effects and the HUD.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
+    /// A trained passive did its work: whose sigil it is, and where, if
+    /// anywhere but at the player.
+    Perk {
+        sigil: crate::sigils::Sigil,
+        pos: Option<Vec2>,
+    },
+    /// A blast a passive set off, this wide.
+    Blast {
+        pos: Vec2,
+        radius: f32,
+    },
+    /// An enemy at `pos` lost a little more blood to its Bleeding.
+    Bled {
+        kind: EnemyKind,
+        pos: Vec2,
+    },
     /// The player began an attack: a swing, a draw or a cast. A finisher or
     /// a heavy says so straight after.
     SwingStarted,
@@ -3768,7 +3830,7 @@ const FURY_TOLD: f32 = 0.5;
 /// How a blow of the player's reached its enemy, which decides what the
 /// worn enchants make of it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Hit {
+pub(crate) enum Hit {
     /// The weapon itself, swung with this stroke.
     Swing(Stroke),
     /// An arrow or a bolt, striking the enemy it met.
@@ -3817,11 +3879,12 @@ fn strike_as(
     }
     let gear = fighter.gear;
     let big = enemy.elite || enemy.kind.is_boss_tier();
-    let unaware = enemy.mind == Mind::Idle;
-    let reeling = enemy.is_staggered();
+    let foe = Foe::of(enemy, blow.dir);
+    let unaware = foe.unaware || fighter.knack.opening > 0.0;
+    let reeling = foe.staggered;
     let swung = matches!(how, Hit::Swing(_));
     let raging = gear.berserk > 0.0 && fighter.fury() >= FURY_TOLD * gear.berserk;
-    let mut share = fighter.fury();
+    let mut share = fighter.fury() + fighter.more(&foe, how);
     if reeling {
         share += gear.cruel;
     }
@@ -3848,7 +3911,18 @@ fn strike_as(
     if swung {
         blow.damage += fighter.loose_force(enemy, blow.dir, events);
     }
+    let slain_by = fighter.slays(enemy, &foe, how);
+    if slain_by.is_some() {
+        // Past any shield.
+        blow.damage += 1.0e6;
+    }
     let dealt = strike(grid, enemy, blow, events);
+    if let Some(sigil) = slain_by {
+        events.push(Event::Perk {
+            sigil,
+            pos: Some(enemy.pos),
+        });
+    }
     let leech = match how {
         Hit::Swing(_) => gear.leech,
         Hit::Shot | Hit::Blast => gear.leech * LEECH_SHOT_SHARE,
@@ -3866,6 +3940,21 @@ fn strike_as(
         fighter.reap(enemy.kind.kill_share(enemy.elite), plunder, events);
         if fighter.raises.is_some() {
             fighter.slain.extend(Slain::of(enemy));
+        }
+    }
+    for (when, so) in [
+        (When::Landed, true),
+        (When::Broke, !reeling && enemy.is_staggered()),
+        (When::Slew, !enemy.is_alive()),
+    ] {
+        if so {
+            let told = Told {
+                foe: Some((&mut *enemy, foe)),
+                how: Some(how),
+                damage: dealt,
+                ..Told::ALONE
+            };
+            fighter.moment(when, told, events);
         }
     }
     if unaware && gear.ambush > 0.0 {
@@ -3909,6 +3998,16 @@ fn land_on_player(
 ) -> Outcome {
     let from = (-offset).try_normalize().unwrap_or(Vec2::NEG_Y);
     let outcome = fighter.receive(damage, from, player_forward, events);
+    if matches!(outcome, Outcome::Hit | Outcome::Blocked) {
+        let foe = Foe::of(enemy, -from);
+        let told = Told {
+            foe: Some((&mut *enemy, foe)),
+            damage,
+            from,
+            ..Told::ALONE
+        };
+        fighter.moment(When::Struck, told, events);
+    }
     if outcome == Outcome::Parried {
         enemy.parried(events);
         fighter.answer(grid, enemy, offset, events);
@@ -4260,6 +4359,7 @@ impl Combat {
         events: &mut Vec<Event>,
     ) {
         self.fighter.dashed = Vec2::ZERO;
+        self.fighter.knack.dealing = None;
         if !dt.is_finite() || dt <= 0.0 || !player_pos.is_finite() {
             return;
         }
@@ -4306,6 +4406,7 @@ impl Combat {
         self.fighter.health = mended.min(self.fighter.max_health.max(self.fighter.health));
         self.fighter.tick_stamina(controls.sprint, dt);
         self.fighter.tick_cooldowns(dt);
+        self.look_about(*player_pos, dt);
         self.fighter.tick_iron(dt, events);
         self.fighter.tick_second_nature(dt, events);
         self.fighter
@@ -4359,6 +4460,8 @@ impl Combat {
             self.push_player_out(grid, player_pos);
         }
         self.separate(grid);
+        self.do_deeds(grid, *player_pos, player_forward, dt, events);
+        self.settle_marks();
         self.tick_bursts(grid, *player_pos, player_forward, dt, events);
         self.tick_lobs(grid, *player_pos, player_forward, dt, events);
         self.tick_blazes(grid, *player_pos, dt, events);
@@ -4525,6 +4628,7 @@ impl Combat {
                             self.fire(grid, ShotKind::Bolt, *player_pos, forward, events)
                         }
                     }
+                    self.fighter.knack.dealing = None;
                     self.fighter.swing = Swing::Recovering { t: 0.0 };
                 } else {
                     self.fighter.swing = Swing::WindingUp { t };
@@ -4746,6 +4850,7 @@ impl Combat {
         let from = *player_pos;
         let forward = forward.try_normalize().unwrap_or(Vec2::NEG_Y);
         events.push(Event::SkillLanded { skill, pos: from });
+        self.fighter.knack.dealing = Some(skill);
         match skill {
             Skill::Whirl => {
                 let blow = Blow {
@@ -4763,7 +4868,15 @@ impl Combat {
                     if e.pos.distance(from) - e.stats.radius <= WAR_CRY_RADIUS
                         && line_of_sight(grid, from, e.pos)
                     {
+                        let foe = Foe::of(e, e.pos - from);
                         e.cowed(events);
+                        if !foe.staggered && e.is_staggered() {
+                            let told = Told {
+                                foe: Some((e, foe)),
+                                ..Told::ALONE
+                            };
+                            self.fighter.moment(When::Broke, told, events);
+                        }
                     }
                 }
             }
@@ -4992,6 +5105,7 @@ impl Combat {
             left: weapon.shot_range.max(0.0),
             pierce: 0,
             practised: false,
+            skill: self.fighter.knack.dealing,
         }
     }
 
@@ -5014,6 +5128,7 @@ impl Combat {
         const STEP: f32 = 0.1;
         let mut shots = std::mem::take(&mut self.shots);
         shots.retain_mut(|shot| {
+            self.fighter.knack.dealing = shot.skill;
             let mut budget = (shot.speed * dt).min(shot.left);
             shot.left -= budget;
             while budget > 0.0 {
@@ -5169,6 +5284,7 @@ impl Combat {
             }
             true
         });
+        self.fighter.knack.dealing = None;
         // Anything fired while these were flying is kept.
         shots.append(&mut self.shots);
         self.shots = shots;
@@ -5333,6 +5449,8 @@ impl Combat {
         let the_player = player_pos;
         for (index, e) in self.enemies.iter_mut().enumerate() {
             let volley = e.volley();
+            // Chilled, less of the tick passes for it.
+            let dt = dt * e.wakefulness();
             // The floor's boss keeps to its room (see [`Lair`]). A player
             // out of it for [`LAIR_GRACE`] is gone: if they left it in the
             // fight, or hurt, it lets them go and makes for where it waits;
@@ -5818,6 +5936,7 @@ impl Combat {
                             left: v.range + OVERSHOOT,
                             pierce: 0,
                             practised: false,
+                            skill: None,
                         });
                         events.push(Event::EnemyShot {
                             kind: e.kind,
@@ -6072,6 +6191,7 @@ impl Combat {
                                     left: spell.furthest + OVERSHOOT,
                                     pierce: 0,
                                     practised: false,
+                                    skill: None,
                                 });
                             }
                             // One release, however many bolts leave by it.
@@ -6445,7 +6565,7 @@ impl Combat {
                 && !self.fighter.is_invulnerable()
             {
                 let damage = self.fighter.armoured(blaze.burn);
-                self.fighter.health -= damage;
+                let damage = self.fighter.suffer(damage, events);
                 self.fighter.hurt = self.fighter.hurt.max(HURT_TIME * 0.6);
                 events.push(Event::Burned { damage });
             }
@@ -10421,6 +10541,7 @@ mod tests {
                 left: 6.0,
                 pierce: 0,
                 practised: false,
+                skill: None,
             });
         };
         let quiet = |weapon| {
@@ -12408,6 +12529,7 @@ mod tests {
                 left: 20.0,
                 pierce: 0,
                 practised: false,
+                skill: None,
             });
             drive(&mut c, &g, &mut player, NORTH, Controls::default(), 2.0);
             let hurt = PLAYER_MAX_HEALTH - c.fighter.health;
@@ -15893,6 +16015,11 @@ mod lair_on_real_floors {
 /// How the wight, the spider, the imp and the gaoler fight.
 #[cfg(test)]
 mod newcomers;
+
+/// What the trained passives do.
+pub mod rules;
+use rules::{Foe, Knack};
+pub use rules::{Told, When};
 
 /// The Monk's skills: Palm Strike and Iron Body.
 mod monk;

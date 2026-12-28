@@ -1802,7 +1802,7 @@ fn skill_frame(state: PerkState) -> Color {
     match state {
         PerkState::Trained => BRONZE,
         PerkState::Trainable => GOLD,
-        PerkState::Locked(_) => CELL_EDGE,
+        PerkState::Locked(_) | PerkState::Closed => CELL_EDGE,
     }
 }
 
@@ -1988,6 +1988,7 @@ pub(crate) fn perk_texts(
         PerkState::Trained => (BONE, String::new(), DIM_TEXT),
         PerkState::Trainable => (GOLD, "Train in town".to_string(), GOLD),
         PerkState::Locked(lv) => (FAINT, format!("Lv {lv}"), FAINT),
+        PerkState::Closed => (FAINT, "Closed".to_string(), FAINT),
     };
     let mut used = 0.0;
     let mut note_out = None;
@@ -2035,6 +2036,7 @@ pub(crate) fn perk_status(ch: &Character, i: usize) -> StatusText {
         PerkState::Trained => (BONE, ("Learned".to_string(), DIM_TEXT)),
         PerkState::Trainable => (GOLD, ("Train in town".to_string(), GOLD)),
         PerkState::Locked(lv) => (FAINT, (format!("Locked until level {lv}"), FAINT)),
+        PerkState::Closed => (FAINT, ("You chose the other".to_string(), FAINT)),
     };
     let mut tags = Vec::new();
     let detail = match crate::training::def_of(ch, i) {

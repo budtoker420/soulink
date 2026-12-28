@@ -934,8 +934,13 @@ impl Save {
             };
             let (i, _) = crate::training::by_key(class, key)
                 .ok_or_else(|| format!("trained: the class has no perk {key:?}"))?;
-            ch.perks[i].state = crate::items::PerkState::Trained;
+            // Of a pair only one is ever had: the first that is named.
+            let rival = crate::training::rival(class, i);
+            if !rival.is_some_and(|r| ch.perks[r].state == crate::items::PerkState::Trained) {
+                ch.perks[i].state = crate::items::PerkState::Trained;
+            }
         }
+        crate::training::refresh(&mut ch);
 
         let mut inventory = Inventory::new();
         let cells: [(&str, usize, fn(usize) -> Option<Place>); 3] = [
@@ -1483,13 +1488,15 @@ pub(crate) mod tests {
             assert_eq!(back.character.perks, save.character.perks);
             // Every perk learned, in the list's order, and none.
             let mut all = save.clone();
-            for perk in &mut all.character.perks {
-                perk.state = crate::items::PerkState::Trained;
-            }
+            all.character.level = 60;
+            crate::training::learn_all(&mut all.character, 1);
             let text = all.to_text();
+            let picked = |i: usize| crate::training::rival(class, i).is_none_or(|r| r < i);
             let keys: Vec<&str> = crate::training::catalogue(class)
                 .iter()
-                .map(|d| d.key)
+                .enumerate()
+                .filter(|&(i, _)| picked(i))
+                .map(|(_, d)| d.key)
                 .collect();
             assert!(text.contains(&format!("\ntrained = {}\n", keys.join(" "))));
             assert_eq!(

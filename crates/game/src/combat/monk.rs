@@ -291,7 +291,7 @@ impl Combat {
     /// Lands `blow` on the enemy at `index` with nothing of the weapon in
     /// it, no enchant and no pent force; but if it is the death of it, the
     /// player has what a kill with a heavy gives.
-    fn strike_and_reap(
+    pub(super) fn strike_and_reap(
         &mut self,
         grid: &impl TileGrid,
         index: usize,
