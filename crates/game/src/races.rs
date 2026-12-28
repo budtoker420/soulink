@@ -113,7 +113,7 @@ const PLAIN: RaceDef = RaceDef {
 const HUMAN_RULES: &[Rule] = &[Rule::On(on(When::Low, Does::Ward(0.1)).every(60.0))];
 const SKELETON_RULES: &[Rule] = &[
     Rule::On(on(When::Brink, Does::Stand(0.15)).every(180.0)),
-    Rule::On(on(When::Slew, Does::Heal(0.03)).every(1.0)),
+    Rule::On(on(When::Slew, Does::Heal(0.02)).every(1.0)),
 ];
 const GNOME_RULES: &[Rule] = &[Rule::On(on(When::Used, Does::Quicken(0.15, 3.0)))];
 const ORC_RULES: &[Rule] = &[
@@ -177,9 +177,9 @@ impl Race {
                 name: "Skeleton",
                 key: "skeleton",
                 identity: "Died once already, and did not care for it.",
-                attributes: Attributes([0, -2, 0, 1, 1, 0]),
+                attributes: Attributes([-1, -1, 0, 1, 1, 0]),
                 gift: "Put Back Together",
-                gives: "A killing blow leaves you at 1 health, warded, once every 3 minutes. A blow that kills mends 3% of your health.",
+                gives: "A killing blow leaves you at 1 health, warded, once every 3 minutes. A blow that kills mends 2% of your health.",
                 costs: Some("Health potions, and health's own return, are worth half."),
                 dungeon: "The dead notice you from half as far.",
                 sigil: Sigil::Skeleton,
@@ -383,7 +383,7 @@ mod tests {
         assert_eq!(c.fighter.health, 1.0);
         nearly(c.fighter.knack.ward, 0.15 * c.fighter.max_health);
         // A blow that kills, then another before the second is out.
-        for healed in [6.0, 0.0] {
+        for healed in [4.0, 0.0] {
             c.fighter.health = 100.0;
             c.enemies = vec![foe(EnemyKind::Skeleton, before(0.9))];
             c.enemies[0].health = 1.0;
