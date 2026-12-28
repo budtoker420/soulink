@@ -2504,17 +2504,43 @@ once, and leaves the character stronger for some minutes after.
   from a run whoever was just played. Up and Down choose, round from the last
   to the first, Enter carries the character on, Delete or X deletes it after
   asking, and under the list are New character (to the race screen, section
-  4.6), Settings (section 4.9) and Quit. With the mouse a click takes one of
-  those three; a click picks a character and a second click carries them on.
+  4.6), Leaderboard (the past runs, below), Settings (section 4.9) and Quit.
+  With the mouse a click takes one of those four; a click picks a character
+  and a second click carries them on.
   The small X at the end of a row asks, and deletes on a second click half a
   second later or more, so a double click deletes nobody. The wheel scrolls
   the list. With nothing saved the game opens on the race screen instead.
   Main menu on the pause screen (section 4.9) comes back here.
 - The game's version ("V0.7.0") is written small at the foot of the
-  characters screen's, the race screen's and the class screen's panel,
-  where word of a newer one goes instead when there is one (section 4.11), and beside the seed on
-  the pause screen. None of these screens takes a click in its first 0.3 s, so that
-  a double click on the screen before it chooses nothing on it.
+  characters screen's, the leaderboard's, the race screen's and the class
+  screen's panel, where word of a newer one goes instead when there is one
+  (section 4.11), and beside the seed on the pause screen. None of
+  these screens takes a click in its first 0.3 s, so that a double click
+  on the screen before it chooses nothing on it.
+- **The leaderboard** lists the past runs, best first. Every death that ends
+  a character for good leaves a record of the run, kept on this computer
+  only: nothing of it is sent anywhere.
+  - **Only characters with permadeath count.** One made without it (section
+    4.1a) is never on the leaderboard, however far they get.
+  - **What is kept**: when the run ended; the character's name, race, class,
+    trait and level; the floor reached, counted from the top; the enemies
+    slain; the net worth, which is the purse and what everything worn and
+    carried is worth; the time played; and what dealt the last blow.
+  - **(proposed)** The deepest floor ranks first, then the highest level,
+    then the greatest net worth, then the latest. Over the list stand the
+    bests of all the runs: how many there are, the deepest, the richest, the
+    most slain and the longest.
+  - Up and Down, the wheel and the mouse choose a run, and the status bar
+    says more of it. Escape or the Back plate goes back to the characters
+    screen, with Leaderboard still picked there.
+  - **(proposed)** A character who was deleted is not on it. Runs that ended
+    before there was a leaderboard are not on it either, and the time played
+    counts from then on for a character who already existed.
+  - **(proposed)** Each is a small text file of its own, ending `.run`, in
+    the `saves` folder. One that cannot be read is skipped and left as it
+    is, and deleting the file takes the run off the list. The headless runs
+    neither read nor write them: `--leaderboard` in a `--screenshot`
+    pictures the screen with runs made up.
 - **(proposed)** A character is played in one copy of the game at a time.
   Another copy still lists them, but will not carry them on or delete them,
   and says why: "Brakka is being played in another window". They are free
@@ -3059,14 +3085,16 @@ once, and leaves the character stronger for some minutes after.
   experience gain does. In [Town] the floor depth reads "Town".
   Screens: inventory, character, pause, death, and in [Town] the
   merchant's and the trainer's; before a run, the characters screen, the
-  race screen and the class screen (sections 4.7 and 4.6), which have the picture to themselves
-  but for the card that tells of a newer release (section 4.11).
+  leaderboard, the race screen and the class screen (sections 4.7 and 4.6),
+  which have the picture to themselves but for the card that tells
+  of a newer release (section 4.11).
   In a window under 1280 x 720 the inventory, character, race and
   class screens are shrunk to fit it. Everything else over the view is shrunk only in a
   window under the least it is laid out at: 760 x 520 for the HUD, the map
-  and the death screen, 800 x 400 for the characters screen, 640 x 348 for
-  the trainer's, the panel for the pause screen, and 906 x 542, 790 x 600
-  or 674 x 658 for the merchant's, whichever shrinks it least.
+  and the death screen, 800 x 400 for the characters screen and the
+  leaderboard, 640 x 348 for the trainer's, the panel for the pause screen,
+  and 906 x 542, 790 x 600 or 674 x 658 for the merchant's, whichever
+  shrinks it least.
   The death
   screen says the level reached, the race and the class ("Level 4 Orc
   Barbarian") and the coin that passes on, and Enter on
@@ -3297,8 +3325,10 @@ once, and leaves the character stronger for some minutes after.
   One is built in (`presence::APP_ID`); `discord_app_id` in the player's
   settings file is used in its place.
 - Two lines and a clock:
-  - The first says where: "Choosing a character" or, at the race and the
-    class screen alike, "Choosing a class" before a run; "In Town"; "Trading with the merchant",
+  - The first says where: "Choosing a character", "Looking over past runs"
+    at the leaderboard, with nothing of the runs themselves, or, at the race
+    and the class screen alike, "Choosing a class" before a run; "In Town";
+    "Trading with the merchant",
     "Learning from the trainer" or "Trading with the jeweller" while their
     screen is up; "Layer 2: Floor
     3/5" on a floor, with "(sub-boss floor)" or "(boss floor)" after it
@@ -3335,9 +3365,10 @@ once, and leaves the character stronger for some minutes after.
 ### 4.11 Updates
 - A released game looks, once as it starts and on a thread of its own, at
   whether the latest release on GitHub is newer than it is. If so a card says
-  so in the middle of the characters screen, the race screen or the class
-  screen, whichever is up, with Install (U, or a click) and Later (Escape, or a click). With no
-  answer, or nothing newer, nothing is said.
+  so in the middle of the characters screen, the leaderboard, the race screen
+  or the class screen, whichever is up, with Install (U, or a click) and
+  Later (Escape, or a click). With no answer, or nothing newer,
+  nothing is said.
 - Nothing is fetched or replaced unless the player asks. The card takes no key
   or click in its first half second, Enter does nothing on it, and while it is
   up the screen under it hears neither keys nor mouse.
@@ -3366,8 +3397,8 @@ once, and leaves the character stronger for some minutes after.
   game never uses the network at all.
 - Only a build made by `release/package.ps1` does any of this: one made with
   cargo never looks, nor do the headless runs or the tests. `--update out`,
-  `getting` or `failed`, with `--race-select`, `--class-select` or `--saves` in a
-  `--screenshot`, pictures the card, made up.
+  `getting` or `failed`, with `--race-select`, `--class-select`, `--saves` or
+  `--leaderboard` in a `--screenshot`, pictures the card, made up.
 - Making a release: `release/package.ps1`, then `release/sign.ps1`, which asks
   for the key's password. The zip, `Soulink.exe` and `Soulink.exe.minisig` go
   on the GitHub release `v<version>`, which must not be marked a pre-release,
