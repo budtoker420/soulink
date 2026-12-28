@@ -63,7 +63,8 @@ say what to aim at when that thing is built.
   slightly over-thick so they read at a distance; bodies are not.
 - Scale: one tile is one unit. A man (a skeleton, a townsman) stands about
   0.95 to 1.0, his eyes about 0.8 to 0.9 up; the player's eyes are at
-  0.82. Doorways are 1.1 high, ceilings 1.5.
+  0.82, or from 0.62 (a Gnome) to 0.88 (an Orc) by their race. Doorways are
+  1.1 high, ceilings 1.5.
 - Stonework is rough, irregular, hand-laid blocks, not even brick. Timber is
   heavy, rough and weathered. Rock is layered and broken.
 
@@ -431,7 +432,7 @@ off):
   with a thin gold line round it, one arm held out. It is the same whoever
   the hero is and whatever is worn. The equipment cells lie over the part
   of the body each is for, and an empty one lets the figure show through.
-- A perk, a trait or a passive is marked by a sigil, and a class by an
+- A perk, a trait, a passive or a race is marked by a sigil, and a class by an
   emblem: a small picture written out as a grid of colours (steel, leather,
   brass, bone, blood, the cold blue of magic), and shown engraved, its
   corners rounded and its edges lit. It names the thing, plainly: a
