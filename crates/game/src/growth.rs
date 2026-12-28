@@ -429,6 +429,8 @@ mod in_the_world {
     /// A world with no enemies on its floor.
     fn calm(run: Run) -> World {
         let mut world = World::new(run);
+        // One that learns no faster than anyone.
+        world.character.race = crate::races::Race::Goblin;
         world.combat.enemies.clear();
         world
     }
@@ -467,6 +469,8 @@ mod in_the_world {
     #[test]
     fn slaying_an_enemy_pays_what_it_is_worth() {
         let mut world = World::new(Run::new(2));
+        // One that learns no faster than anyone.
+        world.character.race = crate::races::Race::Goblin;
         world.combat.enemies.truncate(1);
         let (kind, elite) = (world.combat.enemies[0].kind, world.combat.enemies[0].elite);
         world.player.yaw = 0.0;
@@ -493,6 +497,8 @@ mod in_the_world {
         // A boss floor a layer down: the boss and the depth both count.
         let run = Run::at_depth(4, 10);
         let mut world = World::new(run);
+        // One that learns no faster than anyone.
+        world.character.race = crate::races::Race::Goblin;
         let (kills, _) = floor_xp(4, 10);
         let chests = world.combat.chests.len() as u64;
         assert!(world.combat.boss_alive() && chests > 0);

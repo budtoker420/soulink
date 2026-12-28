@@ -393,9 +393,11 @@ impl Combat {
             return;
         }
         let standing = self.crew.standing();
+        // A race too light for a plate passes over it.
+        let light = self.fighter.race.def().light_tread;
         let mut changed = false;
         for trap in &mut self.traps {
-            let stepped = trap.under(player_pos);
+            let stepped = !light && trap.under(player_pos);
             let on = stepped
                 || standing.iter().any(|a| trap.under(a.pos))
                 || self
@@ -802,6 +804,23 @@ mod tests {
             body.mind = Mind::Dying { t: 0.0 };
             c.enemies.push(body);
             assert_eq!(springs(&tick(&mut c, &floor, away, Vec2::X)), 0);
+        }
+    }
+
+    #[test]
+    fn a_gnome_is_too_light_for_a_plate_and_those_with_them_are_not() {
+        let floor = room();
+        let on = Vec2::new(6.5, 4.5);
+        for race in crate::races::Race::ALL {
+            let mut c = fight(&floor);
+            c.fighter.race = race;
+            let sprung = springs(&tick(&mut c, &floor, on, Vec2::X));
+            let gnome = race == crate::races::Race::Gnome;
+            assert_eq!(sprung, usize::from(!gnome), "{race:?}");
+            // An enemy on it is as heavy as ever.
+            c.enemies.push(stood(EnemyKind::Rat, on));
+            let sprung = springs(&tick(&mut c, &floor, on, Vec2::X));
+            assert_eq!(sprung, usize::from(gnome), "{race:?}");
         }
     }
 

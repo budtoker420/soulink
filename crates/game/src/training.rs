@@ -1333,6 +1333,12 @@ impl TrainError {
     }
 }
 
+/// What the trainer asks `ch` for what `def` teaches: its price, as their
+/// race has it.
+pub fn price(ch: &Character, def: &PerkDef) -> u64 {
+    def.price * ch.race.def().training_price / 100
+}
+
 /// Pays the trainer for the `index`th entry of the character's class's
 /// [`catalogue`] and learns it, for good. Nothing changes if it fails,
 /// except that the character's list is brought in line ([`refresh`]).
@@ -1347,10 +1353,11 @@ pub fn train(ch: &mut Character, index: usize) -> Result<(), TrainError> {
         PerkState::Closed => return Err(TrainError::Closed),
         PerkState::Trainable => {}
     }
-    if ch.currency < def.price {
+    let price = price(ch, def);
+    if ch.currency < price {
         return Err(TrainError::CannotAfford);
     }
-    ch.currency = ch.currency.saturating_sub(def.price);
+    ch.currency = ch.currency.saturating_sub(price);
     ch.perks[index].state = PerkState::Trained;
     // The other of a pick is closed by it.
     refresh(ch);
@@ -1504,10 +1511,13 @@ pub fn boons(ch: &Character) -> Boons {
 /// What `ch`'s trained perks do in the fight besides, each rule with the
 /// sigil of the perk it is of. Counted as [`boons`] counts them.
 pub fn rules(ch: &Character) -> impl Iterator<Item = (Sigil, Rule)> {
+    let race = ch.race.def();
     (0..ch.perks.len())
         .filter(|&i| ch.perks[i].state == PerkState::Trained)
         .filter_map(|i| def_of(ch, i))
         .flat_map(|def| def.rules.iter().map(|&rule| (def.sigil, rule)))
+        // Last, so that a perk answers a killing blow before a race does.
+        .chain(race.rules.iter().map(|&rule| (race.sigil, rule)))
 }
 
 /// The rules of the perk a save calls `key`, whoever's it is, as
@@ -1686,11 +1696,12 @@ mod tests {
                     continue;
                 }
                 assert_eq!(train(&mut ch, i), Ok(()));
-                assert_eq!(ch.currency, before - def.price);
+                assert_eq!(ch.currency, before - price(&ch, def));
                 assert_eq!(ch.perks[i].state, PerkState::Trained);
             }
             // Exactly the price is enough.
-            let mut exact = at_level(class, 2, defs[0].price);
+            let mut exact = at_level(class, 2, 0);
+            exact.currency = price(&exact, &defs[0]);
             assert_eq!(train(&mut exact, 0), Ok(()));
             assert_eq!(exact.currency, 0);
         }
@@ -1711,7 +1722,8 @@ mod tests {
             check(&ch, 2, TrainError::Locked(defs[2].level));
             check(&ch, defs.len(), TrainError::Nothing);
             check(&ch, usize::MAX, TrainError::Nothing);
-            let poor = at_level(class, defs[1].level, defs[1].price - 1);
+            let mut poor = at_level(class, defs[1].level, 0);
+            poor.currency = price(&poor, &defs[1]) - 1;
             check(&poor, 1, TrainError::CannotAfford);
             let mut done = ch.clone();
             train(&mut done, 0).unwrap();
@@ -1932,7 +1944,9 @@ mod in_the_world {
                 // and nobody else has any.
                 assert_eq!(moved >= 1, !def.effects.is_empty(), "{}", def.name);
                 // Its rules are the fight's, under its own sigil.
-                let told = &world.combat.fighter.knack.rules;
+                let told = world.combat.fighter.knack.rules.iter();
+                let race = world.character.race.def().sigil;
+                let told: Vec<_> = told.filter(|t| t.sigil != race).collect();
                 assert!(told.iter().all(|t| t.sigil == def.sigil));
                 assert!(told.iter().map(|t| t.rule).eq(def.rules.iter().copied()));
                 if let Some(skill) = def.skill {

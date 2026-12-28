@@ -479,7 +479,13 @@ impl World {
         if matches!(self.phase, Phase::Dead { .. } | Phase::Resting { .. }) {
             return;
         }
-        let done = self.effects.tick(&mut self.floor, self.player.pos, dt);
+        let mut done = self.effects.tick(&mut self.floor, self.player.pos, dt);
+        // Some races see for themselves what is close by.
+        let near = self.character.race.def().finds_doors;
+        if near > 0.0 {
+            let found = crate::potions::reveal_near(&mut self.floor, self.player.pos, near);
+            done.revealed.extend(found);
+        }
         if !done.revealed.is_empty() {
             self.mesh_dirty = true;
             self.combat.ground_changed();
@@ -622,6 +628,7 @@ impl World {
         // add to some of the same numbers.
         let boons = crate::traits::boons(&self.character);
         let fighter = &mut self.combat.fighter;
+        fighter.race = self.character.race;
         fighter.max_health = self.character.max_health().max(1) as f32;
         fighter.health = fighter.health.min(fighter.max_health);
         fighter.max_mana = self.character.max_mana() as f32;
@@ -1930,12 +1937,15 @@ impl World {
         let worn = crate::enchants::worn(&self.character.inventory);
         let mut rng = crate::purse::rng_for(self.run.seed, self.run.depth, key);
         let coins = crate::purse::coins(deed, self.run.depth, &mut rng);
-        let by = crate::purse::found(&worn, plundered) * bounty;
+        let race = self.character.race.def();
+        let by = crate::purse::found(&worn, plundered) * bounty * f64::from(race.coin);
         let coins = crate::growth::grow(coins, by, &mut rng);
         // A Master's Disciple finds none of it, and learns twice as much.
         let coins = (coins as f64 * crate::traits::finds_coin(&self.character)).round() as u64;
         let xp = deed.xp(self.run.depth);
-        let by = crate::growth::learned(&worn) * crate::traits::learning(&self.character);
+        let by = crate::growth::learned(&worn)
+            * crate::traits::learning(&self.character)
+            * f64::from(race.learning);
         let xp = crate::growth::grow(xp, by, &mut rng);
         self.gain_xp(xp);
         self.earn(coins);

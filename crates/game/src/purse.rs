@@ -445,6 +445,8 @@ mod in_the_world {
 
     fn calm(seed: u64) -> World {
         let mut world = World::new(Run::new(seed));
+        // One that learns no faster than anyone.
+        world.character.race = crate::races::Race::Skeleton;
         world.combat.enemies.clear();
         world
     }

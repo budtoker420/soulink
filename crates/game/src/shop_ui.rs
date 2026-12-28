@@ -1184,7 +1184,7 @@ impl ShopScreen {
         match self.focus() {
             ShopFocus::Goods(i) => {
                 let goods = stock.items.get(i);
-                let price = goods.map_or(0, |it| self.keeper.asks(stock, it));
+                let price = goods.map_or(0, |it| self.keeper.asks(ch, stock, it));
                 let payment = Payment::of(ch, price).unwrap_or_default();
                 let words = payment.words(ch);
                 match self.keeper.buy(ch, stock, i) {
@@ -1387,7 +1387,7 @@ pub const SHOP_HINTS_SHORT: &str =
 /// treasure counts for goods, and only coin buys a thing back.
 fn asked(keeper: Keeper, ch: &Character, stock: &Stock, shelf: Shelf, item: &Item) -> (u64, u64) {
     match shelf {
-        Shelf::ForSale => (keeper.asks(stock, item), barter::means(ch)),
+        Shelf::ForSale => (keeper.asks(ch, stock, item), barter::means(ch)),
         Shelf::Buyback => (keeper.sell_price(item).unwrap_or(0), ch.currency),
     }
 }
@@ -1514,7 +1514,7 @@ fn status_for(keeper: Keeper, ch: &Character, stock: &Stock, focus: ShopFocus) -
     let (item, price) = match focus {
         ShopFocus::Goods(i) => match stock.items.get(i) {
             Some(item) => {
-                let price = keeper.asks(stock, item);
+                let price = keeper.asks(ch, stock, item);
                 (
                     stock.shown(item),
                     cost_note("Price", price, barter::means(ch)),
@@ -1578,7 +1578,7 @@ fn barter_note(
         return String::new();
     }
     match focus {
-        ShopFocus::Goods(_) => match Payment::of(ch, keeper.asks(stock, item)) {
+        ShopFocus::Goods(_) => match Payment::of(ch, keeper.asks(ch, stock, item)) {
             Some(payment) => payment
                 .words(ch)
                 .map_or_else(String::new, |words| format!("You hand over {words}")),
@@ -1600,7 +1600,7 @@ fn handed_over(keeper: Keeper, ch: &Character, stock: &Stock, focus: ShopFocus) 
     stock
         .items
         .get(i)
-        .and_then(|item| Payment::of(ch, keeper.asks(stock, item)))
+        .and_then(|item| Payment::of(ch, keeper.asks(ch, stock, item)))
         .map_or_else(Vec::new, |payment| payment.pieces)
 }
 

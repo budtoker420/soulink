@@ -147,13 +147,15 @@ impl Keeper {
 
     /// What this keeper asks for `item`, one of the goods in `stock`: what
     /// [`Keeper::buy_price`] says, or for a piece that is unidentified there
-    /// a price that tells nothing of it.
-    pub fn asks(self, stock: &Stock, item: &Item) -> u64 {
-        if stock.is_unknown(item) {
+    /// a price that tells nothing of it; and that as they ask it of the
+    /// race of `ch`.
+    pub fn asks(self, ch: &Character, stock: &Stock, item: &Item) -> u64 {
+        let price = if stock.is_unknown(item) {
             black_market::unknown_price(item)
         } else {
             self.buy_price(item)
-        }
+        };
+        price.saturating_mul(ch.race.def().shop_price) / 100
     }
 
     /// What this keeper pays for `item`, rounded down; `None` for what they
@@ -231,7 +233,7 @@ impl Keeper {
         index: usize,
     ) -> Result<Place, TradeError> {
         let item = stock.items.get(index).ok_or(TradeError::Nothing)?;
-        let price = self.asks(stock, item);
+        let price = self.asks(ch, stock, item);
         let payment = Payment::of(ch, price).ok_or(TradeError::CannotAfford)?;
         // Tried on a copy, so nothing changes hands if there is no room.
         let mut inventory = ch.inventory.clone();
@@ -1988,7 +1990,7 @@ pub(crate) mod in_the_world {
                 .items
                 .iter()
                 .filter(|i| !i.is_consumable() && i.light().is_none())
-                .map(|i| smuggler.asks(&stock, i))
+                .map(|i| smuggler.asks(&ch, &stock, i))
                 .collect();
             prices.sort_unstable();
             let budget = v.coins + sold;

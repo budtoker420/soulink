@@ -102,11 +102,12 @@ pub fn safe_spot(
             .map(|e| e.pos.distance(at))
             .fold(f32::INFINITY, f32::min)
     };
+    let loud = combat.fighter.race.def().noticed.max(1.0);
     let safe = |at: Vec2| {
         living.iter().all(|e| {
             let dist = e.pos.distance(at);
             dist >= CLEAR
-                && (dist > e.stats.notice + OUT_OF_SIGHT
+                && (dist > e.stats.notice * loud + OUT_OF_SIGHT
                     || !combat::line_of_sight(floor, e.pos, at))
         })
     };

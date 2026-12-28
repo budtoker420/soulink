@@ -1357,7 +1357,7 @@ impl Character {
         c
     }
 
-    /// Base plus gear, plus whatever the run's trait has added
+    /// Base plus gear, plus what their race and the run's trait add
     /// ([`crate::traits::attributes`]), and all of that a share higher
     /// while the character is rested ([`crate::rest::Rests::boosted`]).
     pub fn attributes(&self) -> Attributes {
@@ -1365,10 +1365,11 @@ impl Character {
     }
 
     /// [`Character::attributes`] as they are without a rest's buff: base
-    /// plus gear, plus whatever the run's trait has added.
+    /// plus gear, plus what their race and the run's trait add.
     pub fn attributes_unrested(&self) -> Attributes {
         self.base
             .plus(self.inventory.bonuses())
+            .plus(self.race.def().attributes)
             .plus(crate::traits::attributes(self))
     }
 

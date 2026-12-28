@@ -631,7 +631,7 @@ impl TrainerScreen {
             && let Some(def) = training::catalogue(ch.class).get(i)
             && training::rival(ch.class, i).is_some()
             && entry_state(ch, i, def) == PerkState::Trainable
-            && before >= def.price
+            && before >= training::price(ch, def)
         {
             self.asking = Some(i);
             self.asked = 0.0;
@@ -877,7 +877,7 @@ fn draw_row(
     let f = &l.frame;
     let k = f.k();
     let p = l.row(r);
-    let held = ch.currency;
+    let (held, price) = (ch.currency, training::price(ch, def));
     let (edge, name_color, line_color) = state_colors(state);
     let w = p.well;
     trim::well(ui, w, k);
@@ -922,13 +922,13 @@ fn draw_row(
     let level = body.fit(&format!("Lv {}", def.level), LEVEL_COL * k);
     body.draw_right(ui, p.level_right, p.line1, level_color, &level);
     let price_color = match state {
-        PerkState::Trainable if held < def.price => BAD,
+        PerkState::Trainable if held < price => BAD,
         PerkState::Trainable => GOLD,
         _ => FAINT,
     };
-    draw_price(ui, body, k, p.price_right, p.line1, def.price, price_color);
-    if state == PerkState::Trainable && held < def.price {
-        let short = format!("{} short", def.price - held);
+    draw_price(ui, body, k, p.price_right, p.line1, price, price_color);
+    if state == PerkState::Trainable && held < price {
+        let short = format!("{} short", price - held);
         small.draw_right(ui, p.price_right, p.line2 + 2.0 * k, BAD, &short);
     }
 }
@@ -946,11 +946,11 @@ fn status(ch: &Character, defs: &[PerkDef], i: usize) -> (StatusText, Option<(St
         PerkState::Trained => (("Learned".to_string(), DIM_TEXT), None),
         PerkState::Trainable => (
             ("Ready to train".to_string(), GOLD),
-            Some(cost_note("Costs", def.price, ch.currency)),
+            Some(cost_note("Costs", training::price(ch, def), ch.currency)),
         ),
         PerkState::Locked(level) => (
             (format!("Locked until level {level}"), FAINT),
-            Some((format!("Costs {}", def.price), DIM_TEXT)),
+            Some((format!("Costs {}", training::price(ch, def)), DIM_TEXT)),
         ),
         PerkState::Closed => (("You chose the other".to_string(), FAINT), None),
     };
@@ -1050,12 +1050,12 @@ mod tests {
                     out,
                     TrainerOutcome {
                         close: false,
-                        spent: def.price,
+                        spent: training::price(ch, &def),
                         trained: true,
                         heard: None,
                     }
                 );
-                let said = format!("Learned {} for {}", def.name, def.price);
+                let said = format!("Learned {} for {}", def.name, training::price(ch, &def));
                 assert_eq!(s.message(), Some(said.as_str()));
             }
             Err(e) => {
@@ -1334,7 +1334,7 @@ mod tests {
                 // Ready, with the price exactly.
                 let mut ch = Character::new("Tester", class);
                 ch.level = def.level;
-                ch.currency = def.price;
+                ch.currency = training::price(&ch, def);
                 let mut s = TrainerScreen::new();
                 for _ in 0..i {
                     s.update(&mut ch, &press(|i| i.down = true), 0.016);
@@ -1495,7 +1495,7 @@ mod tests {
                 if def.level > 1 {
                     let mut ch = Character::new("Tester", class);
                     ch.level = def.level - 1;
-                    ch.currency = def.price;
+                    ch.currency = training::price(&ch, def);
                     let mut s = TrainerScreen::new();
                     train_and_check(&mut s, &mut ch, i);
                     let said = TrainError::Locked(def.level).message();
@@ -1505,7 +1505,7 @@ mod tests {
                 if def.price > 0 {
                     let mut ch = Character::new("Tester", class);
                     ch.level = def.level;
-                    ch.currency = def.price - 1;
+                    ch.currency = training::price(&ch, def) - 1;
                     let mut s = TrainerScreen::new();
                     train_and_check(&mut s, &mut ch, i);
                     let said = TrainError::CannotAfford.message();
@@ -1616,7 +1616,7 @@ mod tests {
             let defs = training::catalogue(class);
             let mut ch = Character::new("Tester", class);
             ch.level = defs.iter().map(|d| d.level).max().unwrap();
-            ch.currency = defs.iter().map(|d| d.price).sum();
+            ch.currency = defs.iter().map(|d| training::price(&ch, d)).sum();
             let mut s = TrainerScreen::new();
             // All that is drawn where there is the room for it is drawn.
             let drawn = |(w, h)| {
@@ -1642,11 +1642,14 @@ mod tests {
                 assert_eq!((s.asking, out.trained), (Some(last), false), "{w}x{h}");
             }
             let out = s.update(&mut ch, &click(row, true), TIME_TO_READ);
-            assert!(out.trained && out.spent == defs[last].price, "{w}x{h}");
+            assert!(
+                out.trained && out.spent == training::price(&ch, &defs[last]),
+                "{w}x{h}"
+            );
             // A right click trains at once.
             let row = on(l.list.rows[0]);
             let out = s.update(&mut ch, &click(row, false), 0.016);
-            assert_eq!(out.spent, defs[0].price);
+            assert_eq!(out.spent, training::price(&ch, &defs[0]));
             assert_eq!(ch.perks[0].state, PerkState::Trained);
             // The buttons page the list, where there is more of it.
             s.update(&mut ch, &click(on(l.list.down), true), 0.016);
@@ -1702,6 +1705,8 @@ mod tests {
     fn the_status_bar_and_notes_say_where_each_entry_stands() {
         let defs = long_catalogue();
         let mut ch = Character::new("Tester", Class::Barbarian);
+        // One the trainer asks the whole price of.
+        ch.race = crate::races::Race::Orc;
         ch.level = 5;
         ch.currency = 250;
         // Entry 0 learned, 1 to 4 ready, the rest locked.

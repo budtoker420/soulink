@@ -19,6 +19,7 @@ use crate::{
     interact,
     items::WeaponKind,
     player,
+    races::Race,
     rng::Rng,
     skills::{Cost, InHand, Refusal, SLOTS, Skill},
     sound::Call,
@@ -1872,6 +1873,8 @@ pub enum Stance {
 /// The player's fighting state. Lasts the whole run, across floors.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fighter {
+    /// Whose hands they are, for what the fight asks of a race alone.
+    pub race: Race,
     pub health: f32,
     pub max_health: f32,
     pub swing: Swing,
@@ -2052,6 +2055,7 @@ impl Default for Fighter {
             stroke: Stroke::Light { step: 1 },
             strokes: 0,
             hurt: 0.0,
+            race: Race::Human,
             weapon: SWORD,
             mana: 30.0,
             max_mana: 30.0,
@@ -2178,6 +2182,18 @@ impl Fighter {
             blade: self.blade,
             own: self.own,
         }
+    }
+
+    /// From how far a `kind` notices them, as a multiple of what it does
+    /// anyone: Muffled's, and their race's.
+    pub fn noticed_by(&self, kind: EnemyKind) -> f32 {
+        let race = self.race.def();
+        let dead = if kind.is_undead() {
+            race.noticed_by_dead
+        } else {
+            1.0
+        };
+        (1.0 - self.gear.muffle).clamp(0.0, 1.0) * race.noticed * dead
     }
 
     /// Whether the weapon in hand swings (and so chains, charges and guards).
@@ -5700,8 +5716,8 @@ impl Combat {
                 }
                 Mind::Idle => {
                     // Muffled brings both how far it sees and how far it
-                    // hears the player from nearer.
-                    let near = (1.0 - fighter.gear.muffle).clamp(0.0, 1.0);
+                    // hears the player from nearer, and so may their race.
+                    let near = fighter.noticed_by(e.kind);
                     let sees =
                         dist <= e.stats.notice * near && line_of_sight(grid, e.pos, player_pos);
                     if sees || dist <= HEARING * near || rival.is_some() {
@@ -6806,13 +6822,13 @@ impl Combat {
         if cries.is_empty() {
             return;
         }
-        let near = ALARM * (1.0 - self.fighter.gear.muffle).clamp(0.0, 1.0);
         // A boss whose room the player is out of hears no cry.
         let deaf = self.lair.is_some_and(|lair| !lair.holds(player_pos));
         for e in &mut self.enemies {
             if e.mind != Mind::Idle || e.lost > 0.0 || (deaf && e.kind.is_boss()) {
                 continue;
             }
+            let near = ALARM * self.fighter.noticed_by(e.kind);
             let hears =
                 |&cry: &Vec2| cry.distance(e.pos) <= near && line_of_sight(grid, cry, e.pos);
             if cries.iter().any(hears) {

@@ -212,7 +212,8 @@ impl Before {
             asks: stocks(world)
                 .into_iter()
                 .flat_map(|(k, s)| {
-                    let goods = s.items.iter().map(move |i| (i.id.0, k.asks(s, i)));
+                    let ch = &world.character;
+                    let goods = s.items.iter().map(move |i| (i.id.0, k.asks(ch, s, i)));
                     let sold = s.sold.iter();
                     goods.chain(sold.map(move |i| (i.id.0, k.sell_price(i).unwrap())))
                 })

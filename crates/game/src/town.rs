@@ -1351,12 +1351,13 @@ mod in_the_world {
             world.enter_town(1);
             let defs = crate::training::catalogue(class);
             assert!(!defs.is_empty());
+            let price = crate::training::price(&world.character, &defs[0]);
             // Not at level 1: nothing is ready, and coin alone buys nothing.
-            world.character.currency = defs[0].price;
+            world.character.currency = price;
             before(&mut world, Role::Trainer);
             ticks(&mut world, &[USE_KEY], 1);
             ticks(&mut world, &[KeyCode::Enter], 1);
-            assert_eq!(world.character.currency, defs[0].price);
+            assert_eq!(world.character.currency, price);
             ticks(&mut world, &[KeyCode::Escape], 1);
             // At the level for it, the same coin buys it.
             while world.character.level < defs[0].level {
@@ -1370,13 +1371,13 @@ mod in_the_world {
                 world.character.perks[0].state,
                 crate::items::PerkState::Trained
             );
-            assert_eq!(world.coin_feed.change, -(defs[0].price as i64));
+            assert_eq!(world.coin_feed.change, -(price as i64));
             let now = (world.combat.fighter.clone(), world.character.max_health());
             assert_ne!(was, now, "{class:?}: the first perk changed nothing");
             // Learned for good: a second Enter neither charges nor undoes it.
-            world.character.currency = defs[0].price;
+            world.character.currency = price;
             ticks(&mut world, &[KeyCode::Enter], 1);
-            assert_eq!(world.character.currency, defs[0].price);
+            assert_eq!(world.character.currency, price);
         }
     }
 

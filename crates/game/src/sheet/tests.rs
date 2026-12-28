@@ -6,6 +6,7 @@ use crate::{
     items::{Attributes, Class, ItemId, ItemIds, sample_character},
     loot::{Smith, starting_character},
     modifiers::Modification,
+    races::Race,
     rng::Rng,
     training,
 };
@@ -157,13 +158,19 @@ fn everyone() -> Vec<Character> {
             }
         }
     }
+    // Of every race, dealt out among them.
+    let mut rng = Rng::new(29);
+    for ch in &mut out {
+        ch.race = Race::ALL[rng.below(6) as usize];
+    }
     out
 }
 
 /// A word on who `ch` is, for a failing assertion.
 fn who(ch: &Character) -> String {
     format!(
-        "{:?} {:?} level {} holding {:?}",
+        "{:?} {:?} {:?} level {} holding {:?}",
+        ch.race,
         ch.class,
         ch.run_trait,
         ch.level,
@@ -673,7 +680,9 @@ fn enchants_are_listed_at_their_total_with_what_carries_them() {
         },
         &[(Enchant::Ironhand, 4)],
     );
-    let ch = holding(Character::new("Test", Class::Monk), WeaponKind::Mace);
+    let mut ch = Character::new("Test", Class::Monk);
+    ch.race = Race::Orc;
+    let ch = holding(ch, WeaponKind::Mace);
     let ch = wearing(ch, Slot::RingLeft, ring(1, "First Ring", 20));
     let ch = wearing(ch, Slot::RingRight, ring(2, "Second Ring", 20));
     let ch = wearing(ch, Slot::Hands, gloves);
@@ -939,8 +948,9 @@ fn armour_is_told_by_the_piece_and_against_the_floor_s_blows() {
 fn the_sheet_of_a_new_character_is_short_and_sound() {
     let ch = Character::new("Test", Class::Ranger);
     let sheet = Sheet::of(&ch, 1);
-    // Nothing worn, trained or picked: nothing to list.
-    assert!(sheet.bonuses.is_empty(), "{:?}", sheet.bonuses);
+    // Nothing worn, trained or picked: nothing to list but their race.
+    let origins: Vec<Origin> = sheet.bonuses.iter().map(|b| b.origin).collect();
+    assert_eq!(origins, [Origin::Race]);
     assert_eq!(sheet.line(Stat::Damage).unwrap().value, "1-2");
     assert!(sheet.lines.iter().all(|l| l.rested.is_none()));
 }

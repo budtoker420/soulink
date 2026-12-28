@@ -62,6 +62,8 @@ pub enum Origin {
     Perk,
     /// The class's passive.
     Passive,
+    /// Their race.
+    Race,
     /// The run's trait.
     Trait,
     /// A modifier worn.
@@ -470,6 +472,7 @@ enum Key {
     /// The rest's buff that counts.
     Rest(rest::Kind),
     Trait,
+    Race,
     Passive,
     /// The perk or skill at this place in the character's list.
     Perk(usize),
@@ -481,7 +484,8 @@ enum Key {
 }
 
 /// `ch` as they would stand without the bonus `key` names, everything else
-/// as it is. None for what cannot be taken away: the class's passive.
+/// as it is. None for what cannot be taken away: their race, and the class's
+/// passive.
 fn without(ch: &Character, key: Key) -> Option<Character> {
     let mut less = ch.clone();
     match key {
@@ -490,7 +494,7 @@ fn without(ch: &Character, key: Key) -> Option<Character> {
             less.rests = rest::Rests::restored(rests.short_on(), rests.long_in(), [0.0, 0.0]);
         }
         Key::Trait => less.run_trait = None,
-        Key::Passive => return None,
+        Key::Race | Key::Passive => return None,
         Key::Perk(i) => less.perks.get_mut(i)?.state = PerkState::Trainable,
         Key::Item(slot) => {
             less.inventory.take(Place::Equipped(slot)).ok()?;
@@ -758,14 +762,10 @@ fn more_words(given: &[If; 2], more: f32) -> String {
     format!("{} {}", share(1.0 + more), when.unwrap_or_default())
 }
 
-/// Every share of damage that `ch`'s trained perk at `i` adds some of the
+/// Every share of damage that `rules`, a perk's or a race's, add some of the
 /// time with what is in hand, as the sheet says it. What it adds to one skill
 /// alone is none of the weapon's.
-fn perk_more(ch: &Character, i: usize) -> Vec<String> {
-    if ch.perks[i].state != PerkState::Trained {
-        return Vec::new();
-    }
-    let rules = training::def_of(ch, i).map_or(&[][..], |def| def.rules);
+fn more_of(ch: &Character, rules: &[Rule]) -> Vec<String> {
     rules
         .iter()
         .filter(|rule| rule_wants(ch, rule).is_none())
@@ -775,6 +775,14 @@ fn perk_more(ch: &Character, i: usize) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+/// [`more_of`] `ch`'s perk at `i`, if it is trained.
+fn perk_more(ch: &Character, i: usize) -> Vec<String> {
+    if ch.perks[i].state != PerkState::Trained {
+        return Vec::new();
+    }
+    more_of(ch, training::def_of(ch, i).map_or(&[], |def| def.rules))
 }
 
 /// Why a perk or a modifier that changes nothing as `ch` stands does not:
@@ -892,6 +900,26 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
             gives,
             stats: Vec::new(),
             reaches,
+            idle: None,
+        });
+    }
+
+    // Their race.
+    {
+        let def = ch.race.def();
+        let mut gives = vec![gift(def.gives.to_string(), Tone::Good)];
+        gives.extend(def.costs.map(|c| gift(c.to_string(), Tone::Bad)));
+        gives.push(gift(def.dungeon.to_string(), Tone::Plain));
+        keys.push(Key::Race);
+        out.push(Bonus {
+            origin: Origin::Race,
+            name: def.gift.to_string(),
+            sigil: Some(def.sigil),
+            slot: None,
+            from: format!("{}'s gift", def.name),
+            gives,
+            stats: Vec::new(),
+            reaches: Vec::new(),
             idle: None,
         });
     }
@@ -1413,11 +1441,13 @@ fn blow_time(weapon: &Weapon) -> f32 {
 /// What experience earned is worth to `ch`, as a multiple.
 fn learning(ch: &Character) -> f32 {
     (crate::growth::learned(&enchants::worn(&ch.inventory)) * traits::learning(ch)) as f32
+        * ch.race.def().learning
 }
 
 /// What coin found is worth to `ch`, as a multiple.
 fn coin(ch: &Character) -> f32 {
     (crate::purse::found(&enchants::worn(&ch.inventory), false) * traits::finds_coin(ch)) as f32
+        * ch.race.def().coin
 }
 
 /// The share of an ordinary blow on the floor at `depth` that `armour`
@@ -1545,6 +1575,12 @@ fn givers(ch: &Character) -> Vec<Giver> {
             effects: m.kind.effect(m.power).into_iter().collect(),
         });
     }
+    out.push(Giver {
+        key: Key::Race,
+        origin: Origin::Race,
+        name: ch.race.name(),
+        effects: ch.race.def().effects.to_vec(),
+    });
     if let Some(passive) = traits::passive(ch.class) {
         out.push(Giver {
             key: Key::Passive,
@@ -1704,6 +1740,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
     let held = ch.inventory.held();
     let weapon_item = ch.inventory.equipped(Slot::MainHand);
     let state = &ch.trait_state;
+    let race = ch.race.def();
     let the_trait = live_trait(ch);
     let trait_name = the_trait.map_or("", |t| t.def().name);
     let enchant = |kind: Enchant| (Origin::Enchant, kind.name(), Some(Key::Enchant(kind)));
@@ -1731,8 +1768,8 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             });
         };
 
-    // The six attributes: the class's, the points spent, the gear, the
-    // trait, and a rest on top of all of it.
+    // The six attributes: the class's, the race's, the points spent, the
+    // gear, the trait, and a rest on top of all of it.
     for a in Attribute::ALL {
         let mut t = Tally::new(keys);
         let class = ch.class.base_attributes().get(a);
@@ -1742,6 +1779,12 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             class as f32,
             class.to_string(),
             None,
+        );
+        t.add(
+            Origin::Race,
+            ch.race.name(),
+            race.attributes.get(a) as f32,
+            Some(Key::Race),
         );
         t.add(
             Origin::Level,
@@ -1923,6 +1966,9 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             true,
             None,
         );
+        if race.mending != 1.0 {
+            t.times(Origin::Race, race.name, race.mending, true, Some(Key::Race));
+        }
         if gear.vigil > 0.0 {
             let (origin, name, key) = enchant(Enchant::Vigil);
             t.sometimes(
@@ -2078,6 +2124,9 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             for amount in perk_more(ch, i) {
                 t.sometimes(Origin::Perk, &perk.name, amount, Some(Key::Perk(i)));
             }
+        }
+        for amount in more_of(ch, race.rules) {
+            t.sometimes(Origin::Race, race.name, amount, Some(Key::Race));
         }
         let mut some = |kind: Enchant, amount: String| {
             let (origin, name, key) = enchant(kind);
@@ -2464,10 +2513,19 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         finish(Stat::Pace, t, None, tone, reaches);
     }
 
-    // Experience: a trait's share and Scholar's.
+    // Experience: the race's share, a trait's and Scholar's.
     {
         let mut t = Tally::new(keys);
         t.base(Origin::Rule, "Everyone", 1.0, "100%".to_string(), None);
+        if race.learning != 1.0 {
+            t.times(
+                Origin::Race,
+                race.name,
+                race.learning,
+                true,
+                Some(Key::Race),
+            );
+        }
         let taught = traits::learning(ch) as f32;
         if taught != 1.0 {
             t.times(Origin::Trait, trait_name, taught, true, Some(Key::Trait));
@@ -2481,7 +2539,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         finish(Stat::Learning, t, None, tone, Vec::new());
     }
 
-    // Coin: Gilded's share, what a trait keeps of it, and Plunder's on the
+    // Coin: Gilded's share, the race's, what a trait keeps of it, and Plunder's on the
     // kills it marks.
     {
         let mut t = Tally::new(keys);
@@ -2490,6 +2548,9 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         if gilded > 0.0 {
             let (origin, name, key) = enchant(Enchant::Gilded);
             t.times(origin, name, 1.0 + gilded, true, key);
+        }
+        if race.coin != 1.0 {
+            t.times(Origin::Race, race.name, race.coin, true, Some(Key::Race));
         }
         let kept = traits::finds_coin(ch) as f32;
         if kept != 1.0 {

@@ -820,7 +820,7 @@ pub fn loose(ch: &mut Character) -> Loosed {
 
 /// Everything standing that scales the character's numbers: their trained
 /// perks ([`training::boons`]), then the modifiers on what they wear
-/// ([`modifiers::worn`]), then their class's passive, with what it
+/// ([`modifiers::worn`]), then their race, then their class's passive, with what it
 /// makes of the weapon in hand ([`mastery::practised`]), then their trait
 /// as it stands now. What the fight and the character sheet go by.
 pub fn boons(ch: &Character) -> Boons {
@@ -828,6 +828,8 @@ pub fn boons(ch: &Character) -> Boons {
         .into_iter()
         .filter_map(|m| m.kind.effect(m.power))
         .fold(training::boons(ch), Boons::with);
+    let race = ch.race.def().effects.iter().copied();
+    boons = race.fold(boons, Boons::with);
     if let Some(passive) = passive(ch.class) {
         boons = passive.effects.iter().copied().fold(boons, Boons::with);
     }
@@ -1931,6 +1933,10 @@ mod in_the_world {
         };
         let (mut disciple, _) = world(Class::Monk, Trait::MastersDisciple);
         let mut plain = World::with_class(Run::new(2), Class::Monk);
+        // Neither of a race whose tenth more would be rounded by chance.
+        for w in [&mut disciple, &mut plain] {
+            w.character.race = crate::races::Race::Elf;
+        }
         let (mut xp, mut plain_xp) = (0, 0);
         for key in 0..40 {
             xp += disciple.award(deed, key);

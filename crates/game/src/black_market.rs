@@ -304,12 +304,16 @@ mod tests {
 
     #[test]
     fn nothing_about_an_unidentified_piece_gives_it_away() {
+        let buyer = crate::items::Character::new("Test", crate::items::Class::Rogue);
         let mut prices: HashMap<(ItemKind, String, u32), u64> = HashMap::new();
         for seed in 0..150 {
             for layer in [1, 2, 4] {
                 let stock = goods(seed, layer);
                 for item in &stock.items {
-                    let (shown, price) = (stock.shown(item), Keeper::Smuggler.asks(&stock, item));
+                    let (shown, price) = (
+                        stock.shown(item),
+                        Keeper::Smuggler.asks(&buyer, &stock, item),
+                    );
                     if !stock.is_unknown(item) {
                         assert_eq!(*shown, *item);
                         assert_eq!(price, Keeper::Smuggler.buy_price(item));
@@ -419,7 +423,7 @@ mod tests {
         let paid = Keeper::Smuggler.sell(&mut ch, &mut stock, place).unwrap();
         assert!(!stock.is_unknown(&item));
         assert_eq!(
-            Keeper::Smuggler.asks(&stock, &item),
+            Keeper::Smuggler.asks(&ch, &stock, &item),
             Keeper::Smuggler.buy_price(&item)
         );
         assert!(paid < price);

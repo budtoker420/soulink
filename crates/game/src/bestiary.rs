@@ -1133,6 +1133,20 @@ const GAOLER: EnemyDef = EnemyDef {
 };
 
 impl EnemyKind {
+    /// Whether it is one of the dead, up and about: they take a Skeleton for
+    /// one of their own.
+    pub fn is_undead(self) -> bool {
+        matches!(
+            self,
+            EnemyKind::Skeleton
+                | EnemyKind::Ghoul
+                | EnemyKind::Bloat
+                | EnemyKind::TombGuardian
+                | EnemyKind::BoneAbbot
+                | EnemyKind::Wight
+        )
+    }
+
     /// Every kind, in the order they are declared.
     pub const ALL: [EnemyKind; 14] = [
         EnemyKind::Skeleton,

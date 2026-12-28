@@ -618,7 +618,8 @@ mod in_the_world {
             let skills = learn_both(&mut world);
             assert_eq!(
                 world.character.currency,
-                coin - training::SKILL_PRICES.iter().sum::<u64>()
+                coin - training::SKILL_PRICES.iter().sum::<u64>() * 9 / 10,
+                "a Human pays a tenth less"
             );
             assert_eq!(world.combat.fighter.skills, skills.map(Some));
             assert_eq!(training::skills(&world.character), skills.map(Some));
