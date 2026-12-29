@@ -1,4 +1,4 @@
-SOULINK 0.8.0 (pre-alpha)
+SOULINK 0.8.1 (pre-alpha)
 =========================
 
 Soulink is a real-time, first-person 3D roguelike dungeon crawler with a
@@ -106,8 +106,8 @@ Leaderboard on the characters screen lists them, best first: how deep each
 got, what they were worth, how many they slew, how long they lasted and what
 killed them. Only characters with permadeath count: one made with it off is
 never on the leaderboard. It stays on this computer and is sent nowhere.
-Runs that ended before this version are not on it, nor is a character you
-delete, and time played counts from this version on. Each is a small file
+Runs that ended before 0.8.0 are not on it, nor is a character you
+delete, and time played counts from 0.8.0 on. Each is a small file
 ending .run in the "saves" folder: delete the file and the run is off the
 list.
 
@@ -152,8 +152,9 @@ DISCORD
 -------
 
 If Discord is running on this PC, your profile there shows that you are
-playing, with your level, trait, race and class, where you are and for how
-long. This is on to begin with: "Discord" on the pause screen turns it off.
+playing, with your class's picture, your level, trait, race and class, where
+you are and for how long. This is on to begin with: "Discord" on the pause
+screen turns it off.
 
 
 UPDATES
