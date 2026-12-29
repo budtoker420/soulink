@@ -130,6 +130,40 @@ pub fn spin_until(at: Instant) {
     }
 }
 
+/// Has every other program go before this one wherever they want the same
+/// core, or ends that: for work that fills the whole machine, such as the
+/// game's setup. Only between the usual priority and the one below it, so
+/// one the player started it at that is neither is left alone. Does nothing
+/// on a system other than Windows.
+pub fn give_way(on: bool) {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            safe fn GetCurrentProcess() -> *mut c_void;
+            fn GetPriorityClass(process: *mut c_void) -> u32;
+            fn SetPriorityClass(process: *mut c_void, class: u32) -> i32;
+        }
+        const NORMAL: u32 = 0x20;
+        const BELOW_NORMAL: u32 = 0x4000;
+        let (from, to) = if on {
+            (NORMAL, BELOW_NORMAL)
+        } else {
+            (BELOW_NORMAL, NORMAL)
+        };
+        let me = GetCurrentProcess();
+        // SAFETY: the handle is this process's own, which is always good.
+        unsafe {
+            if GetPriorityClass(me) == from {
+                SetPriorityClass(me, to);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

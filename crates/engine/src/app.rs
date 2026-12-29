@@ -545,6 +545,7 @@ impl<G: Game> App<G> {
         }
         state.shown = true;
         state.window.set_visible(true);
+        crate::pacing::give_way(false);
         // A window made in plain sight comes to the front with the focus.
         // This one was hidden while the game set up, a hidden window can
         // lose the foreground, and showing it does not bring it back (seen

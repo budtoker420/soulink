@@ -338,6 +338,10 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
     // going now, beside the making of the world and the opening of the
     // window.
     if !opts.map {
+        // It takes every core for seconds, and at the usual priority the
+        // whole machine stutters with it, other programs' sound and all.
+        // The engine takes it back as the window is shown.
+        engine::pacing::give_way(true);
         textures::begin();
     }
     let mut world = if in_town {

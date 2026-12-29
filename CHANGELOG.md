@@ -19,6 +19,9 @@ figures quoted are the ones in force when that day's work landed; the spec
   other mark. They were the last pixel pictures on the HUD.
 - **Discord picks up a redrawn class picture**, where it used to go on showing
   the old copy it had kept.
+- **Starting the game no longer makes the whole PC stutter**, sound and all. It
+  still uses every core to paint its textures and make its sounds, but gives way
+  to other programs until its window is up. It starts as fast as before.
 
 ## 0.8.1, pre-alpha (29 December 2026)
 
