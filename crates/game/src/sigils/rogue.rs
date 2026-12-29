@@ -3,39 +3,94 @@
 
 use crate::relief::*;
 
-/// A dagger of bone hilted in brass, point down, and a drop falling from it.
+/// Leather blacked with soot, to be worn at night.
+const DUSK: [u8; 3] = [58, 56, 62];
+
+/// A thief's mask with a dagger driven aslant through it, and a drop of venom
+/// falling from the point.
 pub fn emblem() -> Vec<Piece> {
-    let grip = |y: f32, tone: f32| {
-        stroke(&[(43.4, y + 1.6, 2.3), (56.6, y - 1.6, 2.3)]).domed(2.0, BONE).shaded(tone)
+    let hang = |s: Shape| s.turned(5.0, 50.0, 54.0).moved(0.0, 3.0);
+    let stab = |s: Shape| s.turned(-35.0, 50.0, 50.0);
+    let mask = |inset: f32| {
+        let i = inset;
+        mixed(&[
+            (50.0, 40.0 + i, false), (38.0, 33.0 + i, false), (22.0, 28.0 + i, false),
+            (3.0 + i * 1.5, 24.0 + i * 1.6, true), (4.0 + i, 42.0, false),
+            (9.0 + i, 58.0 - i * 0.4, false), (20.0 + i * 0.4, 71.0 - i, false),
+            (34.0, 73.0 - i, false), (44.0 - i * 0.4, 65.0 - i, false), (50.0, 60.0 - i, false),
+        ])
+        .mirrored()
+    };
+    let eyes = || {
+        mixed(&[
+            (12.0, 41.0, true), (24.0, 43.0, false), (35.0, 49.0, false), (41.0, 57.0, true),
+            (30.0, 59.0, false), (18.6, 53.0, false),
+        ])
+        .mirrored()
     };
     vec![
-        // Broad and straight, and only then drawn in to its point.
-        plate(&[
-            (32.0, 36.0), (68.0, 36.0), (67.0, 62.0), (62.0, 72.0), (50.0, 87.0), (38.0, 72.0),
-            (33.0, 62.0),
+        // Its ties, hanging loose behind.
+        mixed(&[
+            (7.0, 50.0, true), (17.0, 56.0, true), (19.0, 70.0, false), (16.0, 82.0, false),
+            (25.0, 96.0, true), (15.0, 92.0, true), (6.0, 96.0, true), (7.0, 80.0, false),
+            (9.0, 66.0, false),
         ])
-        .ridged(BONE),
-        // The hollow ground down the middle, and the nicks of use.
-        plate(&[(46.0, 40.0), (54.0, 40.0), (53.0, 62.0), (50.0, 70.0), (47.0, 62.0)]).cut(),
-        plate(&[(63.0, 56.0), (71.0, 51.0), (70.0, 61.0)]).cut(),
-        plate(&[(37.0, 69.0), (32.0, 63.0), (41.0, 65.0)]).cut(),
-        stroke(&[(30.0, 48.0, 1.6), (38.0, 52.0, 1.2), (42.0, 60.0, 0.2)]).cut(),
-        // Grip and pommel.
-        stroke(&[(50.0, 31.0, 6.4), (50.0, 21.0, 7.2), (50.0, 11.0, 5.6)])
-            .domed(5.0, LEATHER)
-            .shaded(0.7),
-        grip(15.0, 0.8),
-        grip(20.6, 0.85),
-        grip(26.2, 0.9),
-        disc(50.0, 8.6, 5.8).domed(4.6, BRASS),
-        // The guard: a straight bar, a knob at either end.
-        stroke(&[(50.0, 34.0, 6.0), (68.0, 33.0, 5.0), (84.0, 37.0, 4.4)])
-            .mirrored()
-            .domed(4.0, BRASS),
-        disc(87.0, 38.0, 6.8).mirrored().domed(5.0, BRASS).shaded(1.05),
-        stroke(&[(77.0, 28.0, 1.1), (77.0, 42.0, 1.1)]).mirrored().cut(),
-        plate(&[(50.0, 26.0), (59.0, 34.0), (50.0, 46.0), (41.0, 34.0)]).ridged(BRASS).shaded(1.2),
-        drop(50.0, 93.4, 3.2).lit(VENOM),
+        .ridged(LEATHER)
+        .shaded(0.85),
+        mixed(&[
+            (12.0, 58.0, true), (22.0, 60.0, true), (29.0, 72.0, false), (31.0, 82.0, false),
+            (42.0, 92.0, true), (31.0, 91.0, true), (25.0, 97.0, true), (22.0, 84.0, false),
+            (18.0, 72.0, false),
+        ])
+        .ridged(LEATHER)
+        .shaded(0.6),
+        // The mask: blacked leather, bound round its edge in hide.
+        hang(mask(0.0)).domed(3.0, HIDE).shaded(0.9),
+        hang(mask(4.2)).domed(9.0, LEATHER).dyed(DUSK),
+        hang(stroke(&[(10.0, 35.6, 0.5), (24.0, 37.0, 3.0), (41.0, 48.0, 2.2)]).mirrored())
+            .domed(3.4, LEATHER)
+            .dyed(DUSK)
+            .shaded(1.5),
+        hang(stroke(&[(17.0, 60.0, 0.4), (28.0, 65.0, 2.2), (40.0, 62.0, 0.4)]).mirrored())
+            .domed(2.4, LEATHER)
+            .dyed(DUSK)
+            .shaded(1.35),
+        hang(eyes()).hole(),
+        hang(eyes()).hole(),
+        // Where the dagger has gone in, and the leather split by it.
+        stab(plate(&[(37.0, 14.0), (63.0, 14.0), (63.0, 78.0), (50.0, 98.0), (37.0, 78.0)]))
+            .shadow(8.0),
+        stab(plate(&[
+            (41.8, 20.0), (58.2, 20.0), (56.8, 78.0), (50.0, 101.0), (43.2, 78.0),
+        ]))
+        .ridged(STEEL)
+        .shaded(1.3),
+        stab(plate(&[(47.4, 28.0), (52.6, 28.0), (51.4, 66.0), (50.0, 74.0), (48.6, 66.0)])).cut(),
+        stab(plate(&[(59.4, 58.0), (54.6, 60.6), (59.4, 63.0)])).cut(),
+        // The grip, bound in wire, its pommel, and the guard forged to points.
+        stab(plate(&[(44.4, -4.0), (55.6, -4.0), (56.2, 16.0), (43.8, 16.0)]))
+            .domed(4.6, LEATHER),
+        stab(
+            stroke(&[(43.6, 3.0, 1.3), (56.4, 0.4, 1.3)])
+                .and(stroke(&[(43.6, 8.4, 1.3), (56.4, 5.8, 1.3)]))
+                .and(stroke(&[(43.6, 13.8, 1.3), (56.4, 11.2, 1.3)])),
+        )
+        .domed(1.3, BRASS),
+        stab(plate(&[(50.0, -13.0), (58.0, -7.0), (55.0, 0.0), (45.0, 0.0), (42.0, -7.0)]))
+            .ridged(BRASS),
+        stab(
+            plate(&[
+                (50.0, 12.0), (62.0, 14.0), (71.0, 11.0), (78.0, 16.0), (70.0, 22.0),
+                (60.0, 24.0), (50.0, 26.0),
+            ])
+            .mirrored(),
+        )
+        .ridged(BRASS)
+        .shaded(1.1),
+        stab(plate(&[(50.0, 9.0), (57.6, 18.0), (50.0, 31.0), (42.4, 18.0)]))
+            .ridged(BRASS)
+            .shaded(1.3),
+        drop(79.0, 95.0, 3.6).lit(VENOM),
     ]
 }
 
