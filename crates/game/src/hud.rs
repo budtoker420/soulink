@@ -26,12 +26,12 @@ use crate::{
         rules::{EDGE_CAP, WARD_CAP},
     },
     enchants::{self, Enchant, Worn},
+    etching::{self, Mark},
     grid::TileGrid,
     growth::{LEVEL_UP_TIME, XpFeed},
     inventory_icons::{self as icons, Style},
     inventory_ui::{Rect, rarity_color},
     items::{BELT_SIZE, Character, Consumable, Inventory, Item, Place, Slot},
-    pixel_art::{self, Inks},
     potions, rest,
     sigils::{self, Sigil},
     skills::{KEY_NAMES, Refusal, SLOTS, Skill},
@@ -1392,9 +1392,9 @@ pub fn draw_perk_lights(ui: &mut Ui, lights: &PerkLights) {
     for (&(sigil, left), r) in lights.0.iter().zip(rects) {
         let a = (left / PERK_LIGHT_FADE).clamp(0.0, 1.0);
         ui.rect(r.x, r.y, r.w, r.h, WELL.with_alpha(0.8 * a));
-        let mark = crate::etching::Mark::Sigil(sigil);
+        let mark = Mark::Sigil(sigil);
         let tint = Color::WHITE.with_alpha(a);
-        crate::etching::draw(ui, mark, r.x, r.y, r.w, tint, Style::Full);
+        etching::draw(ui, mark, r.x, r.y, r.w, tint, Style::Full);
         let rim = r.inset(-k);
         ui.rect_outline(rim.x, rim.y, rim.w, rim.h, k, SKILL_LIT.with_alpha(a));
     }
@@ -1618,24 +1618,6 @@ pub(crate) const fn rest_color(kind: rest::Kind) -> Color {
     }
 }
 
-/// The picture that stands for a rest and for its buff.
-fn rest_art(kind: rest::Kind) -> &'static icons::art::Mark {
-    match kind {
-        rest::Kind::Short => &icons::art::LOW_FIRE,
-        rest::Kind::Long => &icons::art::NIGHT,
-    }
-}
-
-/// Draws a rest's picture with its top-left at (`x`, `y`), `k` pixels to
-/// each of its own.
-fn draw_rest_art(ui: &mut Ui, kind: rest::Kind, x: f32, y: f32, k: f32, style: Style) {
-    let inks = Inks {
-        accent: Color::TRANSPARENT,
-        liquid: Color::TRANSPARENT,
-    };
-    pixel_art::draw(ui, rest_art(kind), x, y, k, style, &inks);
-}
-
 /// Time left of a rest's buff as the player is shown it, in minutes and
 /// seconds: "4:32". The last sliver of a second is a whole one.
 pub(crate) fn rest_time(left: f32) -> String {
@@ -1816,7 +1798,8 @@ pub fn draw_rest(ui: &mut Ui, view: &rest::RestView) {
             RestLook::Ready => (Style::Full, TEXT_DIM),
             RestLook::Spent => (Style::Mono(REST_SPENT), KEY_EMPTY),
         };
-        draw_rest_art(ui, kind, well.x + k, well.y + k, k, style);
+        let (mark, size) = (Mark::Rest(kind), REST_ART * k);
+        etching::draw(ui, mark, well.x + k, well.y + k, size, Color::WHITE, style);
         let r = l.key_rect(kind);
         ui.text(r.x, r.y, s, key, kind.def().key_name);
     }
@@ -1833,7 +1816,9 @@ pub fn draw_rest(ui: &mut Ui, view: &rest::RestView) {
         };
         ui.rect(icon.x, icon.y, icon.w, icon.h, WELL.with_alpha(0.7));
         ui.rect_outline(icon.x, icon.y, icon.w, icon.h, k, edge);
-        draw_rest_art(ui, kind, icon.x + 2.0 * k, icon.y + 2.0 * k, k, Style::Full);
+        let art = icon.inset(2.0 * k);
+        let mark = Mark::Rest(kind);
+        etching::draw(ui, mark, art.x, art.y, art.w, Color::WHITE, Style::Full);
         Lettering::label(s).draw(ui, name.x, name.y, color, kind.def().buff);
         Lettering::plain(s).draw(ui, clock.x, clock.y, time_color, &time);
     }
@@ -4101,9 +4086,7 @@ mod tests {
         for gone in [0.0, -3.0, f32::NAN] {
             assert_eq!(rest_time(gone), "0:00", "{gone}");
         }
-        // Told apart at a glance: another picture, name and colour, Well
-        // Rested the brighter.
-        assert_ne!(rest_art(Kind::Short), rest_art(Kind::Long));
+        // Told apart at a glance: another colour, Well Rested the brighter.
         let light = |c: Color| c.r + c.g + c.b;
         assert!(light(rest_color(Kind::Long)) > light(rest_color(Kind::Short)));
         // Its words end where the wells do, whatever they say.
@@ -4132,19 +4115,6 @@ mod tests {
         // In Town there is neither, and the wells stay where they are.
         for size in HUD_SIZES {
             assert!(rest_quads(&RestView::default(), size) > 0);
-        }
-    }
-
-    #[test]
-    fn the_rests_pictures_are_square_in_known_letters() {
-        for kind in Kind::ALL {
-            let art = rest_art(kind);
-            assert_eq!(art.len() as f32, REST_ART);
-            for row in art {
-                assert_eq!(row.len(), art.len(), "{kind:?} {row:?}");
-                let known = |l: u8| l == b'.' || pixel_art::is_letter(l);
-                assert!(row.bytes().all(known), "{kind:?} {row:?}");
-            }
         }
     }
 

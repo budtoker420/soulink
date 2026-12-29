@@ -10,7 +10,7 @@
 //! out in [`art`] and drawn when a unit is an odd number of pixels, so that
 //! at 1 it sits in a line of text.
 
-pub(crate) mod art;
+mod art;
 
 use engine::{Color, Ui};
 

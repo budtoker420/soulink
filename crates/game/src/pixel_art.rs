@@ -1,7 +1,6 @@
 //! Pictures written out row by row, a letter a pixel, and drawn as flat
-//! rectangles (spec 4.8: no painted art). The
-//! few small pictures of [`crate::inventory_icons::art`] are made this way, so a picture can be seen
-//! in the source that draws it.
+//! rectangles (spec 4.8: no painted art). The small picture of the sight
+//! elixir is made this way, so it can be seen in the source that draws it.
 //!
 //! [`ink`] says which colour a letter is. Four letters have no colour of
 //! their own and take what the caller gives ([`Inks`]): an item's accent

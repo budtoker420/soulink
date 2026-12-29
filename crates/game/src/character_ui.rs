@@ -20,6 +20,7 @@ use std::cell::Cell;
 use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2};
 
 use crate::{
+    etching::{self, Mark},
     hud::{self, Lettering},
     inventory_icons::{self as icons, Style},
     inventory_ui::{
@@ -29,8 +30,6 @@ use crate::{
         mix, perk_entry, rarity_color, row_words, word, word_right, wrap_text,
     },
     items::{Character, Item, PerkState},
-    pixel_art::{self, Inks},
-    rest,
     sheet::{Bonus, Gift, Group, Line, Origin, Part, Reach, Sheet, Tone},
     shop_ui::{ListLayout, max_scroll, scroll_to_show, wheel_scroll},
     sigils,
@@ -1313,17 +1312,7 @@ fn draw_mark(ui: &mut Ui, k: f32, r: Rect, ch: &Character, bonus: &Bonus) {
             draw_glint(ui, at.x, at.y, px);
         }
         Origin::Rest(kind) => {
-            let art = match kind {
-                rest::Kind::Short => &icons::art::LOW_FIRE,
-                rest::Kind::Long => &icons::art::NIGHT,
-            };
-            let px = whole(16.0);
-            let at = at(16.0 * px);
-            let inks = Inks {
-                accent: Color::TRANSPARENT,
-                liquid: Color::TRANSPARENT,
-            };
-            pixel_art::draw(ui, art, at.x, at.y, px, style, &inks);
+            etching::draw(ui, Mark::Rest(kind), r.x, r.y, r.w, Color::WHITE, style);
         }
         origin => {
             let color = if idle { GHOST } else { origin_color(origin) };

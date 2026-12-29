@@ -1,7 +1,7 @@
-//! The screens' marks: the sigils of perks and traits, the class emblems and
-//! the signs on the info tiles. Each is carved at startup from its pieces
-//! ([`crate::sigils`], [`crate::relief`]) and kept as a picture in the
-//! texture layers after the doll's.
+//! The screens' marks: the sigils of perks and traits, the class emblems,
+//! the signs on the info tiles and those of the two rests. Each is carved at
+//! startup from its pieces ([`crate::sigils`], [`crate::relief`]) and kept as
+//! a picture in the texture layers after the doll's.
 
 use std::sync::OnceLock;
 
@@ -12,7 +12,8 @@ use crate::{
     items::Class,
     pixel_art::Style,
     relief::{self, Piece},
-    sigils::{self, Sigil},
+    rest,
+    sigils::{self, Sigil, signs},
     textures::SIZE,
     trim,
 };
@@ -30,6 +31,7 @@ pub enum Mark {
     Sigil(Sigil),
     Emblem(Class),
     Sign(Icon),
+    Rest(rest::Kind),
 }
 
 fn all() -> &'static [Mark] {
@@ -38,7 +40,8 @@ fn all() -> &'static [Mark] {
         let sigils = Sigil::ALL.iter().map(|&s| Mark::Sigil(s));
         let emblems = Class::ALL.iter().map(|&c| Mark::Emblem(c));
         let signs = [Icon::Star, Icon::Heart, Icon::Drop, Icon::Coins].map(Mark::Sign);
-        sigils.chain(emblems).chain(signs).collect()
+        let rests = rest::Kind::ALL.map(Mark::Rest);
+        sigils.chain(emblems).chain(signs).chain(rests).collect()
     })
 }
 
@@ -47,6 +50,8 @@ fn pieces(mark: Mark) -> Vec<Piece> {
         Mark::Sigil(s) => s.pieces(),
         Mark::Emblem(c) => sigils::emblem(c),
         Mark::Sign(i) => i.pieces().expect("only signs that are drawn are listed"),
+        Mark::Rest(rest::Kind::Short) => signs::low_fire(),
+        Mark::Rest(rest::Kind::Long) => signs::night(),
     }
 }
 

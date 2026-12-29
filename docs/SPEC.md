@@ -3074,7 +3074,7 @@ once, and leaves the character stronger for some minutes after.
   Garde's blade is up. The full map, open, may cover the word and the
   time, never the bars or the lit edge. The two rests (section 4.2a) have a small
   iron well each in the bottom right corner, level with the skill wells,
-  T and B over them: a low fire for the short rest and a moon and stars
+  T and B over them: a low fire for the short rest and a moon and star
   for the long, in full while the rest is still to be had here and a dark
   shape of it once it is spent, and in [Town], where there is none. A
   well's edge is lit in brass while its key is held, and the rest's name
@@ -3189,7 +3189,7 @@ once, and leaves the character stronger for some minutes after.
   has a small picture of its own, carved and lit in code at startup (a
   stretched hide for Thick Hide, a winged boot for Fleet Foot, a ring bursting
   outward for Nova, a stroke of lightning for Powersurge). The class emblems
-  and the signs on the info tiles are made the same way. The trainer's rows and the
+  and the signs on the info tiles and of the two rests are made the same way. The trainer's rows and the
   inventory's character sheet show it beside the name: in its own colours once
   the perk can be had, a dim silhouette while it is locked. The character
   screen lists only what is trained, and there the silhouette is for what is
