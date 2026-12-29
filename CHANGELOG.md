@@ -10,8 +10,11 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 29 December 2026
 
-- **The Monk, Necromancer and Apprentice emblems are redrawn**, to stand level
-  with the other five, and their pictures on Discord with them.
+- **Seven of the eight class emblems are redrawn**, all but the Barbarian's, and
+  their pictures on Discord with them. The Monk's fist stands in a ring of prayer
+  beads, the Apprentice's sword lies over a tome, the Necromancer has a proper
+  cowl, the Mage's eye a crystal in it, and the Rogue's dagger goes through a
+  thief's mask. The Ranger's bow and the Swashbuckler's skull are better made.
 - **The campfire and the moon of the two rests** are carved and lit like every
   other mark. They were the last pixel pictures on the HUD.
 
