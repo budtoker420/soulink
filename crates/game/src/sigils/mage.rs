@@ -18,75 +18,97 @@ fn spike(x: f32, y: f32, half: f32, tip: (f32, f32)) -> Shape {
     ])
 }
 
-/// A single open eye carved in bone and rayed in brass, old and unblinking.
+/// A single open eye of old bone, held on a rayed brass ring, old and
+/// unblinking. Its iris is a cut crystal, awake with one cold light.
 pub fn emblem() -> Vec<Piece> {
     let ray = |angle: f32, long: f32, half: f32| {
         plate(&[
-            (50.0 - half, 30.0), (50.0, 50.0 - long), (50.0 + half, 30.0), (50.0, 40.0),
+            (50.0 - half, 19.0), (50.0, 50.0 - long), (50.0 + half, 19.0), (50.0, 30.0),
         ])
         .turned(angle, 50.0, 50.0)
     };
+    // A stone or a ring with `n` sides, `r` to its corners.
+    let cut = |n: u32, r: f32, turn: f32| {
+        let points: Vec<_> = (0..n)
+            .map(|i| {
+                let a = (i as f32 * 360.0 / n as f32 + turn).to_radians();
+                (50.0 + r * a.sin(), 50.5 - r * a.cos())
+            })
+            .collect();
+        plate(&points)
+    };
     vec![
-        // The short rays first, and the long over them.
-        ray(17.0, 40.0, 6.4)
-            .and(ray(50.0, 42.0, 6.4))
-            .and(ray(130.0, 42.0, 6.4))
-            .and(ray(163.0, 40.0, 6.4))
+        // The plate and the ring that hold it, the short rays under the ring
+        // and the long over.
+        disc(50.0, 50.0, 35.0).flat(1.0, IRON).shaded(0.6),
+        ray(21.0, 46.5, 5.2)
+            .and(ray(64.0, 50.0, 5.2))
+            .and(ray(116.0, 50.0, 5.2))
+            .and(ray(159.0, 46.5, 5.2))
             .mirrored()
             .ridged(BRASS)
-            .shaded(0.75),
-        ray(0.0, 47.0, 8.0)
-            .and(ray(33.0, 46.0, 7.4))
-            .and(ray(147.0, 46.0, 7.4))
-            .and(ray(180.0, 47.0, 8.0))
+            .shaded(0.7),
+        cut(16, 38.0, 0.0).less(cut(16, 30.5, 0.0)).ridged(BRASS).shaded(0.85),
+        ray(0.0, 48.5, 7.6)
+            .and(ray(43.0, 57.5, 7.4))
+            .and(ray(137.0, 57.5, 7.4))
+            .and(ray(180.0, 48.5, 7.6))
             .mirrored()
             .ridged(BRASS)
-            .shaded(1.15),
+            .shaded(1.2),
+        // The ball, wet and dark in its socket, darker still in the corners.
         mixed(&[
-            (4.0, 51.0, true), (22.0, 32.0, false), (50.0, 23.0, false), (78.0, 32.0, false),
-            (96.0, 51.0, true), (78.0, 69.0, false), (50.0, 77.0, false), (22.0, 69.0, false),
+            (5.0, 52.0, true), (24.0, 34.0, false), (50.0, 26.0, false), (76.0, 34.0, false),
+            (95.0, 52.0, true), (76.0, 68.0, false), (50.0, 75.0, false), (24.0, 68.0, false),
         ])
-        .domed(9.0, BONE)
-        .shaded(0.85),
+        .flat(1.0, DARK),
+        oval(50.0, 51.0, 43.0, 25.0)
+            .domed(18.0, BLOOD)
+            .dyed([104, 88, 62])
+            .shaded(0.7),
+        disc(8.0, 51.0, 24.0).mirrored().shadow(12.0),
+        // The iris: cut crystal in a brass setting, a cold light in its pupil.
+        disc(50.0, 50.5, 17.6).domed(2.6, BRASS).shaded(0.8),
+        disc(50.0, 50.5, 15.2).flat(1.0, DARK),
+        plate(&[(50.0, 36.0), (55.6, 38.0), (52.0, 48.0), (48.0, 48.0), (44.4, 38.0)])
+            .round(8, 50.0, 50.5)
+            .ridged(ICE)
+            .dyed([46, 62, 78])
+            .shaded(0.8),
+        cut(8, 8.0, 22.5).flat(1.0, DARK),
+        cut(8, 8.0, 22.5).hole(),
+        plate(&[(50.0, 45.6), (52.4, 50.5), (50.0, 55.4), (47.6, 50.5)]).lit(FROST).shaded(1.35),
+        // The upper lid's shade on it.
         mixed(&[
-            (15.0, 51.0, true), (31.0, 38.0, false), (50.0, 33.0, false), (69.0, 38.0, false),
-            (85.0, 51.0, true), (69.0, 63.0, false), (50.0, 68.0, false), (31.0, 63.0, false),
+            (8.0, 52.0, true), (26.0, 30.0, false), (50.0, 24.0, false), (74.0, 30.0, false),
+            (92.0, 52.0, true), (72.0, 50.0, false), (50.0, 48.0, false), (28.0, 50.0, false),
         ])
-        .hole(),
+        .shadow(9.0),
+        // The lower lid, then the upper, the heavier, hung out over it.
         mixed(&[
-            (19.0, 51.0, true), (33.0, 40.0, false), (50.0, 36.0, false), (67.0, 40.0, false),
-            (81.0, 51.0, true), (67.0, 61.0, false), (50.0, 65.0, false), (33.0, 61.0, false),
+            (3.0, 51.0, true), (15.0, 54.0, false), (32.0, 63.0, false), (50.0, 66.5, false),
+            (68.0, 63.0, false), (85.0, 54.0, false), (97.0, 51.0, true), (80.0, 69.0, false),
+            (50.0, 79.0, false), (20.0, 69.0, false),
         ])
-        .domed(16.0, BONE)
-        .shaded(0.42),
-        disc(50.0, 50.0, 15.5).domed(4.0, BRASS).inlaid(),
-        // The iris is cut from the pupil out.
-        stroke(&[(50.0, 43.0, 0.6), (50.0, 36.6, 0.9)])
-            .round(14, 50.0, 50.0)
-            .cut(),
-        disc(50.0, 50.0, 7.6).flat(1.0, DARK),
-        disc(50.0, 50.0, 7.6).hole(),
-        // The lids, the upper one the heavier.
-        stroke(&[
-            (13.0, 52.0, 1.0), (30.0, 38.0, 4.0), (50.0, 33.0, 5.4), (70.0, 38.0, 4.0),
-            (87.0, 52.0, 1.0),
-        ])
-        .domed(4.6, BONE),
-        stroke(&[
-            (15.0, 53.0, 0.8), (32.0, 65.0, 2.6), (50.0, 69.0, 3.4), (68.0, 65.0, 2.6),
-            (85.0, 53.0, 0.8),
-        ])
-        .domed(3.0, BONE)
+        .ridged(BONE)
+        .shaded(0.7),
+        stroke(&[(14.0, 54.0, 0.6), (32.0, 64.0, 1.7), (50.0, 67.6, 2.1), (68.0, 64.0, 1.7),
+            (86.0, 54.0, 0.6)])
+        .domed(2.0, BONE)
         .shaded(0.9),
-        // Where it has never closed, creases.
-        stroke(&[(18.0, 40.0, 0.3), (32.0, 30.5, 1.0), (46.0, 26.5, 0.3)])
-            .mirrored()
-            .cut(),
-        stroke(&[(8.0, 51.5, 0.3), (14.0, 51.0, 1.0), (18.0, 51.0, 0.6)])
-            .mirrored()
-            .cut(),
-        jag(&[(63.0, 24.0, 1.8), (61.0, 30.0, 1.4), (65.0, 34.0, 1.0), (63.0, 39.0, 0.2)]).cut(),
-        jag(&[(36.0, 66.0, 0.2), (34.0, 70.0, 1.1), (37.0, 76.0, 1.5)]).cut(),
+        mixed(&[
+            (2.0, 53.0, true), (18.0, 34.0, false), (50.0, 20.0, false), (82.0, 34.0, false),
+            (98.0, 53.0, true), (84.0, 49.0, false), (68.0, 40.5, false), (50.0, 37.0, false),
+            (32.0, 40.5, false), (16.0, 49.0, false),
+        ])
+        .ridged(BONE),
+        stroke(&[(7.0, 52.5, 0.6), (30.0, 40.0, 2.8), (50.0, 36.5, 3.6), (70.0, 40.0, 2.8),
+            (93.0, 52.5, 0.6)])
+        .domed(2.4, BONE)
+        .shaded(1.15),
+        // Cracks.
+        jag(&[(64.0, 22.0, 1.8), (62.0, 28.0, 1.4), (66.0, 32.0, 1.0), (64.0, 38.0, 0.2)]).cut(),
+        jag(&[(35.0, 67.0, 0.2), (33.0, 71.0, 1.1), (36.0, 78.0, 1.5)]).cut(),
     ]
 }
 

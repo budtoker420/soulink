@@ -89,68 +89,134 @@ fn cup(at: (f32, f32), degrees: f32, k: f32) -> Vec<Piece> {
     ]
 }
 
+/// The forged hilt of a cutlass, its blade running along `degrees` from `at`,
+/// the bow over the knuckles on the side `bow` is signed for.
+fn cutlass_hilt(at: (f32, f32), degrees: f32, bow: f32) -> Vec<Piece> {
+    let lay = |points: &[(f32, f32)]| {
+        let points: Vec<_> = points.iter().map(|p| (p.0, p.1 * bow)).collect();
+        put(plate(&points), degrees, at)
+    };
+    let strap = lay(&[
+        (1.0, 11.4), (-7.0, 12.8), (-15.6, 9.6), (-20.4, 2.0), (-17.0, -1.0), (-13.0, 5.0),
+        (-6.6, 7.4), (0.0, 6.6),
+    ]);
+    vec![
+        lay(&[(1.0, -3.6), (1.0, 3.6), (-9.0, 4.0), (-17.0, 3.0), (-17.0, -3.0), (-9.0, -4.0)])
+            .domed(3.4, LEATHER)
+            .shaded(0.9),
+        // The wire round the grip.
+        lay(&[(-4.6, -5.0), (-3.4, -5.0), (-4.6, 5.0), (-5.8, 5.0)])
+            .and(lay(&[(-8.6, -5.0), (-7.4, -5.0), (-8.6, 5.0), (-9.8, 5.0)]))
+            .and(lay(&[(-12.6, -5.0), (-11.4, -5.0), (-12.6, 5.0), (-13.8, 5.0)]))
+            .cut(),
+        strap.ridged(BRASS).shaded(1.05),
+        lay(&[
+            (-2.6, -8.6), (0.6, -12.6), (4.0, -8.8), (4.6, 0.0), (4.2, 9.0), (1.0, 13.0),
+            (-2.6, 9.0), (-1.6, 0.0),
+        ])
+        .ridged(BRASS)
+        .shaded(1.2),
+        lay(&[
+            (-15.6, -2.4), (-15.6, 2.4), (-18.2, 4.8), (-21.6, 3.2), (-23.0, 0.0), (-21.6, -3.2),
+            (-18.2, -4.8),
+        ])
+        .ridged(BRASS)
+        .shaded(1.2),
+    ]
+}
+
 /// A skull in a tricorne laced with brass, two blades crossed behind it.
 pub fn emblem() -> Vec<Piece> {
     let sockets = || {
         mixed(&[
-            (29.0, 55.0, false), (38.0, 54.0, false), (46.5, 61.0, true), (45.0, 68.0, false),
-            (37.0, 71.0, false), (30.0, 66.0, false),
+            (28.4, 53.0, false), (38.0, 55.0, false), (46.8, 63.0, true), (45.4, 68.6, false),
+            (38.0, 71.4, false), (30.4, 66.6, false),
         ])
         .mirrored()
     };
     let nose = || {
         mixed(&[
-            (50.0, 66.0, true), (54.0, 73.0, false), (55.0, 78.5, false), (50.0, 76.0, true),
-            (45.0, 78.5, false), (46.0, 73.0, false),
+            (50.0, 65.0, true), (54.0, 71.0, false), (55.6, 77.4, false), (50.0, 75.0, true),
+            (44.4, 77.4, false), (46.0, 71.0, false),
         ])
+    };
+    let tooth = |points: &[(f32, f32)], tone: f32| plate(points).domed(2.2, BONE).shaded(tone);
+    let brim = || {
+        mixed(&[
+            (50.0, 51.0, true), (34.5, 45.0, false), (22.5, 43.0, false), (11.3, 37.0, true),
+            (18.2, 25.0, false), (31.1, 18.0, false), (43.1, 21.0, false), (50.0, 30.0, true),
+        ])
+        .mirrored()
     };
     let mut pieces = vec![
         blade((19.0, 82.0), -45.5, 111.0, 8.6).ridged(STEEL),
         blade((81.0, 82.0), -134.5, 111.0, 8.6).ridged(STEEL),
     ];
-    pieces.extend(hilt((19.0, 82.0), -45.5, 0.8));
-    pieces.extend(hilt((81.0, 82.0), -134.5, -0.8));
+    pieces.extend(cutlass_hilt((19.0, 82.0), -45.5, 1.0));
+    pieces.extend(cutlass_hilt((81.0, 82.0), -134.5, -1.0));
     pieces.extend([
+        // The mouth: teeth set in a hard grin, one lost and one gold.
         soft(&[
-            (50.0, 30.0), (68.0, 34.0), (74.0, 50.0), (75.0, 62.0), (71.0, 72.0), (64.0, 77.0),
-            (63.0, 88.0), (58.0, 95.0), (50.0, 96.5), (42.0, 95.0), (37.0, 88.0), (36.0, 77.0),
-            (29.0, 72.0), (25.0, 62.0), (26.0, 50.0), (32.0, 34.0),
+            (33.0, 72.0), (67.0, 72.0), (65.0, 86.0), (58.0, 92.0), (50.0, 94.0), (42.0, 92.0),
+            (35.0, 86.0),
         ])
-        .domed(12.0, BONE)
-        .shaded(0.88),
+        .flat(1.0, DARK),
+        tooth(&[(45.8, 87.8), (49.7, 88.2), (49.5, 95.0), (46.2, 95.0)], 0.78),
+        tooth(&[(50.3, 88.2), (54.2, 87.8), (53.8, 95.0), (50.5, 95.0)], 0.78),
+        tooth(&[(41.4, 87.0), (45.2, 87.8), (45.4, 94.0), (42.0, 93.0)], 0.72),
+        tooth(&[(62.6, 85.4), (59.2, 86.8), (58.4, 92.0), (61.4, 91.0)], 0.66),
+        tooth(&[(37.4, 85.4), (40.8, 86.8), (41.6, 92.0), (38.6, 91.0)], 0.66),
+        tooth(&[(45.4, 76.0), (49.8, 76.0), (49.7, 87.0), (45.8, 86.6)], 0.98),
+        tooth(&[(50.2, 76.0), (54.6, 76.0), (54.2, 86.6), (50.3, 87.0)], 0.98),
+        tooth(&[(40.8, 76.0), (45.0, 76.0), (45.2, 86.5), (41.4, 85.8)], 0.9),
+        plate(&[(55.0, 76.0), (59.2, 76.0), (58.6, 85.8), (54.8, 86.5)]).domed(2.2, BRASS)
+            .shaded(2.2),
+        tooth(&[(36.6, 75.0), (40.4, 75.0), (40.8, 85.5), (37.4, 84.2)], 0.8),
+        tooth(&[(59.6, 75.0), (63.4, 75.0), (62.6, 84.2), (59.2, 85.5)], 0.8),
+        // The jaw, over the roots of the lower ones.
+        mixed(&[
+            (28.0, 64.0, false), (31.0, 80.0, false), (35.6, 91.0, true), (43.0, 97.0, false),
+            (57.0, 97.0, false), (64.4, 91.0, true), (69.0, 80.0, false), (72.0, 64.0, false),
+            (66.0, 74.0, false), (64.0, 86.0, false), (58.6, 91.0, false), (50.0, 91.8, false),
+            (41.4, 91.0, false), (36.0, 86.0, false), (34.0, 74.0, false),
+        ])
+        .domed(4.0, BONE)
+        .shaded(0.78),
+        mixed(&[
+            (50.0, 30.0, false), (68.0, 34.0, false), (74.0, 48.0, false), (73.4, 56.0, false),
+            (75.2, 62.0, false), (72.4, 71.0, false), (65.6, 75.6, true), (63.6, 78.6, false),
+            (50.0, 81.4, false), (36.4, 78.6, false), (34.4, 75.6, true), (27.6, 71.0, false),
+            (24.8, 62.0, false), (26.6, 56.0, false), (26.0, 48.0, false), (32.0, 34.0, false),
+        ])
+        .domed(11.0, BONE)
+        .shaded(0.82),
+        sockets().flat(1.0, DARK),
         sockets().hole(),
         nose().hole(),
-        stroke(&[(26.0, 66.0, 2.2), (32.0, 74.5, 3.4), (40.0, 77.0, 1.2)])
-            .mirrored()
-            .domed(3.4, BONE)
-            .shaded(0.95),
-        stroke(&[(27.0, 54.0, 2.4), (37.0, 51.5, 3.8), (47.5, 60.0, 3.0)])
-            .mirrored()
-            .domed(4.0, BONE)
-            .shaded(0.95),
-        // The teeth, clenched, and one of them gold.
-        stroke(&[(37.5, 86.5, 0.4), (50.0, 88.5, 1.2), (62.5, 86.5, 0.4)]).cut(),
-        [39.5, 44.8, 50.0, 55.2, 60.5]
-            .into_iter()
-            .map(|x| stroke(&[(x, 80.5, 0.3), (x, 87.5, 1.0), (x, 94.0, 0.4)]))
-            .reduce(Shape::and)
-            .expect("there are teeth")
-            .cut(),
-        plate(&[(45.6, 81.5), (49.4, 81.8), (49.2, 87.4), (45.6, 87.0)]).domed(2.0, BRASS),
+        // Cheekbones and brow.
+        mixed(&[
+            (25.0, 58.0, true), (29.0, 66.6, false), (36.0, 72.0, false), (43.0, 73.0, true),
+            (39.8, 76.0, false), (33.4, 77.4, false), (26.6, 70.6, false),
+        ])
+        .mirrored()
+        .domed(3.4, BONE),
+        mixed(&[
+            (25.2, 47.6, false), (36.0, 48.6, false), (45.0, 54.2, false), (50.0, 54.0, true),
+            (50.0, 68.0, true), (46.4, 64.0, false), (38.0, 58.0, false), (25.6, 53.6, true),
+        ])
+        .mirrored()
+        .domed(4.4, BONE)
+        .shaded(0.94),
         // The hat: its crown, then the brim turned up in two flaps that meet in
         // a peak over the brow.
-        oval(50.0, 45.0, 26.0, 12.0).shadow(8.0),
+        brim().moved(1.0, 11.0).shadow(10.0),
         soft(&[
             (50.0, 5.0), (65.0, 8.0), (72.0, 20.0), (74.0, 34.0), (50.0, 38.0), (26.0, 34.0),
             (28.0, 20.0), (35.0, 8.0),
         ])
         .domed(9.0, LEATHER)
         .shaded(0.85),
-        mixed(&[
-            (50.0, 51.0, true), (34.5, 45.0, false), (22.5, 43.0, false), (11.3, 37.0, true),
-            (18.2, 25.0, false), (31.1, 18.0, false), (43.1, 21.0, false), (50.0, 30.0, true),
-        ])
-        .mirrored()
+        brim()
         .domed(7.0, LEATHER)
         .shaded(1.05),
         stroke(&[
@@ -158,9 +224,10 @@ pub fn emblem() -> Vec<Piece> {
             (50.0, 30.0, 2.2),
         ])
         .mirrored()
-        .domed(2.4, BRASS),
+        .ridged(BRASS)
+        .shaded(1.1),
         stroke(&[(50.0, 30.0, 0.4), (50.0, 41.0, 1.0), (50.0, 51.0, 0.4)]).cut(),
-        disc(32.0, 32.0, 7.0).domed(3.0, BRASS),
+        disc(32.0, 32.0, 7.0).ridged(BRASS),
         disc(32.0, 32.0, 3.6).domed(3.0, CLOTH).dyed(MADDER),
     ]);
     pieces

@@ -70,60 +70,89 @@ fn arrow(nock: (f32, f32), tip: (f32, f32), fat: f32, dye: [u8; 3]) -> Vec<Piece
     pieces
 }
 
-/// A bow of two horns drawn to the full, brass at its grip and its tips, and
-/// a bone headed arrow on the string.
+/// A bow of dark horn backed with bone, drawn to the full, forged brass at
+/// its nocks, and a steel headed arrow on the string.
 pub fn emblem() -> Vec<Piece> {
     // Drawn shooting straight up, and leant over to the right.
     let lean = |s: Shape| s.turned(45.0, 50.0, 50.0);
-    let limb = |from: usize| {
-        let knots = [
-            (50.0, 30.0, 6.0), (66.0, 30.0, 8.4), (81.0, 40.0, 7.6), (91.0, 54.0, 5.6),
-            (96.5, 62.5, 4.2), (103.0, 63.0, 2.4),
-        ];
-        stroke(&knots[from..]).mirrored()
-    };
-    let band = |x: f32, y: f32, turn: f32, half: f32| {
-        lean(put(stroke(&[(0.0, -half, 2.2), (0.0, half, 2.2)]), turn, (x, y)).mirrored())
-            .domed(2.2, BRASS)
-    };
-    let ring = |x: f32, y: f32, turn: f32| {
-        put(
-            stroke(&[(-1.0, -7.0, 0.3), (1.0, 0.0, 0.8), (-1.0, 7.0, 0.3)]),
+    let both = |s: Shape| lean(s.mirrored());
+    let cord = [150, 146, 134];
+    let bar = |x: f32, y: f32, turn: f32, half: f32, thick: f32| {
+        both(put(
+            plate(&[(-thick, -half), (thick, -half), (thick, half), (-thick, half)]),
             turn,
             (x, y),
-        )
-        .mirrored()
+        ))
+    };
+    // A turn round the arrow's shaft.
+    let turn = |y: f32, half: f32, thick: f32| {
+        lean(plate(&[
+            (50.0 - half, y - thick), (50.0 + half, y - thick), (50.0 + half, y + thick),
+            (50.0 - half, y + thick),
+        ]))
     };
     let mut pieces = vec![
-        lean(stroke(&[(98.0, 63.0, 1.8), (50.0, 93.0, 1.8)]).mirrored())
-            .domed(1.8, BONE)
-            .shaded(0.8),
-        lean(limb(0)).domed(6.5, BONE).shaded(0.85),
-        lean(ring(74.0, 34.5, 28.0).and(ring(78.0, 37.5, 38.0)).and(ring(88.0, 49.0, 52.0)))
-            .cut(),
-        lean(limb(3)).domed(4.0, BRASS),
-        band(83.0, 42.5, 46.0, 7.6),
-        band(68.5, 31.5, 18.0, 8.8),
-        lean(stroke(&[(33.0, 31.0, 7.0), (50.0, 29.5, 7.0), (67.0, 31.0, 7.0)]))
-            .domed(7.0, LEATHER)
-            .shaded(0.8),
-        lean(
-            stroke(&[(58.5, 20.0, 0.8), (58.5, 39.0, 0.8)])
-                .and(stroke(&[(63.5, 39.0, 0.8), (62.5, 20.0, 0.8)]))
-                .mirrored(),
+        // The string, and the thread it is served with where the arrow sits.
+        both(stroke(&[(98.0, 66.0, 1.1), (50.0, 102.0, 1.1)]))
+            .domed(1.1, CLOTH)
+            .dyed(cord)
+            .shaded(1.2),
+        both(stroke(&[(62.0, 93.1, 1.9), (50.0, 102.0, 1.9)])).domed(1.9, CLOTH).dyed(MADDER),
+        // The limbs: dark horn, and the bone that backs it.
+        both(mixed(&[
+            (48.0, 18.0, true), (66.0, 17.4, false), (82.0, 25.0, false), (93.0, 38.0, false),
+            (99.0, 53.0, true), (88.6, 58.0, true), (81.0, 47.5, false), (72.0, 41.0, false),
+            (62.0, 37.6, false), (48.0, 38.0, true),
+        ]))
+        .domed(4.0, HIDE)
+        .dyed([70, 48, 32]),
+        both(mixed(&[
+            (48.0, 16.0, true), (66.0, 15.4, false), (83.0, 23.0, false), (94.0, 37.0, false),
+            (100.0, 52.0, true), (93.0, 55.5, true), (86.0, 42.5, false), (76.0, 32.5, false),
+            (64.0, 27.5, false), (48.0, 27.5, true),
+        ]))
+        .ridged(BONE),
+        bar(83.8, 36.6, 38.0, 10.8, 2.3).domed(1.4, BRASS),
+        bar(65.6, 26.6, 8.0, 12.4, 2.5).domed(1.4, BRASS),
+        // The nocks, forged and hooked, and the loops of the string on them.
+        both(plate(&[
+            (86.4, 54.0), (99.4, 47.0), (102.4, 56.4), (112.5, 53.0), (108.0, 62.5), (99.5, 67.5),
+            (91.6, 63.0),
+        ]))
+        .ridged(BRASS)
+        .shaded(1.1),
+        both(stroke(&[(97.6, 67.0, 1.2), (101.0, 61.6, 1.3), (101.6, 55.0, 1.0)]))
+            .domed(1.2, CLOTH)
+            .dyed(cord)
+            .shaded(1.2),
+        // The grip.
+        both(plate(&[(50.0, 14.6), (63.6, 15.4), (63.6, 38.4), (50.0, 40.0)]))
+            .domed(4.0, LEATHER)
+            .shaded(0.9),
+        both(
+            stroke(&[(55.4, 12.0, 0.7), (56.6, 42.0, 0.7)])
+                .and(stroke(&[(59.6, 12.0, 0.7), (60.4, 42.0, 0.7)])),
         )
         .cut(),
-        lean(plate(&[
-            (50.0, 18.0), (57.0, 29.0), (50.0, 41.0), (43.0, 29.0),
-        ]))
-        .domed(4.0, BRASS),
+        both(plate(&[(50.0, 13.0), (59.0, 27.5), (50.0, 43.0)])).ridged(BRASS),
     ];
-    let mut on = arrow((13.5, 86.5), (95.0, 5.0), 1.3, GOOSE);
-    on.pop();
-    pieces.extend(on);
+    // The arrow.
+    pieces.extend(flights((16.2, 83.8), -45.0, 1.6, GOOSE));
     pieces.extend([
-        head((95.5, 4.5), -45.0, 1.35).ridged(BONE).shaded(1.05),
-        put(stroke(&[(0.0, -3.4, 2.0), (0.0, 3.4, 2.0)]), -45.0, (74.5, 25.5)).domed(2.0, BRASS),
+        lean(stroke(&[(50.0, 8.0, 3.3), (50.0, 103.0, 3.3)])).domed(3.3, WOOD).shaded(1.25),
+        lean(plate(&[
+            (45.6, 96.0), (54.4, 96.0), (55.0, 107.0), (52.0, 107.0), (50.0, 101.6), (48.0, 107.0),
+            (45.0, 107.0),
+        ]))
+        .domed(1.6, BONE),
+        turn(52.6, 3.7, 1.6).and(turn(47.0, 3.7, 1.0)).domed(1.2, CLOTH).dyed(MADDER).shaded(1.3),
+        lean(plate(&[
+            (50.0, -18.5), (66.0, 13.0), (54.4, 7.6), (54.4, 11.0), (45.6, 11.0), (45.6, 7.6),
+            (34.0, 13.0),
+        ]))
+        .ridged(STEEL)
+        .shaded(1.2),
+        turn(12.0, 4.8, 2.0).domed(1.4, BRASS),
     ]);
     pieces
 }
