@@ -3350,8 +3350,12 @@ once, and leaves the character stronger for some minutes after.
   - The picture is the class's while somebody is being played, dead or
     alive, and the application's own icon at the screens before a run. The
     game sends only the address of `assets/rpc/<class key>.png` in its
-    public repository, which Discord fetches. Those files keep their names
-    and place, since every game already out looks for them there.
+    public repository, which Discord fetches, with `?v=` and a checksum of
+    the pictures after it. Discord keeps a picture by its address, so a
+    redrawn one needs a new address: the checksum is
+    `presence::PICTURES_SUM`, which a test holds to the files. Those files
+    keep their names and place, since every game already out looks for them
+    there.
 - Nothing else is sent, and nothing that says who the player is: no
   character or save name, no seed, no path. Discord's answers are read and
   thrown away.

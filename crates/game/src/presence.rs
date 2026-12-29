@@ -28,6 +28,11 @@ pub const APP_ID: u64 = 1_584_693_609_557_528_658;
 /// files must stay where they are and keep their names.
 const PICTURES: &str = "https://raw.githubusercontent.com/budtoker420/soulink/main/assets/rpc";
 
+/// A checksum of the pictures, put on the end of their addresses. Discord
+/// keeps a picture by its address, so one redrawn under the same name would
+/// go on showing as it was.
+const PICTURES_SUM: &str = "a7fd16ce";
+
 /// Who is being played, as the profile says it: "Lv. 12 Captain Skeleton
 /// Swashbuckler".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,7 +179,7 @@ impl Doing {
         match self {
             Self::Choosing(_) => String::new(),
             Self::Playing { who, .. } | Self::Dead { who, .. } => {
-                format!("{PICTURES}/{}.png", who.class.def().key)
+                format!("{PICTURES}/{}.png?v={PICTURES_SUM}", who.class.def().key)
             }
         }
     }
@@ -414,6 +419,9 @@ mod tests {
             let mut world = World::with_class(Run::at_depth(3, 1), class);
             let playing = Doing::of(&world).activity(None).picture;
             let file = playing.strip_prefix(PICTURES).expect("one of ours");
+            let file = file
+                .strip_suffix(&format!("?v={PICTURES_SUM}"))
+                .expect("with the checksum");
             let here = format!("{}/../../assets/rpc{file}", env!("CARGO_MANIFEST_DIR"));
             assert!(std::path::Path::new(&here).is_file(), "no {file}");
             assert!(file.contains(class.def().key), "{file}");
@@ -423,6 +431,24 @@ mod tests {
             world.session.menu = Some(Menu::Characters);
             assert_eq!(Doing::of(&world).activity(None).picture, "");
         }
+    }
+
+    #[test]
+    fn the_checksum_is_of_the_pictures_as_they_are() {
+        // 32-bit FNV-1a over all of them, one after another.
+        let mut sum: u32 = 0x811c_9dc5;
+        for class in Class::ALL {
+            let key = class.def().key;
+            let file = format!("{}/../../assets/rpc/{key}.png", env!("CARGO_MANIFEST_DIR"));
+            for byte in std::fs::read(&file).expect("the class's picture") {
+                sum = (sum ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+            }
+        }
+        let sum = format!("{sum:08x}");
+        assert_eq!(
+            PICTURES_SUM, sum,
+            "the pictures have changed: set PICTURES_SUM to \"{sum}\""
+        );
     }
 
     #[test]

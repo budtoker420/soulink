@@ -17,6 +17,8 @@ figures quoted are the ones in force when that day's work landed; the spec
   thief's mask. The Ranger's bow and the Swashbuckler's skull are better made.
 - **The campfire and the moon of the two rests** are carved and lit like every
   other mark. They were the last pixel pictures on the HUD.
+- **Discord picks up a redrawn class picture**, where it used to go on showing
+  the old copy it had kept.
 
 ## 0.8.1, pre-alpha (29 December 2026)
 
