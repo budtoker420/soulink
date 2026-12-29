@@ -32,53 +32,91 @@ fn hilt(foot: f32, lay: impl Fn(Shape) -> Shape) -> Vec<Piece> {
     ]
 }
 
-/// A sword standing upright out of an open book, in bone and brass.
+/// A sword laid across a shut tome: leather boards with brass corners and a
+/// brass star, the edges of its leaves showing.
 pub fn emblem() -> Vec<Piece> {
-    vec![
-        // The boards, and their corners.
+    // The tome leans a little one way, and the sword lies well over the other.
+    let tome = |s: Shape| s.turned(-9.0, 50.0, 50.0);
+    let lay = |s: Shape| s.turned(45.0, 50.0, 50.0);
+    let each = |at: &[f32], one: &dyn Fn(f32) -> Shape| {
+        at.iter()
+            .map(|&k| one(k))
+            .reduce(Shape::and)
+            .expect("there are some")
+    };
+    let corner = |y: &dyn Fn(f32) -> f32| {
         plate(&[
-            (3.0, 67.0), (46.0, 73.0), (50.0, 76.0), (54.0, 73.0), (97.0, 67.0), (97.0, 89.0),
-            (56.0, 96.0), (50.0, 99.0), (44.0, 96.0), (3.0, 89.0),
+            (57.0, y(5.2)), (79.6, y(5.2)), (79.6, y(26.0)), (75.0, y(20.0)), (73.5, y(14.4)),
+            (70.0, y(11.2)), (63.0, y(9.6)),
         ])
-        .domed(3.0, BRASS)
-        .shaded(0.8),
-        plate(&[(8.0, 64.0), (50.0, 73.0), (50.0, 94.0), (8.0, 85.0)])
-            .mirrored()
-            .flat(1.0, BONE)
-            .shaded(0.4),
-        stroke(&[(6.0, 80.5, 0.8), (30.0, 84.0, 0.8), (50.0, 90.5, 0.8)])
-            .mirrored()
-            .cut(),
-        // The leaves swell up from the spine and fall away to the edge.
-        mixed(&[
-            (6.0, 61.0, true), (16.0, 53.0, false), (32.0, 53.0, false), (44.0, 59.0, false),
-            (50.0, 67.0, true), (50.0, 89.0, true), (42.0, 82.0, false), (30.0, 77.0, false),
-            (16.0, 76.0, false), (6.0, 80.0, true),
+    };
+    vec![
+        // The back board, the edges of the leaves, and the front board.
+        tome(plate(&[
+            (70.0, 9.4), (82.0, 9.4), (90.0, 18.0), (90.0, 95.6), (29.0, 95.6), (19.0, 85.0),
+        ]))
+        .domed(2.2, LEATHER)
+        .shaded(0.7),
+        tome(plate(&[
+            (70.0, 10.4), (77.0, 10.4), (87.0, 20.4), (87.0, 92.4), (32.0, 92.4), (22.0, 82.4),
+        ]))
+        .flat(0.6, PAPER)
+        .shaded(1.05),
+        tome(each(&[2.4, 4.6, 6.4, 8.4], &|k| {
+            jag(&[(77.0 + k, 10.4 + k, 0.3), (77.0 + k, 82.4 + k, 0.4), (22.0 + k, 82.4 + k, 0.3)])
+        }))
+        .cut(),
+        tome(plate(&[(18.0, 6.6), (78.0, 6.6), (78.0, 84.0), (18.0, 84.0)])).domed(2.6, LEATHER),
+        // The panel sunk in the front board.
+        tome(plate(&[(33.0, 13.6), (71.0, 13.6), (71.0, 77.0), (33.0, 77.0)])).cut(),
+        tome(plate(&[(34.6, 15.2), (69.4, 15.2), (69.4, 75.4), (34.6, 75.4)]))
+            .flat(1.4, LEATHER)
+            .shaded(0.5),
+        // The spine, the cords it is sewn on, and its two caps.
+        tome(
+            stroke(&[(19.5, -4.0, 7.0), (19.5, 94.0, 7.0)])
+                .within(plate(&[(5.0, 7.6), (40.0, 7.6), (40.0, 83.0), (5.0, 83.0)])),
+        )
+        .domed(6.5, LEATHER),
+        tome(each(&[22.0, 38.0, 54.0, 69.0], &|y| stroke(&[(13.0, y, 2.3), (26.0, y, 2.3)])))
+            .domed(2.3, LEATHER)
+            .shaded(1.25),
+        tome(each(&[8.8, 81.6], &|y| stroke(&[(12.6, y, 3.4), (26.4, y, 3.4)])))
+            .domed(2.6, LEATHER)
+            .shaded(1.1),
+        // The star, square to the sword, and the brass at the corners.
+        tome(disc(52.0, 45.0, 14.6).less(disc(52.0, 45.0, 11.6))).domed(1.6, BRASS),
+        tome(
+            plate(&[(52.0, 23.0), (54.6, 36.0), (52.0, 45.0), (49.4, 36.0)])
+                .round(8, 52.0, 45.0)
+                .turned(9.0, 52.0, 45.0),
+        )
+        .ridged(BRASS),
+        tome(corner(&|y| y).and(corner(&|y| 90.6 - y))).domed(2.0, BRASS),
+        // The sword: its shade, the blade and its fuller, and the hilt.
+        lay(plate(&[(50.0, -12.0), (60.0, 4.0), (62.0, 80.0), (40.0, 80.0), (40.0, 4.0)]))
+            .shadow(7.0),
+        lay(plate(&[(50.0, -16.0), (57.0, 0.0), (58.4, 80.0), (41.6, 80.0), (43.0, 0.0)]))
+            .ridged(STEEL)
+            .shaded(1.2),
+        lay(plate(&[(50.0, 8.0), (51.8, 24.0), (52.4, 80.0), (47.6, 80.0), (48.2, 24.0)])).cut(),
+        lay(stroke(&[(50.0, 80.0, 4.2), (50.0, 100.0, 3.6)]))
+            .domed(4.0, LEATHER)
+            .shaded(0.75),
+        lay(each(&[86.5, 90.0, 93.5, 97.0], &|y| {
+            stroke(&[(46.4, y + 1.0, 0.9), (53.6, y - 1.0, 0.9)])
+        }))
+        .domed(0.9, BRASS),
+        lay(plate(&[
+            (50.0, 74.0), (62.0, 75.0), (72.0, 69.0), (77.0, 71.0), (76.0, 77.0), (64.0, 83.0),
+            (50.0, 84.0),
         ])
-        .mirrored()
-        .domed(6.0, BONE)
-        .shaded(0.85),
-        plate(&[(34.0, 48.0), (66.0, 48.0), (62.0, 82.0), (50.0, 91.0), (38.0, 82.0)]).shadow(12.0),
-        stroke(&[(13.0, 62.5, 1.2), (23.0, 60.5, 1.2), (34.0, 63.0, 1.2)])
-            .and(stroke(&[(13.0, 70.5, 1.2), (23.0, 68.5, 1.2), (34.0, 71.0, 1.2)]))
-            .mirrored()
-            .cut(),
-        // The sword, its hilt sunk in the gutter.
-        stroke(&[(50.0, 54.0, 4.6), (50.0, 78.0, 4.2)]).domed(4.0, BRASS).shaded(0.75),
-        stroke(&[(45.0, 65.0, 0.8), (55.0, 63.0, 0.8)])
-            .and(stroke(&[(45.0, 71.0, 0.8), (55.0, 69.0, 0.8)]))
-            .and(stroke(&[(45.0, 77.0, 0.8), (55.0, 75.0, 0.8)]))
-            .cut(),
-        blade(1.0, 53.0, 9.4).ridged(BONE).shaded(1.2),
-        plate(&[(37.0, 24.0), (43.6, 27.0), (37.0, 30.0)]).cut(),
-        jag(&[(60.0, 34.0, 1.6), (56.0, 37.0, 1.0), (54.0, 42.0, 0.3)]).cut(),
-        stroke(&[
-            (24.0, 45.0, 3.4), (35.0, 52.0, 4.4), (50.0, 53.0, 5.6), (65.0, 52.0, 4.4),
-            (76.0, 45.0, 3.4),
-        ])
-        .domed(4.6, BRASS)
-        .shaded(1.15),
-        plate(&[(50.0, 45.0), (57.0, 53.0), (50.0, 61.0), (43.0, 53.0)]).ridged(BRASS),
+        .mirrored())
+        .ridged(BRASS),
+        lay(plate(&[(50.0, 69.0), (57.0, 78.5), (50.0, 88.0), (43.0, 78.5)])).ridged(BRASS),
+        lay(disc(50.0, 105.6, 6.6)).domed(2.6, BRASS),
+        lay(disc(50.0, 105.6, 3.4)).cut(),
+        lay(disc(50.0, 105.6, 2.8)).domed(2.8, BRASS),
     ]
 }
 

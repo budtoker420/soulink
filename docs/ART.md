@@ -438,7 +438,7 @@ off):
   items, so that the two sit together. It has at most one light of its own,
   which means something: ember for stamina, force and heat, red for blood and
   rage, frost for mana and cold, green for venom, sea-green for spirits and
-  the dead. The class emblems are a set, all bone and brass. It names the
+  the dead. The class emblems are a set, led by bone and brass. It names the
   thing, plainly: a battlement for Bulwark, a well for Deep Well, one bold
   shape that is known at the size of a list's row. One not yet in reach is
   the same picture as a single dim silhouette. The two of a pick stand side

@@ -99,48 +99,133 @@ impl Skull {
     }
 }
 
-/// A skull deep in a black cowl, brass along the cowl's edge.
+/// A skull sunk in the shadow of a heavy peaked cowl, the lip of it turned
+/// back thick, and a soul in the brass that clasps it under the jaw.
 pub fn emblem() -> Vec<Piece> {
     let opening = || {
-        soft(&[
-            (50.0, 17.0), (64.0, 22.0), (74.0, 38.0), (75.0, 56.0), (67.0, 76.0), (50.0, 95.0),
-            (33.0, 76.0), (25.0, 56.0), (26.0, 38.0), (36.0, 22.0),
+        mixed(&[
+            (50.0, 15.0, true), (60.0, 23.0, false), (70.0, 36.0, false), (75.0, 52.0, false),
+            (75.0, 70.0, false), (71.0, 86.0, false), (66.0, 100.0, true), (34.0, 100.0, true),
+            (29.0, 86.0, false), (25.0, 70.0, false), (25.0, 52.0, false), (30.0, 36.0, false),
+            (40.0, 23.0, false),
         ])
     };
-    let mut pieces = vec![
+    let sockets = || {
         mixed(&[
-            (47.0, 2.0, true), (62.0, 5.0, false), (80.0, 19.0, false), (89.0, 40.0, false),
-            (89.0, 62.0, false), (97.0, 80.0, false), (95.0, 96.0, true), (76.0, 91.0, false),
-            (50.0, 97.0, true), (24.0, 91.0, false), (5.0, 96.0, true), (3.0, 80.0, false),
-            (11.0, 62.0, false), (11.0, 40.0, false), (20.0, 19.0, false), (34.0, 8.0, false),
-        ])
-        .domed(12.0, CLOTH)
-        .dyed(SHROUD),
-        // It hangs in folds.
-        stroke(&[(78.0, 24.0, 0.3), (83.0, 48.0, 2.6), (81.0, 70.0, 3.2), (88.0, 94.0, 4.0)])
-            .and(stroke(&[(76.0, 66.0, 0.3), (73.0, 80.0, 2.6), (70.0, 95.0, 3.2)]))
-            .mirrored()
-            .ridged(CLOTH)
-            .dyed(SHROUD)
-            .shaded(1.1)
-            .inlaid(),
-        opening().flat(1.0, DARK),
-    ];
-    pieces.extend(
-        Skull { at: (50.0, 52.0), size: 48.0, lean: 0.0, jaw: Some(1.0), tone: 1.05, eyes: None }
-            .pieces(),
-    );
-    pieces.extend([
-        oval(50.0, 14.0, 34.0, 27.0).within(opening()).shadow(14.0),
-        stroke(&[
-            (50.0, 95.0, 1.0), (34.0, 78.0, 2.6), (24.0, 57.0, 3.0), (25.0, 38.0, 3.2),
-            (35.0, 21.0, 3.4), (50.0, 14.0, 4.0),
+            (30.4, 49.0, false), (38.6, 49.4, false), (47.0, 55.6, true), (46.0, 62.0, false),
+            (39.4, 65.6, false), (32.4, 61.6, false),
         ])
         .mirrored()
-        .domed(3.4, BRASS),
-        plate(&[(50.0, 5.0), (56.0, 15.0), (50.0, 28.0), (44.0, 15.0)]).ridged(BRASS).shaded(1.3),
-    ]);
-    pieces
+    };
+    let nose = || {
+        mixed(&[
+            (50.0, 59.0, true), (53.8, 65.0, false), (55.6, 71.4, false), (50.0, 69.0, true),
+            (44.4, 71.4, false), (46.2, 65.0, false),
+        ])
+    };
+    let mantle = || {
+        soft(&[
+            (50.0, 36.0), (80.0, 51.0), (92.0, 64.0), (97.5, 82.0), (98.5, 104.0), (1.5, 104.0),
+            (2.5, 82.0), (8.0, 64.0), (20.0, 51.0),
+        ])
+        .within(plate(&[
+            (0.0, 0.0), (100.0, 0.0), (100.0, 90.0), (93.0, 94.5), (90.0, 92.5), (85.0, 95.0),
+            (76.0, 98.5), (72.0, 95.5), (50.0, 99.0), (30.0, 95.0), (22.0, 98.5), (16.0, 94.0),
+            (9.0, 96.0), (6.0, 92.0), (0.0, 94.0),
+        ]))
+    };
+    let fold = |knots: &[(f32, f32, f32)], tone: f32| {
+        stroke(knots).mirrored().ridged(CLOTH).dyed(SHROUD).shaded(tone)
+    };
+    let tooth = |points: &[(f32, f32)], tone: f32| {
+        plate(points).mirrored().domed(2.4, BONE).shaded(tone)
+    };
+    vec![
+        // The mantle on its shoulders, in folds down to a ragged hem.
+        mantle().domed(6.0, CLOTH).dyed(SHROUD).shaded(0.72),
+        fold(&[(81.0, 56.0, 0.4), (89.0, 70.0, 3.6), (91.5, 86.0, 5.2), (92.0, 108.0, 6.0)], 1.0)
+            .inlaid(),
+        fold(&[(72.0, 80.0, 2.0), (75.0, 91.0, 4.4), (78.0, 108.0, 6.4)], 1.0).inlaid(),
+        opening().less(plate(&[(0.0, 74.0), (50.0, 91.0), (100.0, 74.0), (100.0, 110.0),
+            (0.0, 110.0)])).flat(1.0, DARK),
+        fold(&[(22.0, 75.0, 2.6), (36.0, 85.0, 3.0), (50.0, 90.0, 3.2)], 0.8),
+        // The jaw, hung a little open.
+        mixed(&[
+            (30.6, 60.0, false), (33.4, 76.0, false), (38.0, 86.0, true), (45.0, 90.0, false),
+            (55.0, 90.0, false), (62.0, 86.0, true), (66.6, 76.0, false), (69.4, 60.0, false),
+            (62.6, 72.0, false), (61.4, 81.0, true), (50.0, 79.4, false), (38.6, 81.0, true),
+            (37.4, 72.0, false),
+        ])
+        .domed(4.4, BONE)
+        .shaded(0.66),
+        [2.3, 6.6, 10.2]
+            .into_iter()
+            .map(|x| stroke(&[(50.0 + x, 78.0, 0.6), (50.0 + x * 0.94, 84.6, 0.3)]).mirrored())
+            .reduce(Shape::and)
+            .expect("there are teeth")
+            .cut(),
+        // The upper teeth, set up into the skull.
+        tooth(&[(45.2, 68.0), (49.8, 68.0), (49.6, 78.0), (45.7, 78.2)], 0.92),
+        tooth(&[(41.0, 68.0), (45.0, 68.0), (45.1, 78.2), (41.8, 78.6)], 0.84),
+        tooth(&[(37.4, 67.0), (40.8, 67.0), (41.2, 78.6), (39.0, 79.0)], 0.74),
+        mixed(&[
+            (50.0, 22.0, false), (62.0, 26.0, false), (70.0, 37.0, false), (70.0, 48.0, false),
+            (72.0, 56.0, false), (69.0, 65.0, false), (63.0, 69.0, true), (61.4, 73.0, false),
+            (50.0, 74.4, false), (38.6, 73.0, false), (37.0, 69.0, true), (31.0, 65.0, false),
+            (28.0, 56.0, false), (30.0, 48.0, false), (30.0, 37.0, false), (38.0, 26.0, false),
+        ])
+        .domed(12.0, BONE)
+        .shaded(0.72),
+        sockets().flat(1.0, DARK),
+        sockets().hole(),
+        nose().hole(),
+        // Cheekbones and a heavy brow.
+        mixed(&[
+            (28.0, 53.0, true), (31.6, 61.0, false), (37.6, 66.0, false), (43.4, 66.4, true),
+            (40.6, 69.6, false), (35.0, 71.6, false), (29.0, 65.0, false),
+        ])
+        .mirrored()
+        .domed(3.4, BONE)
+        .shaded(0.95),
+        mixed(&[
+            (28.6, 44.6, false), (38.0, 43.0, false), (46.0, 47.6, false), (50.0, 47.0, true),
+            (50.0, 61.0, true), (47.0, 57.4, false), (39.4, 52.4, false), (28.6, 51.4, true),
+        ])
+        .mirrored()
+        .domed(4.6, BONE)
+        .shaded(0.92),
+        // The cowl's shade.
+        oval(50.0, 45.0, 42.0, 50.0).less(oval(51.0, 86.0, 27.0, 40.0)).shadow(15.0),
+        // The cowl itself, over it all.
+        mixed(&[
+            (50.0, 1.0, true), (59.0, 8.0, false), (74.0, 20.0, false), (84.0, 37.0, false),
+            (88.0, 56.0, false), (86.0, 71.0, false), (74.0, 86.0, true), (26.0, 86.0, true),
+            (14.0, 72.0, false), (12.0, 56.0, false), (16.0, 37.0, false), (26.0, 20.0, false),
+            (41.0, 8.0, false),
+        ])
+        .less(opening())
+        .domed(9.0, CLOTH)
+        .dyed(SHROUD)
+        .shaded(0.95),
+        // A broad fold, and the lip turned back.
+        fold(&[(60.0, 11.0, 0.3), (77.0, 29.0, 3.4), (84.0, 50.0, 5.0), (82.0, 68.0, 4.6),
+            (74.0, 83.0, 1.4)], 1.1)
+        .inlaid(),
+        fold(&[(50.0, 11.0, 4.8), (62.0, 20.0, 5.2), (73.0, 36.0, 5.4), (78.0, 53.0, 5.6),
+            (77.4, 69.0, 5.0), (73.0, 83.0, 3.0)], 1.45),
+        // The clasp, and the chain it hangs by.
+        [0.0, 1.0, 2.0, 3.0, 4.0]
+            .into_iter()
+            .map(|i| put(oval(0.0, 0.0, 2.6, 1.7), 25.0, (28.0 + i * 4.2, 83.0 + i * 1.96)))
+            .reduce(Shape::and)
+            .expect("there are links")
+            .mirrored()
+            .domed(1.6, BRASS),
+        disc(25.6, 81.0, 4.6).mirrored().domed(2.0, BRASS),
+        disc(25.6, 81.0, 2.4).mirrored().domed(2.4, BRASS).shaded(1.2),
+        plate(&[(50.0, 85.6), (56.4, 92.0), (50.0, 99.0), (43.6, 92.0)]).ridged(BRASS).shaded(1.2),
+        plate(&[(50.0, 89.0), (53.0, 92.0), (50.0, 95.4), (47.0, 92.0)]).lit(SOUL).shaded(0.8),
+    ]
 }
 
 /// A leaning headstone under hoarfrost, ice hung from its shoulders and the

@@ -6,91 +6,110 @@ use crate::relief::*;
 /// Skin that has been out in all weathers.
 const FLESH: [u8; 3] = [134, 93, 67];
 
-/// A fist of bone held up, its wrist bound in brass.
+/// A fist of old bone held up in a ring of brass prayer beads, its wrist bound
+/// in leather.
 pub fn emblem() -> Vec<Piece> {
-    let lean = |s: Shape| s.turned(-7.0, 50.0, 60.0);
-    let mut pieces = vec![
-        lean(stroke(&[(51.0, 66.0, 13.0), (51.0, 80.0, 12.5), (51.0, 82.0, 13.0)]))
-            .domed(10.0, BONE)
-            .shaded(0.6),
-        // The hand behind the fingers.
-        lean(soft(&[
-            (24.0, 22.0), (48.0, 12.0), (74.0, 20.0), (82.0, 42.0), (77.0, 62.0), (66.0, 75.0),
-            (38.0, 76.0), (24.0, 62.0), (19.0, 42.0),
-        ]))
-        .domed(9.0, BONE)
-        .shaded(0.55),
-        // The heel of the hand.
-        lean(soft(&[
-            (54.0, 49.0), (70.0, 47.0), (80.0, 50.0), (77.0, 63.0), (68.0, 74.0), (54.0, 75.0),
-            (48.0, 64.0),
-        ]))
-        .domed(9.0, BONE)
-        .shaded(0.8),
-        lean(stroke(&[(79.0, 53.0, 0.3), (68.0, 56.0, 1.0), (57.0, 53.0, 0.3)])).cut(),
-    ];
-    // Little finger first, each lying over the last.
-    for (x, top, foot, half) in [
-        (74.5, 23.0, 46.0, 7.0),
-        (61.5, 14.5, 49.0, 8.0),
-        (46.0, 11.5, 50.0, 8.6),
-        (29.5, 16.5, 48.0, 8.4),
+    let cord = arc(50.0, 48.0, 40.5, (0.0, 1.3), 1.3, (360.0, 1.3));
+    let mut pieces = vec![cord.domed(1.0, LEATHER)];
+    for i in 0..16 {
+        let (sin, cos) = (i as f32 * 22.5 + 11.25).to_radians().sin_cos();
+        pieces.push(disc(50.0 + 40.5 * cos, 48.0 + 40.5 * sin, 7.0).domed(6.0, BRASS).shaded(0.75));
+    }
+    let bone = |points: &[(f32, f32)], round: f32, tone: f32| {
+        soft(points).domed(round, BONE).shaded(tone)
+    };
+    pieces.extend([
+        plate(&[(33.0, 74.0), (67.0, 74.0), (67.0, 93.0), (33.0, 93.0)])
+            .domed(9.0, LEATHER)
+            .shaded(0.5),
+        // The hand behind the fingers, in their shadow.
+        soft(&[
+            (22.0, 34.0), (34.0, 24.0), (52.0, 20.0), (72.0, 26.0), (80.0, 40.0), (78.0, 60.0),
+            (67.0, 76.0), (34.0, 78.0), (23.0, 64.0),
+        ])
+        .domed(5.0, BONE)
+        .shaded(0.25),
+    ]);
+    // Little finger first. They fan out of the palm, each shut over at its
+    // middle joint, which takes the light, and its tip pressed into the palm.
+    for (x, top, half, lean) in [
+        (71.6, 23.0, 7.4, 7.0),
+        (58.8, 15.0, 8.0, 3.0),
+        (43.8, 12.0, 8.6, -1.5),
+        (28.6, 16.0, 8.4, -6.0),
     ] {
+        let finger = |s: Shape| s.turned(lean, x, 54.0);
+        let joint = top + 23.0;
         pieces.extend([
-            lean(stroke(&[
-                (x + 0.6, top + 16.0, half - 0.4),
-                (x + 0.4, foot - 8.0, half - 0.6),
-                (x, foot, half - 2.0),
+            finger(mixed(&[
+                (x - half + 1.0, joint - 2.0, false), (x + half - 1.0, joint - 2.0, false),
+                (x + half - 1.0, joint + 10.0, false), (x + 3.0, joint + 17.0, false),
+                (x - 3.0, joint + 17.0, false), (x - half + 1.0, joint + 10.0, false),
             ]))
-            .domed(6.5, BONE)
+            .domed(6.0, BONE)
             .shaded(0.62),
-            lean(plate(&[
-                (x - half + 3.4, top - 4.0), (x + half - 3.4, top - 4.0), (x + half, top + 1.0),
-                (x + half - 0.6, top + 14.0), (x + half - 3.0, top + 18.0),
-                (x - half + 3.0, top + 18.0), (x - half + 0.6, top + 14.0), (x - half, top + 1.0),
+            finger(mixed(&[
+                (x - half + 3.0, top + 0.8, false), (x + half - 3.0, top + 0.8, false),
+                (x + half, top + 5.0, false), (x + half - 0.2, top + 14.0, false),
+                (x + half - 1.0, joint, false), (x + half - 3.4, joint + 2.6, false),
+                (x - half + 3.4, joint + 2.6, false), (x - half + 1.0, joint, false),
+                (x - half + 0.2, top + 14.0, false), (x - half, top + 5.0, false),
             ]))
-            .domed(5.5, BONE),
+            .domed(6.4, BONE)
+            .shaded(1.04),
+            finger(stroke(&[
+                (x - half + 2.0, joint - 3.4, 0.3), (x, joint - 2.6, 0.8),
+                (x + half - 2.0, joint - 3.4, 0.3),
+            ]))
+            .cut(),
         ]);
     }
     pieces.extend([
-        lean(
-            stroke(&[(37.6, 13.0, 1.2), (37.8, 46.0, 1.4)])
-                .and(stroke(&[(54.0, 12.0, 1.2), (54.0, 48.0, 1.4)]))
-                .and(stroke(&[(68.4, 20.0, 1.2), (68.0, 50.0, 1.2)])),
-        )
-        .cut(),
-        // The thumb, shut across them.
-        lean(stroke(&[
-            (33.0, 70.0, 9.0), (25.0, 58.0, 9.4), (32.0, 46.0, 8.0),
-        ]))
-        .domed(8.0, BONE)
-        .shaded(0.8),
-        lean(stroke(&[(30.0, 47.5, 7.8), (43.0, 43.0, 7.6), (57.0, 44.5, 5.6)]))
-            .domed(6.0, BONE)
-            .shaded(1.1),
-        lean(stroke(&[(28.0, 39.0, 0.4), (33.5, 47.0, 1.1), (34.0, 56.0, 0.3)])).cut(),
-        lean(soft(&[(53.0, 40.6), (59.0, 40.8), (61.5, 44.4), (58.0, 47.0), (53.0, 46.4)]))
-            .flat(1.4, BONE)
+        // The heel of the hand, on the little finger's side.
+        bone(&[
+            (58.0, 60.0), (68.0, 56.0), (79.0, 53.0), (78.0, 64.0), (69.0, 77.0), (56.0, 80.0),
+            (50.0, 70.0),
+        ], 8.0, 0.8),
+        // The ball of the thumb, then the thumb bent across the fingers.
+        bone(&[
+            (18.0, 50.0), (32.0, 50.0), (46.0, 58.0), (54.0, 69.0), (50.0, 80.0), (34.0, 79.0),
+            (22.0, 68.0),
+        ], 9.0, 0.84),
+        oval(44.0, 57.0, 24.0, 5.0).shadow(8.0),
+        mixed(&[
+            (17.4, 52.0, false), (18.6, 44.0, false), (26.0, 38.6, false), (36.0, 37.4, false),
+            (43.0, 40.0, false), (43.0, 53.0, false), (34.0, 54.6, false), (27.0, 57.0, false),
+            (21.0, 57.0, false),
+        ])
+        .domed(7.0, BONE),
+        mixed(&[
+            (36.0, 38.6, false), (44.0, 37.6, false), (55.0, 40.0, false), (64.0, 44.0, false),
+            (68.0, 49.0, false), (65.0, 54.0, false), (56.0, 55.4, false), (44.0, 54.0, false),
+            (36.0, 52.0, false), (33.6, 45.0, false),
+        ])
+        .domed(6.4, BONE)
+        .shaded(1.12),
+        // Its joint, and its nail.
+        stroke(&[(38.6, 39.0, 0.3), (37.0, 45.0, 1.0), (38.6, 51.4, 0.3)]).cut(),
+        stroke(&[(42.4, 40.4, 0.2), (41.2, 45.0, 0.7), (42.2, 49.6, 0.2)]).cut(),
+        soft(&[(55.4, 41.8), (62.0, 44.4), (65.0, 48.0), (61.6, 49.8), (55.4, 48.6)]).cut(),
+        soft(&[(56.0, 42.6), (61.6, 45.0), (64.0, 48.0), (61.2, 49.0), (56.0, 47.8)])
+            .flat(1.0, BONE)
             .shaded(1.2),
-        // Old cracks.
-        lean(stroke(&[
-            (43.0, 5.0, 1.6), (45.0, 13.0, 1.2), (42.0, 19.0, 1.0), (45.0, 27.0, 0.2),
-        ]))
-        .cut(),
-        lean(stroke(&[(78.0, 60.0, 1.4), (70.0, 63.0, 1.0), (65.0, 70.0, 0.2)])).cut(),
+        // An old break.
+        jag(&[(48.0, 12.0, 1.5), (45.4, 18.0, 1.2), (48.4, 23.0, 0.9), (46.6, 30.0, 0.2)]).cut(),
+        jag(&[(74.0, 74.0, 1.2), (68.0, 68.0, 0.9), (69.0, 63.0, 0.2)]).cut(),
     ]);
-    // The binding, wound from the arm up, and its loose end.
-    pieces.push(
-        lean(plate(&[(62.0, 78.0), (76.0, 82.0), (85.0, 94.0), (76.0, 92.0), (71.0, 96.0)]))
-            .flat(1.6, BRASS)
-            .shaded(0.7),
-    );
-    for (y, half) in [(91.0, 16.0), (83.0, 14.6), (75.0, 14.0)] {
+    // The binding, wound up the wrist, each turn over the last.
+    for (y, slant) in [(92.0, 2.0), (84.0, -2.0), (76.0, 2.0)] {
         pieces.push(
-            lean(stroke(&[
-                (51.0 - half, y - 2.0, 4.2), (51.0, y + 1.6, 4.6), (51.0 + half, y - 3.0, 4.2),
-            ]))
-            .domed(2.0, BRASS),
+            mixed(&[
+                (31.0, y - 5.4 + slant, true), (50.0, y - 3.4, false),
+                (69.0, y - 5.4 - slant, true), (69.0, y + 3.6 - slant, true),
+                (50.0, y + 5.6, false), (31.0, y + 3.6 + slant, true),
+            ])
+            .domed(2.4, LEATHER)
+            .shaded(1.1),
         );
     }
     pieces
