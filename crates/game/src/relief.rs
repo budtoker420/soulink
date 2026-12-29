@@ -14,10 +14,7 @@ use engine::{
     glam::{Vec2, Vec3},
 };
 
-use crate::{
-    doll::{outline, outside},
-    icon_sheet::{EDGE, FILL, FILL_DIR, KEY, KEY_DIR, SHADE, linear, srgb8},
-};
+use crate::icon_sheet::{EDGE, FILL, FILL_DIR, KEY, KEY_DIR, SHADE, linear, srgb8};
 
 /// Units across the square everything is drawn in.
 pub const SIDE: f32 = 100.0;
@@ -26,6 +23,8 @@ const FINE: u32 = 2;
 /// How far outside a shape it still does anything: its shadow and its glow.
 const REACH: f32 = 14.0;
 const FAR: f32 = 1e3;
+/// How far towards the fire a thing stands that shades a point, each way.
+const SHADE_OFF: f32 = 2.4;
 
 /// How the surface of a finish is broken up.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -108,6 +107,61 @@ pub struct Shape(Within);
 
 fn v(p: (f32, f32)) -> Vec2 {
     Vec2::new(p.0, p.1)
+}
+
+/// The outline through `knots`, as short straight lines. A knot
+/// marked turns a corner.
+fn outline(knots: &[(f32, f32, bool)]) -> Vec<Vec2> {
+    const STEPS: usize = 6;
+    let n = knots.len();
+    let knot = |i: usize| {
+        let (x, y, corner) = knots[i % n];
+        (Vec2::new(x, y), corner)
+    };
+    let mut points = Vec::with_capacity(n * STEPS);
+    for i in 0..n {
+        let ((before, _), (a, a_corner)) = (knot(i + n - 1), knot(i));
+        let ((b, b_corner), (after, _)) = (knot(i + 1), knot(i + 2));
+        // Straight away from a corner; elsewhere the way its neighbours lie.
+        let straight = (b - a) * 0.8;
+        let out = if a_corner {
+            straight
+        } else {
+            (b - before) / 2.0
+        };
+        let into = if b_corner {
+            straight
+        } else {
+            (after - a) / 2.0
+        };
+        points.extend((0..STEPS).map(|s| {
+            let t = s as f32 / STEPS as f32;
+            let (t2, t3) = (t * t, t * t * t);
+            a * (2.0 * t3 - 3.0 * t2 + 1.0)
+                + out * (t3 - 2.0 * t2 + t)
+                + b * (3.0 * t2 - 2.0 * t3)
+                + into * (t3 - t2)
+        }));
+    }
+    points
+}
+
+/// How far `p` is outside `outline`, in units; inside it is below 0.
+fn outside(outline: &[Vec2], p: Vec2) -> f32 {
+    let mut nearest = f32::MAX;
+    let mut inside = false;
+    let mut a = outline[outline.len() - 1];
+    for &b in outline {
+        let (side, to) = (b - a, p - a);
+        let along = (to.dot(side) / side.length_squared().max(1e-9)).clamp(0.0, 1.0);
+        nearest = nearest.min((to - side * along).length_squared());
+        if (a.y <= p.y) != (b.y <= p.y) && p.x < a.x + to.y / side.y * side.x {
+            inside = !inside;
+        }
+        a = b;
+    }
+    let d = nearest.sqrt();
+    if inside { -d } else { d }
 }
 
 /// A round of radius `r`.
@@ -500,9 +554,39 @@ impl Grain {
 /// `pieces` as a picture `size` pixels square, `margin` of them left clear
 /// round the square they are drawn in.
 pub fn carve(pieces: &[Piece], size: u32, margin: f32) -> Image {
-    let n = (size * FINE) as usize;
     let unit = SIDE / ((size as f32 - 2.0 * margin) * FINE as f32);
-    let at = |i: usize| (i as f32 + 0.5 - margin * FINE as f32) * unit;
+    let ground = lay(
+        pieces,
+        (size * FINE) as usize,
+        unit,
+        [-margin * FINE as f32; 2],
+    );
+    develop(&ground, size, FINE, |x, y| {
+        // How near the end of the tile.
+        let end = x.min(y).min(size - 1 - x).min(size - 1 - y) as f32;
+        (y as f32 / size as f32, ease(0.5, margin.max(1.0), end))
+    })
+}
+
+/// One tile, `size` pixels square, of a picture too big to be one: the
+/// picture is `side` units a side at `unit` units to a pixel, and the tile
+/// begins at pixel `from` of it. Tiles that overlap agree where they do.
+pub fn carve_part(pieces: &[Piece], side: f32, unit: f32, size: u32, from: [i32; 2]) -> Image {
+    // Carved with some of its neighbours, whose shade falls on it.
+    let more = (SHADE_OFF / unit) as u32 + 2;
+    let whole = size + 2 * more;
+    let first = from.map(|v| (v - more as i32) as f32);
+    let ground = lay(pieces, whole as usize, unit, first);
+    let picture = develop(&ground, whole, 1, |_, y| {
+        ((first[1] + y as f32) * unit / side, 1.0)
+    });
+    Image::from_fn(size, size, |x, y| picture.get(x + more, y + more))
+}
+
+/// `pieces` laid one over another, on `n` samples each way `unit` units
+/// apart, the first of them at `from`.
+fn lay(pieces: &[Piece], n: usize, unit: f32, from: [f32; 2]) -> Vec<Laid> {
+    let at = |x: usize, y: usize| (Vec2::new(x as f32, y as f32) + 0.5 + Vec2::from(from)) * unit;
     let mut ground = vec![
         Laid {
             colour: Vec3::ZERO,
@@ -529,33 +613,28 @@ pub fn carve(pieces: &[Piece], size: u32, margin: f32) -> Image {
                         side(x, (y + 1).min(n - 1)) - side(x, y.saturating_sub(1)),
                     ) / (2.0 * unit);
                     // What stands towards the fire throws its shade here.
-                    let off = (2.4 / unit) as usize;
+                    let off = (SHADE_OFF / unit) as usize;
                     let shaded = side(x.saturating_sub(off), y.saturating_sub(off));
-                    let p = Vec2::new(at(x), at(y));
-                    piece.lay(&mut ground[y * n + x], p, d, uphill, shaded, unit);
+                    piece.lay(&mut ground[y * n + x], at(x, y), d, uphill, shaded, unit);
                 }
             }
         }
     }
-    develop(&ground, size, margin)
+    ground
 }
 
 /// How far every sample is outside `piece`, whole blocks well clear of it
 /// passed over.
-fn measure(piece: &Piece, far: &mut [f32], n: usize, at: impl Fn(usize) -> f32, unit: f32) {
+fn measure(piece: &Piece, far: &mut [f32], n: usize, at: impl Fn(usize, usize) -> Vec2, unit: f32) {
     const BLOCK: usize = 8;
     let clear = REACH + BLOCK as f32 * unit;
     for by in (0..n).step_by(BLOCK) {
         for bx in (0..n).step_by(BLOCK) {
-            let middle = Vec2::new(at(bx + BLOCK / 2), at(by + BLOCK / 2));
+            let middle = at(bx + BLOCK / 2, by + BLOCK / 2);
             let skip = (piece.shape.0)(middle) > clear;
             for y in by..(by + BLOCK).min(n) {
                 for x in bx..(bx + BLOCK).min(n) {
-                    far[y * n + x] = if skip {
-                        FAR
-                    } else {
-                        (piece.shape.0)(Vec2::new(at(x), at(y)))
-                    };
+                    far[y * n + x] = if skip { FAR } else { (piece.shape.0)(at(x, y)) };
                 }
             }
         }
@@ -662,21 +741,21 @@ impl Piece {
 }
 
 /// The finished picture: every sample lit, then averaged, with a soft dark
-/// edge round what is solid and the glow of what is lit outside that.
-fn develop(ground: &[Laid], size: u32, margin: f32) -> Image {
-    let n = size * FINE;
+/// edge round what is solid and the glow of what is lit outside that. There
+/// are `fine` samples across a pixel. `place` tells of a pixel how far down
+/// the picture it is, and how much of that edge it may have.
+fn develop(ground: &[Laid], size: u32, fine: u32, place: impl Fn(u32, u32) -> (f32, f32)) -> Image {
+    let n = size * fine;
     let key_dir = Vec3::new(KEY_DIR.x, -KEY_DIR.y, KEY_DIR.z).normalize();
     let fill_dir = Vec3::new(FILL_DIR.x, -FILL_DIR.y, FILL_DIR.z).normalize();
     let half = (key_dir + Vec3::Z).normalize();
     let dark = rgb(EDGE);
     Image::from_fn(size, size, |px, py| {
         let (mut sum, mut total) = (Vec3::ZERO, 0.0f32);
-        // How far down the picture, and how near the end of the tile.
-        let fall = 0.98 - 0.4 * py as f32 / size as f32;
-        let end = px.min(py).min(size - 1 - px).min(size - 1 - py) as f32;
-        let inside = ease(0.5, margin.max(1.0), end);
-        for i in 0..FINE * FINE {
-            let s = &ground[((py * FINE + i / FINE) * n + px * FINE + i % FINE) as usize];
+        let (down, inside) = place(px, py);
+        let fall = 0.98 - 0.4 * down;
+        for i in 0..fine * fine {
+            let s = &ground[((py * fine + i / fine) * n + px * fine + i % fine) as usize];
             let normal = Vec3::new(-s.slope.x, -s.slope.y, 1.0).normalize();
             let key = normal.dot(key_dir).max(0.0);
             let fill = normal.dot(fill_dir).max(0.0);
@@ -699,7 +778,7 @@ fn develop(ground: &[Laid], size: u32, margin: f32) -> Image {
             return [EDGE[0], EDGE[1], EDGE[2], 0];
         }
         let c = sum / total;
-        let alpha = (total / (FINE * FINE) as f32 * 255.0).round() as u8;
+        let alpha = (total / (fine * fine) as f32 * 255.0).round() as u8;
         [srgb8(c.x), srgb8(c.y), srgb8(c.z), alpha]
     })
 }

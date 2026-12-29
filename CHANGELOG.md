@@ -17,6 +17,9 @@ figures quoted are the ones in force when that day's work landed; the spec
   thief's mask. The Ranger's bow and the Swashbuckler's skull are better made.
 - **The campfire and the moon of the two rests** are carved and lit like every
   other mark. They were the last pixel pictures on the HUD.
+- **The inventory's figure is made anew**, from the bones out: a wayfarer in a
+  blue cowl and cloak with leather gloves, belt and boots, carved and lit like
+  the emblems, where there was a flat blue shape.
 - **Discord picks up a redrawn class picture**, where it used to go on showing
   the old copy it had kept.
 - **Starting the game no longer makes the whole PC stutter**, sound and all. It

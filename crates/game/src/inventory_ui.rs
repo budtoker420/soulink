@@ -7,7 +7,7 @@
 //! and the class's passive). Points earned by levelling are spent on
 //! the attribute tiles: each shows a "+" button while there are any, and the
 //! keyboard selection can then reach the tiles too. Right half: the paper
-//! doll (a plain cloaked figure, [`crate::doll`]) with every equipment slot
+//! doll (a cloaked figure, [`crate::doll`]) with every equipment slot
 //! laid over the part of the body it is worn on, and the backpack. Along
 //! the bottom: the belt, and a bar with the mouse and key hints, which gives
 //! way to what an attribute, the armour or a skill pointed at does.

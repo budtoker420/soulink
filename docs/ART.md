@@ -428,10 +428,14 @@ off):
   item's rarity colour and nothing else does, but for a waystone's rune,
   which is lit with a portal's light. An empty slot shows what belongs
   there as the same picture in one dim tone.
-- The inventory's paper doll is a plain cloaked figure in flat blue cloth
-  with a thin gold line round it, one arm held out. It is the same whoever
-  the hero is and whatever is worn. The equipment cells lie over the part
-  of the body each is for, and an empty one lets the figure show through.
+- The inventory's paper doll is a wayfarer in blue, carved and lit like the
+  marks below: a deep cowl with nobody seen in it, a pleated mantle, a cloak
+  blown to one side, a tunic and hose, with plain dark leather gloves, belt
+  and boots and a little dull brass. One fist is raised to hold what the main
+  hand holds, the other hand hangs open. It is the same whoever the hero is
+  and whatever is worn, and darker than the things laid over it. The
+  equipment cells lie over the part of the body each is for, and an empty one
+  lets the figure show through.
 - A perk, a trait, a passive or a race is marked by a sigil, and a class by an
   emblem: a small thing carved in relief out of worn steel, tarnished brass,
   old bone, hide, wood and stone, and lit by the same fire as the pictures of
