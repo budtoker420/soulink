@@ -6,6 +6,15 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
+## Unreleased
+
+### 29 December 2026
+
+- **The Monk, Necromancer and Apprentice emblems are redrawn**, to stand level
+  with the other five, and their pictures on Discord with them.
+- **The campfire and the moon of the two rests** are carved and lit like every
+  other mark. They were the last pixel pictures on the HUD.
+
 ## 0.8.1, pre-alpha (29 December 2026)
 
 The eleventh release, and still a pre-alpha. It is a small one: those who
