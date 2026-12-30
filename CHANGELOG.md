@@ -8,6 +8,25 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ## Unreleased
 
+### 30 December 2026
+
+#### Gear
+
+- **Seven new enchants**, each tied to what the classes already do. Rending
+  makes the staggered bleed, Brittle breaks the footing of the chilled, and
+  Rimed chills whoever strikes you. Practised puts an edge on the blow after a
+  skill, Bracing turns a potion into a ward, Defiant hits harder behind a ward,
+  and Pack sends your raised or your deckhand at the staggered.
+- **Seven old ones are modifiers now**, since they always counted and answered
+  nothing: Runed (magic on hit), Sundering (impact), Ironhand (hardened hands),
+  Muffled (quiet), Mending (potions), Gilded (coin) and Scholar (experience).
+  Gear you already have keeps its name and its powers.
+- **Two new modifiers**: mana recovery and guard. The one for poison now counts
+  for bleeding too.
+- **Loot looks at your character, not only your class**: your trait, race, the
+  Apprentice's weapon and what you have trained. A line that could never do
+  anything for you is no longer made.
+
 ### 29 December 2026
 
 - **Seven of the eight class emblems are redrawn**, all but the Barbarian's, and

@@ -31,18 +31,19 @@ with several of each is one the player finds.
 
 | State | Made by | Cashed in by | Room for more |
 |---|---|---|---|
-| Staggered | Sundering, a parry, War Cry, heavy blows, Feint, Opening Move, Dirty Fighting, Deep Freeze, Showstopper, an Orc's Blood Up | Cruel, the stagger bonus, Drumbeat, Executioner, Measured Blow, Long Wind, Festering | None: this is the model |
-| Unaware | Smoke Bomb, Shadowstep, distance, Vanish, Opportunist, an Elf's Light Foot, the dead to a Skeleton | Ambush, Assassin, Chain of Shadows, an Elf's Light Foot | Little |
-| Poisoned | A Rogue's blade, a Venom Vial, Plague Bearer, Black Tongue, Grave Rot | Coup de Grace, Contagion, Twist the Knife, Strong Brew | Little |
-| Bleeding | Heavy Hands, Cut and Thrust, Barbed Arrows | Butcher, Red Mist, Dirty Fighting, Thousand Cuts, Contagion | No gear makes it |
-| Chilled | Arcane Mastery, Pinning Shot, Strong Brew, Deep Freeze | Shatter, Deep Freeze, and whoever parries or dodges | Only magic cashes it in |
-| Death Marked | Death Mark, Quarry, Pressure Point, Perfected | More damage, raising, Contagion, Black Tongue | One payoff outside the Necromancer |
-| Edge | Thick Hide, Bulwark, Fleet Foot | The next blow: best on one that strikes many | No gear makes it |
-| Quickened | Light Step, Turned Blade, Quick Draw, Quick Tongue, Muscle Memory, Flow State, Red Mist, a Gnome's Tinker's Mind, an Orc's Blood Up | Flurry, whatever counts hits | Little |
-| Ward | Stone Body, Last Stand, a Human's Grit, a Skeleton's Put Back Together | Berserk: low, and not dead of it | One taker |
-| Just blocked | The guard | Thorns, Resolve, Bulwark, Unmoved | Little |
-| Just dodged | The dodge | Slipstream, Feint, Wellspring, Light Step, Fleet Foot, Skirmisher, Opportunist, Quick Reply | Little |
-| Low health | Being hit | Berserk, Blood Price, Vanish, a Human's Grit, an Orc's Blood Up | Little |
+| Staggered | Impact on gear, a parry, War Cry, heavy blows, Feint, Opening Move, Dirty Fighting, Deep Freeze, Showstopper, Mountain, Earthshaker, Palm Strike and slams, Nova, Unbind, the flintlock, an Orc's Blood Up | Cruel, Rending, Pack, the stagger bonus, Drumbeat, Executioner, Measured Blow, Long Wind, Second Wind, Earthshaker, Festering | None: this is the model |
+| Unaware | Quiet on gear, Smoke Bomb, Shadowstep, distance, Vanish, Opportunist, an Elf's Light Foot, the dead to a Skeleton | Ambush, Assassin, Chain of Shadows, Soft Soles, an Elf's Light Foot | Little |
+| Poisoned | A Rogue's blade, a Venom Vial, Plague Bearer, Black Tongue, Grave Rot | Coup de Grace, Contagion, Twist the Knife, Strong Brew, Catch Breath, Festering, Long Goodbye | Little |
+| Bleeding | Rending, Heavy Hands, Cut and Thrust, Barbed Arrows | Butcher, Red Mist, Dirty Fighting, Thousand Cuts, Contagion | Little |
+| Chilled | Rimed, Arcane Mastery, Pinning Shot, Strong Brew, Deep Freeze | Brittle, Shatter, Deep Freeze, and whoever parries or dodges | Little |
+| Death Marked | Death Mark, Quarry, Pressure Point, Perfected | More damage, raising, Contagion, Black Tongue | One payoff outside the Necromancer; no gear makes it |
+| Edge | Practised, Thick Hide, Bulwark, Fleet Foot, Perfect Moment, Quick Reply, Opportunist | The next blow: best on one that strikes many | Little |
+| Quickened | Light Step, Turned Blade, Quick Draw, Quick Tongue, Muscle Memory, Flow State, Red Mist, Spellstorm, a Gnome's Tinker's Mind, an Orc's Blood Up | Whatever counts hits | Little |
+| Ward | Bracing, Stone Body, Last Stand, a Human's Grit, a Skeleton's Put Back Together | Defiant, Berserk: low, and not dead of it | Little |
+| Just blocked | The guard | Thorns, Resolve, Rimed, Bulwark, Unmoved, Rooted, Mountain, Unbowed | Little |
+| Just parried | The guard, En Garde | Riposte, Stone Body, Full Sails, Turned Blade, Perfect Moment, Returning Tide | Little |
+| Just dodged | The dodge | Slipstream, Feint, Wellspring, Light Step, Fleet Foot, Skirmisher, Opportunist, Quick Reply, Sea Legs | Little |
+| Low health | Being hit | Berserk, Blood Price, Vanish, Overchannel, Last Stand, Scapegoat, a Human's Grit, an Orc's Blood Up, a Skeleton's Put Back Together | Little |
 | Standing still | Choosing to | Steady, Stillness, Still Waters, Rooted | Little |
 
 When looking for the next thing to make, start from the last column.

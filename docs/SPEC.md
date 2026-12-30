@@ -724,10 +724,10 @@ once, and leaves the character stronger for some minutes after.
   direct hits alone.
 - **(proposed)** **Enchants in the fight** (section 4.5) work on top of all
   of this. The damage shares a blow's enchants give (Cruel, Ambush,
-  Giant-slayer, Steady, Berserk, Riposte) add together, then the stagger
+  Giant-slayer, Steady, Berserk, Riposte, Defiant) add together, then the stagger
   bonus and the Big Game Hunter trait multiply as they do without them;
   only an arrow's or a bolt's Steady is taken apart, as it is loosed.
-  Runed's points are added to a direct hit whatever its stroke, and
+  Magic on hit is added to a direct hit whatever its stroke, and
   Leeching gives back a share of what a blow takes. A parry with Riposte
   worn makes the next swing that reaches an enemy within 2 s hit harder;
   Flurry's count of hits in a row quickens swings, shots and casts; a blow
@@ -735,10 +735,16 @@ once, and leaves the character stronger for some minutes after.
   a dodge, and with Feint worn costs whoever swung it some footing; a blow
   blocked with Resolve worn shortens the waits of the skills; one who dies
   poisoned, bleeding or marked with Contagion worn hands some of it on; Thorns hurts an enemy whose melee blow lands or is blocked, never
-  one parried or dodged, nor an arrow or a bolt. With Ironhand worn, bare
+  one parried or dodged, nor an arrow or a bolt. With hardened hands, bare
   hands hit harder and a bare-handed guard lets 30% of a blocked blow
   through, not 60%. A kill by the chain's finisher or a heavy with Plunder
-  worn pays more coin.
+  worn pays more coin. A direct hit on the already staggered with Rending
+  worn makes them bleed, and with Brittle worn the chilled lose more
+  footing. With Rimed worn, whoever lands a melee blow or has one blocked
+  is chilled. A skill used with Practised worn puts an Edge on the next
+  blow, a potion drunk with Bracing worn puts up a Ward, and with Defiant
+  worn blows hit harder behind any Ward. With Pack worn, the raised and a
+  deckhand hit the staggered harder.
   **(proposed)** The skills (section 4.6) count as the blows they are
   made of. A Whirl is a heavy swing: Plunder pays on its kill, Riposte
   answers through it and is spent, and Steady and Leeching count it as a
@@ -746,7 +752,7 @@ once, and leaves the character stronger for some minutes after.
   reaches nothing. A Volley's arrows are arrows like any other. A Piercing
   Shot is a shot each time it strikes, so Flurry counts each enemy it goes
   through, and spent on a wall after striking someone it is no miss. A
-  Nova is a blast, as the edge of a bolt's is: Runed's points are not
+  Nova is a blast, as the edge of a bolt's is: magic on hit is not
   added, Leeching gives its smaller share, and it is one hit to Flurry if
   it catches anyone and no miss if it catches no one. A Palm Strike is a
   heavy swing, and its slam none of the enchants'; the force Iron Body held
@@ -768,7 +774,7 @@ once, and leaves the character stronger for some minutes after.
 - **The alarm.** An enemy that notices the player, or is struck unawares,
   rouses every idle enemy within 5 tiles that it can see. One killed
   outright by that blow rouses them as it falls. Those roused this way do
-  not pass it on, so one cry wakes a room and not the floor. Muffled worn
+  not pass it on, so one cry wakes a room and not the floor. Quiet worn
   (section 4.5) brings the 5 tiles nearer as it does an enemy's own
   notice, and so does an Elf's light foot. An Orc is noticed from further,
   and a Skeleton from nearer by the dead (section 4.6).
@@ -1503,24 +1509,45 @@ once, and leaves the character stronger for some minutes after.
     | Attack speed (melee, bare hands and bows) | 2 to 4% | 10% | Melee and ranged weapons, the hands |
     | Casting speed | 2 to 4% | 10% | Staves, wands, foci, the hands |
     | Magic on hit | 1 to 2 points, scaled by spell power | none | Melee weapons |
+    | Impact against poise | 20 to 40% | 60% | Every weapon, the hands |
+    | Hardened hands | 3 to 6 points with bare hands, before Strength, and a bare-handed guard that lets 30% of a blocked blow through, not 60% | none | The hands |
+    | Guard (less of a blocked blow gets through) | 5 to 10% | 30% | Shields, shoulders, chest |
     | All attributes | 1 to 3 points of each | none | Jewellery |
     | Maximum health | 10 to 25 points, before any share | none | Shields, shoulders, chest, waist, legs, jewellery |
     | Maximum mana | 4 to 8% | 30% | Staves, wands, foci, the head, cloaks, jewellery |
-    | Stamina recovery | 4 to 8% | 30% | Every weapon but a staff or a wand, shields, quivers, chest, waist, legs, feet, jewellery |
-    | Movement speed | 1 to 3% | 8% | Feet, cloaks, jewellery |
+    | Mana recovery | 6 to 12% | 40% | Staves, wands, foci, the head |
+    | Stamina recovery | 4 to 8% | 30% | Every weapon but a staff or a wand, shields, quivers, chest, waist, legs, feet |
+    | Movement speed | 1 to 3% | 8% | Feet, cloaks |
+    | Quiet (enemies see and hear the player from nearer) | 15 to 30% | 50% | Cloaks, legs, feet |
     | Skill cooldown | 2 to 4% shorter | 15% | Weapons, the head, shoulders, amulets, trinkets |
     | Companion damage | 5 to 10% | 30% | Foci, shoulders, jewellery |
-    | Poison damage | 5 to 10% | 30% | Swords, daggers, the hands, jewellery |
+    | Poison and bleeding | 5 to 10% | 30% | Swords, daggers, the hands, jewellery |
+    | Potions restore more | 15 to 30% | 50% | Foci, waist, jewellery |
+    | Coin found | 10 to 25% | 50% | Jewellery |
+    | Experience | 5 to 15% | 30% | Foci, the head, jewellery |
 
-  - **Magic on hit** is the number Runed (below) gives, from another source:
-    the two add together and show alike. No bow or crossbow carries it, since
-    a Volley would land it three times.
+  - **Magic on hit** is added to each direct hit and not to a blast's edge,
+    whatever the stroke: a finisher or a heavy adds the same points as a
+    light. No bow or crossbow is made with it, since a Volley would land it
+    three times.
+  - **What were enchants once.** Impact, hardened hands, quiet, potions,
+    coin and experience were (as Sundering, Ironhand, Muffled, Mending,
+    Gilded and Scholar), and magic on hit had a twin in Runed, until it was
+    plain that each always counts and answers no moment. Gear in an old save
+    has them as modifiers of the same power, and keeps its name.
   - **All attributes** is made into the piece's own attribute bonuses, on top
     of any it rolled, and the card tells it as one line.
-  - **Whose they are.** The roll leans to what the class gets something from,
-    four times in five, as with enchants. Companion damage is made only for
-    those with a companion (a Necromancer, a Captain) and poison only for a
-    Rogue: nobody else could ever use them.
+  - **Whose they are.** The roll asks about the character and not only the
+    class: the run's trait, the Apprentice's weapon, the race and what is
+    trained. Four times in five it takes what they get something from as they
+    stand, the rest of the time anything that could ever work for them, and
+    never what could not: companion damage without a companion (a
+    Necromancer, a Captain), mana for one who spends none, coin for a
+    Master's Disciple or for one who barters, poison and bleeding for a
+    Mage. Hardened hands lean to a Monk and to Ironfist, and poison and
+    bleeding to whoever has a passive that leaves either. Enchants are rolled
+    the same way. The keepers' goods go by the class and the trait alone, so
+    that a lesson and a second visit do not change what is on a stall.
   - **What they come to.** Measured in full kits on floors 1 to 20 and
     averaged over the classes, a random one deals and withstands what it did
     before there were modifiers, within about 5%, but for health far down: 7%
@@ -1540,60 +1567,53 @@ once, and leaves the character stronger for some minutes after.
     part of it (the bottom 60%), an epic in the middle (20% to 80%) and a
     legendary in the upper (the top 60%). The ranges do not grow with
     depth, since a share keeps pace by itself and stamina and mana do not
-    grow with the floors; only Runed's and Ironhand's points of damage do,
-    10% more for each floor further down the item is made for, as a
-    weapon's damage grows.
+    grow with the floors.
   - **Where each may sit** is fixed by the piece. For the most part
-    weapons carry what a blow does, armour what answers a blow, and
-    jewellery what the purse and the flask gain:
+    weapons carry what a blow does, armour what answers a blow or a
+    skill, and jewellery what a kill, a skill or a flask gives:
 
     | Piece | May carry |
     |---|---|
-    | Sword, axe, mace, greataxe, quarterstaff, spear, warhammer | Leeching, Runed, Sundering, Cruel, Flurry, Giant-slayer, Berserk, Plunder, Contagion |
-    | Dagger | Leeching, Runed, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Berserk, Plunder, Contagion |
-    | Bow, crossbow | Leeching, Runed, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady |
-    | Staff, wand | Leeching, Sundering, Cruel, Flurry, Ambush, Giant-slayer, Steady, Siphoning, Contagion |
-    | Shield | Thorns, Riposte, Resolve, Reaver |
-    | Focus | Siphoning, Contagion, Vigil, Mending, Scholar |
-    | Cloak | Slipstream, Feint, Muffled, Vigil |
+    | Sword, axe, mace, greataxe, quarterstaff, spear, warhammer | Leeching, Cruel, Flurry, Giant-slayer, Berserk, Plunder, Contagion, Rending, Brittle |
+    | Dagger | The same, and Ambush |
+    | Bow, crossbow | Leeching, Cruel, Flurry, Ambush, Giant-slayer, Steady, Rending, Brittle |
+    | Staff, wand | Leeching, Cruel, Flurry, Ambush, Giant-slayer, Steady, Siphoning, Contagion, Brittle |
+    | Shield | Thorns, Riposte, Resolve, Reaver, Rimed |
+    | Focus | Siphoning, Contagion, Vigil, Practised, Defiant, Pack |
+    | Cloak | Slipstream, Feint, Vigil, Rimed |
     | Quiver | Steady, Ambush, Giant-slayer, Slipstream |
-    | Head | Scholar, Vigil, Reaver |
-    | Shoulders | Thorns, Riposte, Resolve, Reaver |
-    | Chest | Thorns, Riposte, Resolve, Reaver, Vigil |
-    | Hands | Ironhand, Riposte, Thorns, Reaver |
-    | Waist | Mending, Reaver, Slipstream |
-    | Legs, feet | Slipstream, Feint, Muffled, Reaver |
-    | Amulet, ring, trinket | Mending, Vigil, Gilded, Scholar, Reaver, Siphoning |
+    | Head | Vigil, Reaver, Practised, Defiant |
+    | Shoulders | Thorns, Riposte, Resolve, Reaver, Rimed, Defiant, Pack |
+    | Chest | Thorns, Riposte, Resolve, Reaver, Vigil, Rimed |
+    | Hands | Riposte, Thorns, Reaver, Practised, Defiant |
+    | Waist | Reaver, Slipstream, Bracing, Vigil |
+    | Legs, feet | Slipstream, Feint, Reaver, Practised |
+    | Amulet, ring, trinket | Vigil, Reaver, Siphoning, Practised, Bracing, Pack |
 
     A trophy, a torch, a lantern and the consumables carry none. Of the melee
     weapons only the dagger carries Ambush: an enemy sees all round it from
     further off than any swing reaches, so a blade finds one unaware only
-    out of a Shadowstep or a Smoke Bomb. Which enchants come up leans on the class: the roll
-    favours what the class gets something from as it is played (a bow
-    cannot parry, and only a Mage spends mana), so the Barbarian seldom
-    sees Siphoning, Steady or Ambush, the Swashbuckler seldom Siphoning
-    or Ambush, the Ranger seldom Riposte,
-    Plunder, Berserk, Ironhand or Siphoning, the Mage seldom Riposte,
-    Plunder, Berserk, Ironhand or Runed, and the Monk, as the Barbarian,
-    seldom Siphoning, Steady or Ambush. Resolve seldom comes to those who
-    fight from range. Contagion is made only for a Rogue, a Necromancer,
-    a Barbarian or a Swashbuckler: nobody else comes to leave anything to
-    hand on short of a pick (section 4.6). Nothing stops anyone wearing
-    any of it.
+    out of a Shadowstep or a Smoke Bomb. Which enchants come up leans on
+    the character, as with modifiers above: a bow cannot parry, so Riposte
+    and Resolve seldom come to those who fight from range, nor Berserk or
+    Plunder; Steady seldom to a Barbarian or a Monk, and Ambush seldom to
+    them or a Swashbuckler. Contagion leans to whoever has a passive or a
+    skill that poisons, bleeds or marks, a pick (section 4.6) once it is
+    trained; Brittle to whoever chills; Defiant to whoever has a Ward, by a
+    passive or by race. Never made are Siphoning for one who spends no mana,
+    Plunder for one who finds no coin, Pack for one without a companion, and
+    Contagion for a Mage, who has nothing to hand on. Nothing stops anyone
+    wearing any of it.
   - **Worn enchants add up.** Only what is equipped counts; what lies in
     the pack does nothing. The same enchant on several worn pieces adds
-    together, up to a cap of its own, so two rings of Gilded are worth more
-    than one but no stack of them is worth more than 50%. Runed and
-    Ironhand each sit in one slot only (Runed in the main hand, Ironhand on
-    the hands), so they need no cap, which could not keep pace with depth.
+    together, up to a cap of its own, so two pieces of Practised are worth
+    more than one but no stack of them is worth more than 45%.
   - **What each does.** Ranges are what one piece rolls; the cap is the
     most that counts across everything worn:
 
     | Enchant | What it does | One piece | Cap |
     |---|---|---|---|
     | Leeching | That share of the health a blow takes comes back as health; half as much from arrows, bolts and blasts. It adds to Bloodinfused's (section 4.6). | 3 to 8% | 15% |
-    | Runed | Its points of magic damage are added to each direct hit (not a blast's edge), scaled by spell power and not by the stroke: a finisher or a heavy adds the same points as a light. | 1 to 3 points | none |
-    | Sundering | That share more impact against poise. | 20 to 40% | 60% |
     | Cruel | That share more damage to a staggered enemy. | 15 to 30% | 50% |
     | Flurry | Each blow that lands on an enemy adds one to a count, up to five; a swing is one hit however many enemies it reaches. Each count quickens windup and recovery by the power's percent, casting included, and the counts add: five counts of 5% are 25%. A swing that hits nothing, or a shot spent on nothing, clears it, and it lapses 2.5 s after the last hit. A swing or shot that only breaks a barrel, a crate or an urn neither adds to the count nor clears it, and nor does a staff's bolt spent on a wall whose blast still catches an enemy. | 3 to 5% a count | 6% |
     | Ambush | That share more damage to an enemy that has not noticed the player. | 40 to 70% | 100% |
@@ -1609,20 +1629,22 @@ once, and leaves the character stronger for some minutes after.
     | Feint | An enemy whose melee blow, charge, slam or hook passes through a dodge loses that share of what a parry would cost it: of its whole poise, or of 60 for a sub-boss or a boss. If that breaks its footing it staggers as from any blow. Not for arrows, bolts or anything thrown. | 30 to 50% | 75% |
     | Resolve | A blow blocked takes that share of each skill's whole wait off what is left of it, once a second at most. Not a parry, not a blow that breaks the guard, and not while Iron Body or Second Nature is up, or either would be ready again before it had run out. | 3 to 6% | 10% |
     | Reaver | A kill gives back that much stamina. | 8 to 15 stamina | 30 |
-    | Ironhand | Bare hands deal that many more points of damage (before Strength), and a bare-handed guard lets 30% of a blocked blow through, not 60%. | 3 to 6 points | none |
-    | Muffled | Enemies see and hear the player from that share nearer. | 15 to 30% | 50% |
-    | Mending | Health and mana potions restore that share more, to the nearest whole point. | 15 to 30% | 50% |
+    | Rending | A direct hit on an enemy already staggered leaves a dose of bleeding (section 4.6) of that share of a passive's strength. Not a blast. | 50 to 100% | 100% |
+    | Brittle | That share more impact against the poise of a chilled enemy; it adds with the impact of modifiers. | 50 to 90% | 90% |
+    | Rimed | An enemy whose melee blow lands on the player or is blocked is chilled for that long. Not on a parried or dodged blow, and not from arrows or bolts. | 1 to 3 s | 4 s |
+    | Practised | Using a skill gives an Edge of that share to the next blow, the skill's own if it has one. | 15 to 30% | 45% |
+    | Bracing | A health or a mana potion drunk gives a Ward of that share of maximum health. | 6 to 12% | 20% |
+    | Defiant | That share more damage while a Ward holds. | 15 to 25% | 40% |
+    | Pack | The blows of the raised and of a deckhand deal that share more to a staggered enemy. | 20 to 35% | 60% |
     | Vigil | Health comes back that share faster while no living enemy on the floor has noticed the player. A floor with no enemy left on it, and so [Town], counts as unnoticed, and a boss that has let the player go (section 4.4) counts as one that has not noticed them. | 100 to 300% | 400% |
-    | Gilded | All coin found (kills, chests, secret rooms) is worth that share more. | 10 to 25% | 50% |
-    | Scholar | All experience earned is worth that share more. | 5 to 15% | 30% |
 
   - **How they add to a blow.** The damage shares of a blow's enchants
-    (Cruel, Ambush, Giant-slayer, Steady, Berserk, Riposte) add together
-    into one share more as the blow lands; the Big Game Hunter trait and
+    (Cruel, Ambush, Giant-slayer, Steady, Berserk, Riposte, Defiant) add
+    together into one share more as the blow lands; the Big Game Hunter trait and
     the stagger bonus then multiply on top as they always have. For an
     arrow or a bolt, Steady alone is taken as the shot is loosed and
     multiplies the shot's damage, its blast's included; the other shares
-    are added at the hit as for any blow. Runed's points are added to the
+    are added at the hit as for any blow. Magic on hit is added to the
     hit apart from all of these.
   - **Skills** (section 4.6) count as the blows they are made of: a
     Whirl as a heavy swing, the arrows of a Volley and a Piercing Shot as
@@ -1634,9 +1656,9 @@ once, and leaves the character stronger for some minutes after.
     coin if a finisher or a heavy made it, then Reaver's stamina, then
     Siphoning's mana. A kill by Thorns gives Reaver's and Siphoning's but
     never Plunder's.
-  - **Coin and experience.** Gilded and Plunder multiply: a finisher's kill
-    with 20% Gilded and 50% Plunder worn pays 1.2 x 1.5 = 1.8 times its
-    coin. Coin and experience are paid in whole coins and points; what an
+  - **Coin and experience.** A modifier's coin and Plunder multiply: a
+    finisher's kill with 20% more coin and 50% Plunder worn pays
+    1.2 x 1.5 = 1.8 times its coin. Coin and experience are paid in whole coins and points; what an
     enchant adds past the last whole one is paid as one more with that
     chance, drawn from the deed's own coin stream, so a tenth more on a
     find of three coins is a tenth more over many finds, and the same deed
@@ -1645,7 +1667,7 @@ once, and leaves the character stronger for some minutes after.
   - **Names.** An enchanted piece is named for what it does: with one
     enchant, its word before the base ("Leeching Greataxe"); with two or
     three, the first's word before it and the second's after it
-    ("Leeching Greataxe of Sundering"), the part after dropped if the name
+    ("Leeching Greataxe of Cruelty"), the part after dropped if the name
     would pass 37 characters. The third gives no word.
 - **Who drops what quality.** From worst to best: smashed barrels, crates and
   urns, ordinary enemies, elites, chests and coffers, reliquaries, secret
@@ -1888,7 +1910,7 @@ once, and leaves the character stronger for some minutes after.
   Each is worth 20% more for every floor further down, so double by the
   sixth floor. A secret room pays when its door is found, by hand, by a
   sight elixir or by an Elf's eyes. A Human earns 10% more of all of it.
-  **(proposed)** Scholar worn (section 4.5) makes all of it
+  **(proposed)** A modifier worn (section 4.5) makes all of it
   worth its share more, in whole points.
 - **Levels**: going from level L to the next takes 100 x L^1.5 experience
   (100, 283, 520, 800, ...); what is left over carries on. With everything
@@ -1977,7 +1999,7 @@ once, and leaves the character stronger for some minutes after.
 - **(proposed)** **A bonus that counts for nothing as the character stands
   is idle, and says why**: "Needs a staff or a wand in hand" for a perk on
   spells with a sword in hand, "Needs bare hands: there is a weapon in
-  them" for Ironhand, what a skill needs in hand, or that a skill costs
+  them" for hardened hands, what a skill needs in hand, or that a skill costs
   more than the character has when full.
 - The screen has no arithmetic of its own for a number to drift by: each is
   asked of the code the fight goes by, and tests hold the parts of every
@@ -2379,9 +2401,9 @@ once, and leaves the character stronger for some minutes after.
   reload; rage stored, stacks,
   surges and Ironfist's floors are. Ironfist's 25 floors are five layers'
   worth, as Powersurge stops at 20 kills: layers are endless.
-- **(proposed)** **Enchants and growth** (section 4.5). Ironhand's points
+- **(proposed)** **Gear and growth** (section 4.5). Hardened hands' points
   are added to bare hands before Strength counts, so Strength grows them as
-  it grows the rest; Runed's are scaled by spell power, Wisdom and all that
+  it grows the rest; magic on hit is scaled by spell power, Wisdom and all that
   adds to it (Cracked the Books, Arcane Mastery, Believer's cost) included.
   Leeching's share adds to what Bloodinfused's burning rage gives back.
   Giant-slayer's share adds with the other enchants' on a blow, and Big
@@ -2876,7 +2898,7 @@ once, and leaves the character stronger for some minutes after.
   gives the soft refusal of a skill that is not ready.
 - **(proposed)** **Magic is seen in the hand.** A weapon that carries an
   enchant shimmers there, in that enchant's own colour of light
-  (`Enchant::light`: blood for Leeching, frost for Runed and Siphoning,
+  (`Enchant::light`: blood for Leeching, frost for Siphoning,
   old gold for Plunder, and so on). Two things, both faint, since the
   weapon is an arm's length from the eye for the whole of the game. A
   wash of the colour lies over the whole weapon, breathing slowly: a
@@ -2994,10 +3016,9 @@ once, and leaves the character stronger for some minutes after.
     bite an attacker back, as a blow dodged costs its dealer some footing
     (Feint) and as one enemy catches another's Contagion, beside the motes
     of the poison or the mark. The steady enchants let go a mote or two off a
-    blow they had a hand in: Runed at every swing or shot, Cruel on the
-    staggered, Giant-slayer on elites and bosses, Sundering as it breaks an
-    enemy's footing, Berserk from half its full share, Steady at its full
-    share (for a shot, as it is loosed) and Ironhand with bare hands.
+    blow they had a hand in: Cruel on the staggered, Giant-slayer on elites
+    and bosses, Berserk from half its full share and Steady at its full
+    share (for a shot, as it is loosed).
   - *What it gave back* is drawn in to the player, low in the view, from
     whoever it was won from: a mote or two of Leeching while there is health
     to mend, and three each for a kill's stamina (Reaver), mana (Siphoning)
@@ -3006,8 +3027,7 @@ once, and leaves the character stronger for some minutes after.
     Three of Resolve's come in off whoever's blow was blocked.
     Slipstream's four stream by low, against the dash.
   - *What stands*: Vigil lets a mote rise low before the player every other
-    second while it mends them; a potion that Mending made more of has a few
-    of its motes among its own; a secret door a sight elixir has shown
+    second while it mends them; a secret door a sight elixir has shown
     glimmers in the elixir's green for as long as the elixir lasts; and an
     enchanted thing on the floor lets go a mote every two or three seconds
     in the light of one of its enchants, beside the glints of an epic or a
@@ -3019,9 +3039,8 @@ once, and leaves the character stronger for some minutes after.
     4.4) lets motes rise from about its body in Vigil's green, about 14 a
     second, and 8 at once as it is whole again.
   - Each enchant is seen once a tick, on whoever of those it touched is most
-    nearly ahead, however many it touched. Muffled, Gilded and Scholar show
-    nothing: one is something not happening, and the others are told where
-    coin and experience are counted.
+    nearly ahead, however many it touched. Modifiers show nothing: they
+    always count, so there is no moment to light.
 - **The player's light is what they equip.** A torch held in the off hand
   lights the dark round the player, and a lantern at the belt a bit more,
   with both hands free (section 4.5). With neither, the dungeon is lit by
