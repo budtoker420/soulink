@@ -2001,9 +2001,10 @@ pub const ENCHANT_AFTER_KILL: f32 = SURGE_DELAY;
 /// borrows Riposte's ring, a little lower, for a dodge that does some of a
 /// parry's work, and Resolve borrows the ratchet, a little lower, for a
 /// block that winds the skills on. Brittle borrows Thorns' splintering,
-/// higher, for a frozen footing giving way. Stamina given back is a breath drawn in,
-/// whether a dodge (Slipstream, a little quicker, as the dash is still
-/// going) or a kill (Reaver) gave it. After a kill, mana drawn in
+/// higher, for a frozen footing giving way, and Rimed the shimmer of a
+/// surge, higher, for frost taking hold. Stamina given back is a breath
+/// drawn in, whether a dodge (Slipstream, a little quicker, as the dash is
+/// still going) or a kill (Reaver) gave it. After a kill, mana drawn in
 /// (Siphoning) and then a coin flicked (Plunder) follow one another, so a
 /// kill that does all three is three small sounds, not one smear. The
 /// steady enchants (Leeching, Cruel and the like) say nothing, and nor does
@@ -2024,6 +2025,7 @@ pub fn enchant_cue(enchant: Enchant) -> Option<Cue> {
         Enchant::Resolve => Cue::new(S::Flurry).rate(0.9).delay(ENCHANT_AFTER_BLOW),
         Enchant::Reaver => Cue::new(S::Breath).delay(ENCHANT_AFTER_KILL),
         Enchant::Brittle => Cue::new(S::Thorns).rate(1.15).delay(ENCHANT_AFTER_BLOW),
+        Enchant::Rimed => Cue::new(S::Surge).rate(1.15).delay(ENCHANT_AFTER_BLOW),
         Enchant::Siphoning => Cue::new(S::Siphon).delay(ENCHANT_AFTER_KILL + 0.05),
         Enchant::Plunder => Cue::new(S::Plunder).delay(ENCHANT_AFTER_KILL + 0.12),
         Enchant::Contagion
@@ -2033,7 +2035,6 @@ pub fn enchant_cue(enchant: Enchant) -> Option<Cue> {
         | Enchant::Steady
         | Enchant::Berserk
         | Enchant::Rending
-        | Enchant::Rimed
         | Enchant::Practised
         | Enchant::Bracing
         | Enchant::Defiant
@@ -6775,7 +6776,8 @@ mod tests {
     }
 
     /// The enchants that announce themselves, and the sound each makes.
-    const ANNOUNCED: [(Enchant, SoundId); 11] = [
+    const ANNOUNCED: [(Enchant, SoundId); 12] = [
+        (Enchant::Rimed, SoundId::Surge),
         (Enchant::Brittle, SoundId::Thorns),
         (Enchant::Feint, SoundId::Riposte),
         (Enchant::Resolve, SoundId::Flurry),

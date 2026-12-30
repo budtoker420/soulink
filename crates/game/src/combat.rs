@@ -4116,7 +4116,9 @@ fn strike_as(
 /// [`Enemy::parried`]) and may be answered (see [`Fighter::answer`]), Feint
 /// unsteadies it for a blow dodged (see [`Enemy::feinted`]), and Thorns
 /// costs it a share of a blow that landed or was taken on the guard. That
-/// does not shove or unsteady it, and can be the death of it.
+/// does not shove or unsteady it, and can be the death of it. One that such
+/// a blow leaves standing is chilled by Rimed, which is told of when it was
+/// not chilled already.
 fn land_on_player(
     grid: &impl TileGrid,
     enemy: &mut Enemy,
@@ -4163,6 +4165,15 @@ fn land_on_player(
         if !enemy.is_alive() {
             fighter.reap(enemy.kind.kill_share(enemy.elite), false, events);
         }
+    }
+    let rimed = fighter.gear.rimed;
+    if rimed > 0.0 && matches!(outcome, Outcome::Hit | Outcome::Blocked) && enemy.is_alive() {
+        if enemy.chilled <= 0.0 {
+            events.push(Event::Proc {
+                enchant: Enchant::Rimed,
+            });
+        }
+        enemy.chilled = enemy.chilled.max(rimed);
     }
     outcome
 }
@@ -12248,6 +12259,41 @@ mod tests {
         let reaped = at(&|e| *e == proc(Enchant::Reaver));
         assert!(pricked < died && died < reaped, "{events:?}");
         assert!(!c.enemies.iter().any(|e| e.is_alive()));
+    }
+
+    #[test]
+    fn rimed_chills_whoever_s_blow_lands_or_is_blocked() {
+        // How long an enemy of `kind`, chilled already for `was` seconds, is
+        // chilled for by its blow at one in `stance`.
+        let struck = |kind: EnemyKind, thorns: f32, stance: Stance, was: f32| {
+            let mut f = wearing(Gear {
+                rimed: 2.0,
+                thorns,
+                ..Gear::NONE
+            });
+            f.stance = stance;
+            let mut e = Enemy::new(kind, false, 1, Vec2::new(5.5, 2.6));
+            e.chilled = was;
+            let (g, offset, mut events) = (open_room(), -NORTH * 0.8, Vec::new());
+            let outcome = land_on_player(&g, &mut e, &mut f, 5.0, offset, NORTH, &mut events);
+            let told = count(&events, |e| *e == proc(Enchant::Rimed));
+            (outcome, e.chilled, told)
+        };
+        let guarding = |t: f32| Stance::Guarding { t };
+        let dodging = Stance::Dodging { t: 0.0, dir: NORTH };
+        let skeleton = |stance, was| struck(EnemyKind::Skeleton, 0.0, stance, was);
+        assert_eq!(skeleton(Stance::Open, 0.0), (Outcome::Hit, 2.0, 1));
+        assert_eq!(skeleton(guarding(1.0), 0.0), (Outcome::Blocked, 2.0, 1));
+        assert_eq!(skeleton(guarding(0.0), 0.0), (Outcome::Parried, 0.0, 0));
+        assert_eq!(skeleton(dodging, 0.0), (Outcome::Dodged, 0.0, 0));
+        // One still chilled is told of no more, nor for less long.
+        assert_eq!(skeleton(Stance::Open, 0.5), (Outcome::Hit, 2.0, 0));
+        assert_eq!(skeleton(Stance::Open, 4.0), (Outcome::Hit, 4.0, 0));
+        // A boss is no exception; the dead are.
+        let boss = struck(EnemyKind::Lord, 0.0, Stance::Open, 0.0);
+        assert_eq!(boss, (Outcome::Hit, 2.0, 1));
+        let slain = struck(EnemyKind::Skeleton, 1.0e3, Stance::Open, 0.0);
+        assert_eq!(slain, (Outcome::Hit, 0.0, 0));
     }
 
     #[test]

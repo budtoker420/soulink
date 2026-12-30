@@ -93,6 +93,11 @@ fn at_work(enchant: Enchant) -> Vec<Event> {
             let blocked = Event::Blocked { damage: 1.0 };
             vec![died(other), dealt(), blocked, proc(enchant)]
         }
+        // After Thorns have bitten someone else.
+        Enchant::Rimed => {
+            let hurt = Event::PlayerHit { damage: 1.0 };
+            vec![struck(other), dealt(), hurt, proc(enchant)]
+        }
         Enchant::Reaver | Enchant::Siphoning | Enchant::Plunder => {
             vec![struck(FOE), died(FOE), proc(enchant)]
         }
@@ -165,6 +170,7 @@ fn what_works_at_every_blow_shows_less_than_what_works_now_and_then() {
         Enchant::Slipstream,
         Enchant::Contagion,
         Enchant::Feint,
+        Enchant::Rimed,
         Enchant::Resolve,
         Enchant::Reaver,
         Enchant::Siphoning,
@@ -183,6 +189,7 @@ fn a_blow_s_magic_comes_off_the_enemy_and_a_kill_s_comes_in_to_the_player() {
         Enchant::Thorns,
         Enchant::Contagion,
         Enchant::Feint,
+        Enchant::Rimed,
     ] {
         let ask = shown(enchant).asked[0];
         assert_eq!(ask.effect, Effect::Charm);

@@ -167,7 +167,8 @@ pub enum SoundId {
     RageLoosed,
     /// Too little rage to loose: one muffled heartbeat, a breath out.
     RageShort,
-    /// A Powersurge taking a kill by magic: a brief bright shimmer.
+    /// A Powersurge taking a kill by magic, or Rimed's frost taking hold: a
+    /// brief bright shimmer.
     Surge,
     /// Riposte's blow after a parry landing, or a Feint: a thin steel ring,
     /// rising.
