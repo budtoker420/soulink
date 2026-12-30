@@ -889,6 +889,43 @@ fn rending_is_told_by_the_blood_it_draws_and_a_whole_dose_is_a_perk_s() {
 }
 
 #[test]
+fn defiant_wants_a_ward_from_gear_a_passive_or_a_race() {
+    let worn_by = |class, race, perk: Option<&str>, kind, ring: &[(Enchant, u32)]| {
+        let mut ch = Character::new("Test", class);
+        ch.race = race;
+        let ch = perk.into_iter().fold(ch, trained);
+        let ring = charm(1, "Ring", ItemKind::Ring, ring);
+        let sheet = Sheet::of(&wearing(holding(ch, kind), Slot::RingLeft, ring), 1);
+        let idle = |b: &&Bonus| b.name == "Defiant";
+        let why = sheet.bonuses.iter().find(idle).unwrap().idle.clone();
+        let parts = &sheet.line(Stat::Damage).unwrap().parts;
+        let part = parts.iter().find(|p| p.name == "Defiant");
+        assert_eq!(
+            part.map(|p| p.amount.as_str()),
+            why.is_none().then_some("+20% while warded")
+        );
+        why
+    };
+    let (alone, braced) = (
+        &[(Enchant::Defiant, 20)][..],
+        &[(Enchant::Defiant, 20), (Enchant::Bracing, 8)][..],
+    );
+    let (staff, bow) = (WeaponKind::Staff, WeaponKind::Bow);
+    let why = Some("Needs something that wards you".to_string());
+    let monk = |perk, kind| worn_by(Class::Monk, Race::Elf, perk, kind, alone);
+    assert_eq!(monk(None, WeaponKind::Mace), why);
+    assert_eq!(monk(Some("Stone Body"), WeaponKind::Mace), None);
+    // Which is for a parry, and a bow makes none.
+    assert_eq!(monk(Some("Stone Body"), bow), why);
+    let mage = |race, ring| worn_by(Class::Mage, race, None, staff, ring);
+    assert_eq!(mage(Race::Elf, alone), why);
+    assert_eq!(mage(Race::Elf, braced), None);
+    for race in [Race::Human, Race::Skeleton] {
+        assert_eq!(mage(race, alone), None, "{race:?}");
+    }
+}
+
+#[test]
 fn bracing_says_how_much_each_potion_carried_wards_for() {
     let mut ch = Character::new("Test", Class::Mage);
     for i in 0..BELT_SIZE {

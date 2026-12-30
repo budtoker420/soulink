@@ -2333,6 +2333,15 @@ impl Fighter {
         self.gear.berserk * (lost / (1.0 - BERSERK_FLOOR)).clamp(0.0, 1.0)
     }
 
+    /// The share of damage Defiant adds now: all of it while a Ward holds.
+    pub fn defiance(&self) -> f32 {
+        if self.knack.ward > 0.0 {
+            self.gear.defiant
+        } else {
+            0.0
+        }
+    }
+
     /// Flurry: a blow of the player's reached an enemy. One more on the
     /// count, and the count holds a while longer. A Shadowstep's moment is
     /// spent by it too, Flurry or no Flurry.
@@ -3991,9 +4000,9 @@ pub(crate) enum Hit {
 /// The enchants' shares of damage add together: Cruel's against the
 /// staggered, Ambush's against one that has not noticed the player,
 /// Giant-slayer's against big game (an elite, a sub-boss or a boss),
-/// Berserk's as health falls, and for a swing Steady's and, in a parry's
-/// wake, Riposte's (a shot took Steady's as it was loosed, and cannot
-/// answer a parry). Runed's points are added to a swing or a shot, not to
+/// Berserk's as health falls, Defiant's while a Ward holds, and for a swing
+/// Steady's and, in a parry's wake, Riposte's (a shot took Steady's as it was
+/// loosed, and cannot answer a parry). Runed's points are added to a swing or a shot, not to
 /// a blast, whatever the stroke. Sundering adds to the impact, and so does
 /// Brittle against the chilled. Then, against
 /// big game, the damage is multiplied by [`Fighter::big_game`]. Last of all
@@ -4011,8 +4020,8 @@ pub(crate) enum Hit {
 /// Each enchant that had a hand in the blow is told of with an
 /// [`Event::Proc`]: Cruel, Ambush, Giant-slayer and Runed when they added
 /// to it, Brittle when it broke the enemy's footing, Steady at its full
-/// share, Berserk from [`FURY_TOLD`] of its own, Leeching when there was
-/// health to give back and Rending when it drew blood.
+/// share, Berserk from [`FURY_TOLD`] of its own, Defiant while a Ward holds,
+/// Leeching when there was health to give back and Rending when it drew blood.
 fn strike_as(
     fighter: &mut Fighter,
     grid: &impl TileGrid,
@@ -4033,7 +4042,8 @@ fn strike_as(
     let reeling = foe.staggered;
     let swung = matches!(how, Hit::Swing(_));
     let raging = gear.berserk > 0.0 && fighter.fury() >= FURY_TOLD * gear.berserk;
-    let mut share = fighter.fury() + fighter.more(&foe, how);
+    let defiance = fighter.defiance();
+    let mut share = fighter.fury() + defiance + fighter.more(&foe, how);
     if reeling {
         share += gear.cruel;
     }
@@ -4130,6 +4140,7 @@ fn strike_as(
         (gear.giant > 0.0 && big, Enchant::GiantSlayer),
         (swung && fighter.is_steady(), Enchant::Steady),
         (raging, Enchant::Berserk),
+        (defiance > 0.0, Enchant::Defiant),
     ] {
         if worked {
             events.push(Event::Proc { enchant });
@@ -12000,6 +12011,39 @@ mod tests {
         let mut f = Fighter::default();
         f.health = 1.0;
         assert_eq!(f.fury(), 0.0);
+    }
+
+    #[test]
+    fn defiant_hits_harder_while_a_ward_holds_and_no_longer() {
+        let mut f = wearing(Gear {
+            defiant: 0.2,
+            berserk: 0.3,
+            ..Gear::NONE
+        });
+        let mut hit = |f: &mut Fighter, how| {
+            let (dealt, events) = landed(f, how, |_| {});
+            (dealt, events.contains(&proc(Enchant::Defiant)))
+        };
+        assert_eq!(hit(&mut f, LIGHT), (10.0, false));
+        f.ward(0.1);
+        for how in [LIGHT, Hit::Shot, Hit::Blast] {
+            assert_eq!(hit(&mut f, how), (12.0, true), "{how:?}");
+        }
+        // It adds with the others, and is gone with the last of the Ward,
+        // soaked up or run out.
+        f.health = 0.25 * f.max_health;
+        nearly(hit(&mut f, LIGHT).0, 15.0);
+        f.health = f.max_health;
+        f.suffer(f.knack.ward, &mut Vec::new());
+        assert_eq!(f.health, f.max_health);
+        assert_eq!(hit(&mut f, LIGHT), (10.0, false));
+        f.ward(0.1);
+        f.tick_gear(false, rules::WARD_TIME);
+        assert_eq!(hit(&mut f, LIGHT), (10.0, false));
+        // A Ward alone is nothing to a blow.
+        let mut f = Fighter::default();
+        f.ward(0.1);
+        assert_eq!(hit(&mut f, LIGHT), (10.0, false));
     }
 
     #[test]

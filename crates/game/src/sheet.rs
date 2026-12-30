@@ -1219,6 +1219,17 @@ fn leaves(ch: &Character, what: impl Fn(Does) -> bool) -> bool {
     })
 }
 
+/// Whether anything gives `ch` a Ward as they stand: Bracing worn, or a
+/// passive or their race.
+fn warded(ch: &Character) -> bool {
+    enchants::Gear::of(ch).bracing > 0.0
+        || training::rules(ch).any(|(_, rule)| {
+            let wards = matches!(rule, Rule::On(r)
+                if matches!(r.does, Does::Ward(_) | Does::Stand(_)));
+            wards && rule_wants(ch, &rule).is_none()
+        })
+}
+
 /// Why the enchant `kind` counts for nothing as `ch` stands, if it does
 /// not, and what in the kit it works on that no number of the sheet's
 /// tells.
@@ -1320,6 +1331,9 @@ fn enchant_kit(
                     tone: Tone::Good,
                 });
             }
+        }
+        Enchant::Defiant if !warded(ch) => {
+            idle = Some("Needs something that wards you".to_string());
         }
         Enchant::Practised if skills(ch).is_empty() => {
             idle = Some("Needs a skill trained".to_string());
@@ -2231,6 +2245,12 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             some(
                 Enchant::Berserk,
                 format!("up to {} as health falls", share(1.0 + gear.berserk)),
+            );
+        }
+        if gear.defiant > 0.0 && warded(ch) {
+            some(
+                Enchant::Defiant,
+                format!("{} while warded", share(1.0 + gear.defiant)),
             );
         }
         if gear.riposte > 0.0 {
