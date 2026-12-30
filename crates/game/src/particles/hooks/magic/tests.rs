@@ -155,6 +155,7 @@ fn what_works_at_every_blow_shows_less_than_what_works_now_and_then() {
         Enchant::GiantSlayer,
         Enchant::Steady,
         Enchant::Berserk,
+        Enchant::Brittle,
     ];
     let seldom = [
         Enchant::Riposte,

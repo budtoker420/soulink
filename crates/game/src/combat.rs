@@ -3968,7 +3968,8 @@ pub(crate) enum Hit {
 /// Berserk's as health falls, and for a swing Steady's and, in a parry's
 /// wake, Riposte's (a shot took Steady's as it was loosed, and cannot
 /// answer a parry). Runed's points are added to a swing or a shot, not to
-/// a blast, whatever the stroke. Sundering adds to the impact. Then, against
+/// a blast, whatever the stroke. Sundering adds to the impact, and so does
+/// Brittle against the chilled. Then, against
 /// big game, the damage is multiplied by [`Fighter::big_game`]. Last of all
 /// a swing takes with it whatever Iron Body has held back
 /// ([`Fighter::loose_force`]).
@@ -3983,7 +3984,7 @@ pub(crate) enum Hit {
 ///
 /// Each enchant that had a hand in the blow is told of with an
 /// [`Event::Proc`]: Cruel, Ambush, Giant-slayer and Runed when they added
-/// to it, Sundering when it broke the enemy's footing, Steady at its full
+/// to it, Brittle when it broke the enemy's footing, Steady at its full
 /// share, Berserk from [`FURY_TOLD`] of its own, Leeching when there was
 /// health to give back and Rending when it drew blood.
 fn strike_as(
@@ -4026,7 +4027,8 @@ fn strike_as(
     if how != Hit::Blast {
         blow.damage += gear.runed.max(0.0);
     }
-    blow.impact *= 1.0 + gear.sunder.max(0.0);
+    let brittle = if foe.chilled { gear.brittle } else { 0.0 };
+    blow.impact *= 1.0 + (gear.sunder + brittle).max(0.0);
     if big {
         blow.damage *= fighter.big_game.max(0.0);
     }
@@ -4039,6 +4041,7 @@ fn strike_as(
         blow.damage += 1.0e6;
     }
     let dealt = strike(grid, enemy, blow, events);
+    let broke = !reeling && enemy.is_staggered();
     if let Some(sigil) = slain_by {
         events.push(Event::Perk {
             sigil,
@@ -4071,7 +4074,7 @@ fn strike_as(
     }
     for (when, so) in [
         (When::Landed, true),
-        (When::Broke, !reeling && enemy.is_staggered()),
+        (When::Broke, broke),
         (When::Slew, !enemy.is_alive()),
     ] {
         if so {
@@ -4096,6 +4099,7 @@ fn strike_as(
         (gear.leech > 0.0 && dealt > 0.0 && hurt, Enchant::Leeching),
         (gear.cruel > 0.0 && reeling, Enchant::Cruel),
         (rent, Enchant::Rending),
+        (brittle > 0.0 && broke, Enchant::Brittle),
         (gear.giant > 0.0 && big, Enchant::GiantSlayer),
         (swung && fighter.is_steady(), Enchant::Steady),
         (raging, Enchant::Berserk),
@@ -11814,6 +11818,50 @@ mod tests {
             ..Gear::NONE
         });
         assert!(sundered.is_staggered());
+    }
+
+    #[test]
+    fn brittle_adds_its_impact_against_the_chilled_and_is_told_of_as_footing_breaks() {
+        // The share of its footing a blow worth half of it leaves, and how
+        // often Brittle was told of.
+        let land = |gear: Gear, chilled: f32| {
+            let mut e = dummy(Vec2::new(5.5, 3.5));
+            e.chilled = chilled;
+            let blow = Blow {
+                damage: 1.0,
+                dir: NORTH,
+                knockback: 0.0,
+                impact: e.stats.poise * 0.5,
+            };
+            let mut events = Vec::new();
+            let g = open_room();
+            strike_as(&mut wearing(gear), &g, &mut e, blow, LIGHT, &mut events);
+            let left = if e.is_staggered() {
+                0.0
+            } else {
+                e.poise / e.stats.poise
+            };
+            (left, count(&events, |e| *e == proc(Enchant::Brittle)))
+        };
+        let worn = |brittle: f32, sunder: f32| Gear {
+            brittle,
+            sunder,
+            ..Gear::NONE
+        };
+        for (gear, chilled, left, told) in [
+            // A sound footing is no more brittle than ever.
+            (worn(1.0, 0.0), 0.0, 0.5, 0),
+            (worn(0.5, 0.0), 2.0, 0.25, 0),
+            // The two shares of impact add.
+            (worn(0.3, 0.3), 2.0, 0.2, 0),
+            (worn(1.0, 0.0), 2.0, 0.0, 1),
+            // One broken without its help is none of its doing.
+            (worn(1.0, 1.0), 0.0, 0.0, 0),
+        ] {
+            let got = land(gear, chilled);
+            nearly(got.0, left);
+            assert_eq!(got.1, told, "{gear:?}");
+        }
     }
 
     #[test]

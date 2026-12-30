@@ -172,7 +172,8 @@ pub enum SoundId {
     /// Riposte's blow after a parry landing, or a Feint: a thin steel ring,
     /// rising.
     Riposte,
-    /// Thorns biting an attacker: a dry, splintering rasp.
+    /// Thorns biting an attacker, or Brittle breaking the footing of the
+    /// chilled: a dry, splintering rasp.
     Thorns,
     /// Stamina given back, by Slipstream or Reaver: a breath drawn in.
     Breath,

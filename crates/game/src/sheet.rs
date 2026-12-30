@@ -1272,6 +1272,23 @@ fn enchant_kit(
                 _ => Some("Needs something that poisons, bleeds or marks".to_string()),
             };
         }
+        Enchant::Brittle => {
+            let chills = |rule: Rule| {
+                matches!(rule, Rule::On(r) if matches!(r.does, Does::Chill(_)))
+                    && rule_wants(ch, &rule).is_none()
+            };
+            let set_up =
+                worn.power(Enchant::Rimed) > 0 || training::rules(ch).any(|(_, r)| chills(r));
+            if set_up {
+                reaches.push(Reach {
+                    what: "Impact on the chilled".to_string(),
+                    effect: percent(traits::boons(ch).impact + worn.share(kind)),
+                    tone: Tone::Good,
+                });
+            } else {
+                idle = Some("Needs something that chills".to_string());
+            }
+        }
         Enchant::Resolve if derived::base_weapon(ch).attack != Attack::Melee => {
             idle = Some("Needs a melee weapon or bare hands to block with".to_string());
         }

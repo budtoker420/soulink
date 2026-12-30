@@ -788,6 +788,30 @@ fn an_enchant_with_nothing_to_work_on_says_why() {
             None => assert_eq!(said, None, "{what}"),
         }
     }
+    // Brittle wants a chill on them, by a perk that can work with what is in
+    // hand or by Rimed.
+    for (class, trained, kind, rimed, why) in [
+        (Class::Ranger, false, WeaponKind::Bow, false, true),
+        (Class::Ranger, false, WeaponKind::Bow, true, false),
+        (Class::Mage, true, WeaponKind::Staff, false, false),
+        (Class::Mage, true, WeaponKind::Sword, false, true),
+        (Class::Barbarian, true, WeaponKind::Axe, false, true),
+        (Class::Barbarian, true, WeaponKind::Axe, true, false),
+    ] {
+        let ch = Character::new("Test", class);
+        let ch = holding(if trained { learned(ch) } else { ch }, kind);
+        let mut ring = vec![(Enchant::Brittle, 50)];
+        ring.extend(rimed.then_some((Enchant::Rimed, 2)));
+        let ring = charm(1, "Ring", ItemKind::Ring, &ring);
+        let sheet = Sheet::of(&wearing(ch, Slot::RingLeft, ring), 1);
+        let said = idle(&sheet, Enchant::Brittle);
+        let want = why.then(|| "Needs something that chills".to_string());
+        assert_eq!(said, want, "{class:?} {trained} {kind:?} {rimed}");
+        let mut all = sheet.bonuses.iter();
+        let it = all.find(|b| b.name == "Brittle").unwrap();
+        let told = it.reaches.iter().map(|r| r.effect.as_str());
+        assert_eq!(told.collect::<Vec<_>>(), ["150%"][..usize::from(!why)]);
+    }
     // Resolve wants something to block with, and is then told of among the
     // parts of the skills' wait.
     for (kind, blocks) in [

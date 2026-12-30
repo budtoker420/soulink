@@ -2000,7 +2000,8 @@ pub const ENCHANT_AFTER_KILL: f32 = SURGE_DELAY;
 /// it; Flurry's ratchet tightens on the hit that fills its count. Feint
 /// borrows Riposte's ring, a little lower, for a dodge that does some of a
 /// parry's work, and Resolve borrows the ratchet, a little lower, for a
-/// block that winds the skills on. Stamina given back is a breath drawn in,
+/// block that winds the skills on. Brittle borrows Thorns' splintering,
+/// higher, for a frozen footing giving way. Stamina given back is a breath drawn in,
 /// whether a dodge (Slipstream, a little quicker, as the dash is still
 /// going) or a kill (Reaver) gave it. After a kill, mana drawn in
 /// (Siphoning) and then a coin flicked (Plunder) follow one another, so a
@@ -2022,6 +2023,7 @@ pub fn enchant_cue(enchant: Enchant) -> Option<Cue> {
         Enchant::Feint => Cue::new(S::Riposte).rate(0.9).delay(ENCHANT_AFTER_BLOW),
         Enchant::Resolve => Cue::new(S::Flurry).rate(0.9).delay(ENCHANT_AFTER_BLOW),
         Enchant::Reaver => Cue::new(S::Breath).delay(ENCHANT_AFTER_KILL),
+        Enchant::Brittle => Cue::new(S::Thorns).rate(1.15).delay(ENCHANT_AFTER_BLOW),
         Enchant::Siphoning => Cue::new(S::Siphon).delay(ENCHANT_AFTER_KILL + 0.05),
         Enchant::Plunder => Cue::new(S::Plunder).delay(ENCHANT_AFTER_KILL + 0.12),
         Enchant::Contagion
@@ -2031,7 +2033,6 @@ pub fn enchant_cue(enchant: Enchant) -> Option<Cue> {
         | Enchant::Steady
         | Enchant::Berserk
         | Enchant::Rending
-        | Enchant::Brittle
         | Enchant::Rimed
         | Enchant::Practised
         | Enchant::Bracing
@@ -6774,7 +6775,8 @@ mod tests {
     }
 
     /// The enchants that announce themselves, and the sound each makes.
-    const ANNOUNCED: [(Enchant, SoundId); 10] = [
+    const ANNOUNCED: [(Enchant, SoundId); 11] = [
+        (Enchant::Brittle, SoundId::Thorns),
         (Enchant::Feint, SoundId::Riposte),
         (Enchant::Resolve, SoundId::Flurry),
         (Enchant::Riposte, SoundId::Riposte),
@@ -6844,6 +6846,7 @@ mod tests {
         for pair in [
             [Enchant::Feint, Enchant::Riposte],
             [Enchant::Resolve, Enchant::Flurry],
+            [Enchant::Brittle, Enchant::Thorns],
         ] {
             for [first, second] in [pair, [pair[1], pair[0]]] {
                 let heard = cues_for(&[proc(first), proc(second)], Hand::Light);
