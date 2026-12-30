@@ -1358,12 +1358,10 @@ impl Figures {
             venom,
             false,
         );
-        // What a passive or Rending leaves, off the weapon.
-        let wound = if gear.rending > 0.0 || leaves(ch, |does| matches!(does, Does::Bleed(_))) {
-            combat::rules::BLEED_DOSE * poison::dose(ch).0
-        } else {
-            0.0
-        };
+        // What a passive or, a share of that, Rending leaves, off the weapon.
+        let whole = leaves(ch, |does| matches!(does, Does::Bleed(_)));
+        let strength = if whole { 1.0 } else { gear.rending };
+        let wound = combat::rules::BLEED_DOSE * poison::dose(ch).0 * strength;
         push(
             None,
             "Bleeding",
@@ -2153,6 +2151,13 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             some(
                 Enchant::Cruel,
                 format!("{} to the staggered", share(1.0 + gear.cruel)),
+            );
+        }
+        if gear.rending > 0.0 {
+            let wound = combat::rules::BLEED_DOSE * poison::dose(ch).0 * gear.rending;
+            some(
+                Enchant::Rending,
+                format!("bleeds the staggered for {wound:.1} a second"),
             );
         }
         if gear.ambush > 0.0 {

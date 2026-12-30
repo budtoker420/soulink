@@ -807,6 +807,31 @@ fn an_enchant_with_nothing_to_work_on_says_why() {
 }
 
 #[test]
+fn rending_is_told_by_the_blood_it_draws_and_a_whole_dose_is_a_perk_s() {
+    let bleeds = |ch: Character| {
+        let blood = [(Enchant::Rending, 50)];
+        let ch = wearing(ch, Slot::RingLeft, charm(1, "Ring", ItemKind::Ring, &blood));
+        let sheet = Sheet::of(&ch, 1);
+        let damage = sheet.line(Stat::Damage).unwrap();
+        assert!(damage.parts.iter().any(|p| p.name == "Rending"));
+        let dose = combat::rules::BLEED_DOSE * poison::dose(&ch).0;
+        let mut all = sheet.bonuses.into_iter();
+        let it = all.find(|b| b.name == "Rending").unwrap();
+        let told = it.reaches.into_iter().find(|r| r.what == "Bleeding");
+        (dose, told.map(|r| r.effect))
+    };
+    let ch = holding(Character::new("Test", Class::Barbarian), WeaponKind::Axe);
+    let (dose, told) = bleeds(ch.clone());
+    let now = format!("{:.1} health a second a dose", 0.5 * dose);
+    assert_eq!(
+        told,
+        Some(format!("{now}, 0.0 health a second a dose without"))
+    );
+    // One whose blows open whole wounds has no harder ones for it.
+    assert_eq!(bleeds(learned(ch)).1, None);
+}
+
+#[test]
 fn modifiers_are_listed_at_their_total_and_name_the_numbers_they_move() {
     let find = |sheet: &Sheet, kind: Modifier| -> Bonus {
         let mut all = sheet.bonuses.iter();

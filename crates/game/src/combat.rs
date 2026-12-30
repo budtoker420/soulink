@@ -3978,11 +3978,14 @@ pub(crate) enum Hit {
 /// [`LEECH_SHOT_SHARE`] as much from a shot or a blast. The dead are given
 /// nothing back. A kill gives what [`Fighter::reap`] does.
 ///
+/// Rending leaves a dose of bleeding in one that was staggered already and
+/// lived, off a direct hit alone, and not off a shot that a rule loosed.
+///
 /// Each enchant that had a hand in the blow is told of with an
 /// [`Event::Proc`]: Cruel, Ambush, Giant-slayer and Runed when they added
 /// to it, Sundering when it broke the enemy's footing, Steady at its full
-/// share, Berserk from [`FURY_TOLD`] of its own and Leeching when there was
-/// health to give back.
+/// share, Berserk from [`FURY_TOLD`] of its own, Leeching when there was
+/// health to give back and Rending when it drew blood.
 fn strike_as(
     fighter: &mut Fighter,
     grid: &impl TileGrid,
@@ -4086,9 +4089,13 @@ fn strike_as(
             enchant: Enchant::Ambush,
         });
     }
+    // After the rules have answered, so that none answers this.
+    let rends = reeling && how != Hit::Blast && !fighter.knack.hushed;
+    let rent = rends && fighter.lace(enemy, crate::poison::Lasting::Bleed, 1, gear.rending, events);
     for (worked, enchant) in [
         (gear.leech > 0.0 && dealt > 0.0 && hurt, Enchant::Leeching),
         (gear.cruel > 0.0 && reeling, Enchant::Cruel),
+        (rent, Enchant::Rending),
         (gear.giant > 0.0 && big, Enchant::GiantSlayer),
         (swung && fighter.is_steady(), Enchant::Steady),
         (raging, Enchant::Berserk),
@@ -11807,6 +11814,53 @@ mod tests {
             ..Gear::NONE
         });
         assert!(sundered.is_staggered());
+    }
+
+    #[test]
+    fn rending_draws_blood_from_the_staggered_with_a_direct_hit_alone() {
+        use crate::{combat::rules::BLEED_DOSE, poison::Lasting};
+        let reeling = |e: &mut Enemy| {
+            e.mind = Mind::Staggered {
+                t: 0.0,
+                length: 1.0,
+            }
+        };
+        // How hard it bleeds after one blow, which would break any footing.
+        let bled = |how: Hit, unbidden: bool, prepare: &dyn Fn(&mut Enemy)| {
+            let mut f = wearing(Gear {
+                rending: 0.5,
+                ..Gear::NONE
+            });
+            (f.knack.bleed, f.knack.hushed) = (20.0, unbidden);
+            let mut e = dummy(Vec2::new(5.5, 3.5));
+            prepare(&mut e);
+            let blow = Blow {
+                damage: 10.0,
+                dir: NORTH,
+                knockback: 0.0,
+                impact: e.stats.poise,
+            };
+            let mut events = Vec::new();
+            strike_as(&mut f, &open_room(), &mut e, blow, how, &mut events);
+            let bleeds = e.ails.get(Lasting::Bleed).map_or(0.0, |on| on.strength);
+            // It is told of when it drew blood, and only then.
+            let told = count(&events, |e| *e == proc(Enchant::Rending));
+            assert_eq!(told, usize::from(bleeds > 0.0));
+            bleeds
+        };
+        for how in [LIGHT, Hit::Shot] {
+            nearly(bled(how, false, &reeling), 0.5 * 20.0 * BLEED_DOSE);
+        }
+        // Not off a blast, nor a shot a rule loosed, nor from one that the
+        // blow itself staggers or kills.
+        assert_eq!(bled(Hit::Blast, false, &reeling), 0.0);
+        assert_eq!(bled(Hit::Shot, true, &reeling), 0.0);
+        assert_eq!(bled(LIGHT, false, &|_| {}), 0.0);
+        let dying = |e: &mut Enemy| {
+            reeling(e);
+            e.health = 1.0;
+        };
+        assert_eq!(bled(LIGHT, false, &dying), 0.0);
     }
 
     #[test]
