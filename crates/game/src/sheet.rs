@@ -1289,6 +1289,17 @@ fn enchant_kit(
                 idle = Some("Needs something that chills".to_string());
             }
         }
+        Enchant::Pack => {
+            if traits::raising(ch).is_some() || traits::has_deckhand(ch) {
+                reaches.push(Reach {
+                    what: "Companions' damage to the staggered".to_string(),
+                    effect: percent(traits::boons(ch).companions * (1.0 + worn.share(kind))),
+                    tone: Tone::Good,
+                });
+            } else {
+                idle = Some("Nobody fights beside you".to_string());
+            }
+        }
         Enchant::Resolve if derived::base_weapon(ch).attack != Attack::Melee => {
             idle = Some("Needs a melee weapon or bare hands to block with".to_string());
         }

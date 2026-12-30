@@ -29,6 +29,7 @@ use crate::{
         Blow, Combat, DEATH_TIME, Enemy, Event, Flow, LUNGE, Lair, Mind, RISE_TIME, clear_walk,
         enemy_stats, line_of_sight, rules::Foe, solid_in_the_way, strike, tile_centre, tile_of,
     },
+    enchants::Enchant,
     grid::TileGrid,
     items::{AttackKind, WeaponKind},
     player,
@@ -411,7 +412,8 @@ impl Combat {
             let raised = matches!(ally.bond, Bond::Raised { .. });
             let might = if raised { self.fighter.champion() } else { 1.0 };
             let blow = blow_of(ally, weapon) * self.fighter.companions * might;
-            let landed = think(ally, &mut self.enemies, &around, blow, events);
+            let pack = self.fighter.gear.pack;
+            let landed = think(ally, &mut self.enemies, &around, blow, pack, events);
             if raised && let Some((i, foe, dealt)) = landed {
                 let e = &mut self.enemies[i];
                 kept += self.fighter.served(e, foe, dealt, events);
@@ -639,7 +641,8 @@ fn ahead<G: TileGrid>(
         .map(|(i, _)| i)
 }
 
-/// What `ally` does this tick; a blow of its deals `damage`. Returns whom
+/// What `ally` does this tick; a blow of its deals `damage`, and `pack` of
+/// that more to the staggered ([`Enchant::Pack`]). Returns whom
 /// a blow of its landed on, how that one stood before it, and the health it
 /// took.
 fn think<G: TileGrid>(
@@ -647,6 +650,7 @@ fn think<G: TileGrid>(
     enemies: &mut [Enemy],
     at: &Around<G>,
     damage: f32,
+    pack: f32,
     events: &mut Vec<Event>,
 ) -> Option<(usize, Foe, f32)> {
     let mut told = None;
@@ -681,14 +685,23 @@ fn think<G: TileGrid>(
             body.running = false;
             if landed {
                 let e = &mut enemies[i];
-                let blow = Blow {
+                let mut blow = Blow {
                     damage,
                     dir: (e.pos - body.pos).try_normalize().unwrap_or(body.facing()),
                     knockback: 0.1,
                     impact: 5.0,
                 };
                 let was = Foe::of(e, blow.dir);
+                let packed = was.staggered && pack > 0.0;
+                if packed {
+                    blow.damage *= 1.0 + pack;
+                }
                 told = Some((i, was, strike(at.grid, e, blow, events)));
+                if packed {
+                    events.push(Event::Proc {
+                        enchant: Enchant::Pack,
+                    });
+                }
                 if !e.is_alive()
                     && let Bond::Raised { left } = &mut ally.bond
                 {
@@ -1328,6 +1341,53 @@ mod tests {
             assert!(plain > 0.0, "{class:?}");
             let grown = harder / plain;
             assert!((grown - share).abs() < 0.01, "{class:?}: {grown}");
+        }
+    }
+
+    #[test]
+    fn a_pack_hits_the_staggered_harder_and_is_told_of_only_then() {
+        // What the first blow of an ally's takes, and how often Pack was told
+        // of by then.
+        let blow = |captain: bool, pack: f32, reeling: bool| {
+            let mut c = Combat::new();
+            c.fighter.gear.pack = pack;
+            c.fighter.companions = 1.5;
+            if captain {
+                c.fighter.captain = Some(1);
+                wait(&mut c, ME, 1.5);
+            } else {
+                test_support::raise(&mut c, EnemyKind::Skeleton, ME + Vec2::X, 60.0);
+            }
+            let mut e = foe(Vec2::new(5.5, 3.5));
+            (e.health, e.stats.damage) = (1.0e4, 0.0);
+            e.mind = if reeling {
+                Mind::Staggered {
+                    t: 0.0,
+                    length: 60.0,
+                }
+            } else {
+                Mind::Chasing
+            };
+            c.enemies.push(e);
+            let mut events = Vec::new();
+            for _ in 0..600 {
+                events.extend(wait(&mut c, ME, DT));
+                if c.enemies[0].health < 1.0e4 {
+                    break;
+                }
+            }
+            let enchant = Enchant::Pack;
+            let told = events.iter().filter(|e| **e == Event::Proc { enchant });
+            (1.0e4 - c.enemies[0].health, told.count())
+        };
+        for captain in [false, true] {
+            let (plain, silent) = blow(captain, 0.0, true);
+            let (harder, told) = blow(captain, 0.5, true);
+            assert!(plain > 0.0 && (harder / plain - 1.5).abs() < 0.01);
+            assert_eq!((silent, told), (0, 1));
+            // One on its feet is hit no harder.
+            assert_eq!(blow(captain, 0.5, false), blow(captain, 0.0, false));
+            assert_eq!(blow(captain, 0.5, false).1, 0);
         }
     }
 

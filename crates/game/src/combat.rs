@@ -4093,8 +4093,9 @@ fn strike_as(
         });
     }
     // After the rules have answered, so that none answers this.
+    let bleed = crate::poison::Lasting::Bleed;
     let rends = reeling && how != Hit::Blast && !fighter.knack.hushed;
-    let rent = rends && fighter.lace(enemy, crate::poison::Lasting::Bleed, 1, gear.rending, events);
+    let rent = rends && fighter.lace(enemy, bleed, 1, gear.rending, events);
     for (worked, enchant) in [
         (gear.leech > 0.0 && dealt > 0.0 && hurt, Enchant::Leeching),
         (gear.cruel > 0.0 && reeling, Enchant::Cruel),

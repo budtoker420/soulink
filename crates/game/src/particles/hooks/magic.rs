@@ -162,19 +162,21 @@ fn done_to(events: &[Event], i: usize) -> Option<(EnemyKind, Vec2)> {
             Event::Poisoned { kind, pos, .. } | Event::Marked { kind, pos } => Some((kind, pos)),
             _ => None,
         }),
-        Some(Enchant::Feint | Enchant::Resolve | Enchant::Rimed) => before.iter().rev().find_map(|e| match *e {
-            Event::EnemyBlow {
-                kind,
-                pos,
-                reached: true,
-            }
-            | Event::EnemyFeatDone {
-                feat: Feat::Slam,
-                kind,
-                pos,
-            } => Some((kind, pos)),
-            _ => None,
-        }),
+        Some(Enchant::Feint | Enchant::Resolve | Enchant::Rimed) => {
+            before.iter().rev().find_map(|e| match *e {
+                Event::EnemyBlow {
+                    kind,
+                    pos,
+                    reached: true,
+                }
+                | Event::EnemyFeatDone {
+                    feat: Feat::Slam,
+                    kind,
+                    pos,
+                } => Some((kind, pos)),
+                _ => None,
+            })
+        }
         _ => before.iter().rev().find_map(struck).flatten(),
     }
 }

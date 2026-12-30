@@ -812,6 +812,25 @@ fn an_enchant_with_nothing_to_work_on_says_why() {
         let told = it.reaches.iter().map(|r| r.effect.as_str());
         assert_eq!(told.collect::<Vec<_>>(), ["150%"][..usize::from(!why)]);
     }
+    // Pack wants company, and multiplies what else they deal.
+    for (class, trait_, company) in [
+        (Class::Necromancer, None, true),
+        (Class::Swashbuckler, Some(Trait::Captain), true),
+        (Class::Swashbuckler, None, false),
+    ] {
+        let mut ch = Character::new("Test", class);
+        ch.run_trait = trait_;
+        let mut ring = charm(1, "Ring", ItemKind::Ring, &[(Enchant::Pack, 20)]);
+        ring.modifiers = token(1, "", ItemKind::Ring, &[(Modifier::Companions, 5)]).modifiers;
+        let sheet = Sheet::of(&wearing(ch, Slot::RingLeft, ring), 1);
+        let said = idle(&sheet, Enchant::Pack);
+        let want = (!company).then(|| "Nobody fights beside you".to_string());
+        assert_eq!(said, want, "{class:?}");
+        let mut all = sheet.bonuses.iter();
+        let it = all.find(|b| b.name == "Pack").unwrap();
+        let told = it.reaches.iter().map(|r| r.effect.as_str());
+        assert_eq!(told.collect::<Vec<_>>(), ["126%"][..usize::from(company)]);
+    }
     // Resolve wants something to block with, and is then told of among the
     // parts of the skills' wait.
     for (kind, blocks) in [
