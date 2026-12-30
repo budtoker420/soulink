@@ -363,11 +363,12 @@ pub fn light(kind: WeaponKind) -> bool {
 
 /// What a dose that a passive leaves is measured by, for Bleeding and for
 /// poison: the damage a second of the weapon in `ch`'s hand, as they wield
-/// it, and for poison what they wear for it as well.
+/// it, and what they wear for either.
 pub fn dose(ch: &Character) -> (f32, f32) {
     let weapon = derived::weapon(ch);
     let blow = weapon.damage / (weapon.windup + weapon.recover).max(0.05);
-    (blow, blow * traits::boons(ch).poison)
+    let dose = blow * traits::boons(ch).poison;
+    (dose, dose)
 }
 
 /// Health a second one dose from `ch`'s weapon takes: [`DOSE`] of the damage

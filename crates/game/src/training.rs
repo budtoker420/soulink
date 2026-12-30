@@ -107,8 +107,23 @@ pub enum Effect {
     Cooldown(f32),
     /// The damage of whoever fights beside the character, as a share more.
     Companions(f32),
-    /// The damage of the character's poison, as a share more.
+    /// The damage of the character's poison and of the wounds they leave
+    /// bleeding, as a share more.
     Poison(f32),
+    /// How hard the character's blows wear at an enemy's footing, as a share
+    /// more.
+    Impact(f32),
+    /// Damage with bare hands, in points more, before any share. Any of it
+    /// firms a bare-handed guard as well ([`crate::derived::block_share`]).
+    BareHands(f32),
+    /// From how far off enemies notice the character, as a share less.
+    Quiet(f32),
+    /// What a health or a mana potion restores, as a share more.
+    Potions(f32),
+    /// Coin found, as a share more.
+    Coin(f32),
+    /// Experience earned, as a share more.
+    Learning(f32),
 }
 
 /// The trainer's prices, by the level a perk needs: dearer the further on.
@@ -1404,8 +1419,20 @@ pub struct Boons {
     pub cooldown: f32,
     /// The blows of the raised and of a deckhand are multiplied by this.
     pub companions: f32,
-    /// The strength of a dose of poison is multiplied by this.
+    /// The strength of a dose of poison or bleeding is multiplied by this.
     pub poison: f32,
+    /// The impact of a blow is multiplied by this.
+    pub impact: f32,
+    /// Points added to the damage of bare hands.
+    pub bare_hands: f32,
+    /// How far off enemies notice from is multiplied by this.
+    pub noticed: f32,
+    /// What a health or a mana potion restores is multiplied by this.
+    pub potions: f32,
+    /// Coin found is multiplied by this.
+    pub coin: f32,
+    /// Experience earned is multiplied by this.
+    pub learning: f32,
 }
 
 impl Boons {
@@ -1429,6 +1456,12 @@ impl Boons {
         cooldown: 1.0,
         companions: 1.0,
         poison: 1.0,
+        impact: 1.0,
+        bare_hands: 0.0,
+        noticed: 1.0,
+        potions: 1.0,
+        coin: 1.0,
+        learning: 1.0,
     };
 
     /// These boons with `effect` added: shares multiply, so two perks on
@@ -1456,6 +1489,12 @@ impl Boons {
             Effect::Cooldown(s) => self.cooldown *= (1.0 - s).max(0.0),
             Effect::Companions(s) => self.companions *= 1.0 + s,
             Effect::Poison(s) => self.poison *= 1.0 + s,
+            Effect::Impact(s) => self.impact *= 1.0 + s,
+            Effect::BareHands(n) => self.bare_hands += n,
+            Effect::Quiet(s) => self.noticed *= (1.0 - s).max(0.0),
+            Effect::Potions(s) => self.potions *= 1.0 + s,
+            Effect::Coin(s) => self.coin *= 1.0 + s,
+            Effect::Learning(s) => self.learning *= 1.0 + s,
         }
         self
     }
@@ -1908,7 +1947,15 @@ mod in_the_world {
             Effect::Movement(s) => n[9] *= 1.0 + s,
             Effect::RaisedLife(add) => n[10] += add,
             Effect::Poison(s) => n[11] *= 1.0 + s,
-            Effect::Health(_) | Effect::Cooldown(_) | Effect::Companions(_) => {
+            Effect::Health(_)
+            | Effect::Cooldown(_)
+            | Effect::Companions(_)
+            | Effect::Impact(_)
+            | Effect::BareHands(_)
+            | Effect::Quiet(_)
+            | Effect::Potions(_)
+            | Effect::Coin(_)
+            | Effect::Learning(_) => {
                 unreachable!("no perk gives it")
             }
         }

@@ -801,7 +801,8 @@ fn why_idle(ch: &Character, key: Key) -> String {
         }
         Some(Effect::AttackSpeed(_)) => "Does nothing for a staff or a wand".to_string(),
         Some(Effect::Companions(_)) => "Nobody fights beside you".to_string(),
-        Some(Effect::Poison(_)) => "Needs a Rogue's dagger or sword in hand".to_string(),
+        Some(Effect::Poison(_)) => "Needs something that poisons or bleeds".to_string(),
+        Some(Effect::BareHands(_)) => "Needs bare hands: there is a weapon in them".to_string(),
         _ => match key {
             Key::Perk(i) => training::def_of(ch, i)
                 .and_then(|def| def.rules.first())
@@ -1198,6 +1199,26 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
     (out, keys)
 }
 
+/// Whether a passive of `ch`'s does what `what` asks about to an enemy of
+/// itself, with what is in hand.
+fn leaves(ch: &Character, what: impl Fn(Does) -> bool) -> bool {
+    let attack = derived::base_weapon(ch).attack;
+    training::rules(ch).any(|(_, rule)| match rule {
+        Rule::On(r) => {
+            what(r.does)
+                && !r.given.contains(&If::Marked)
+                && !r.given.contains(&If::Bleeding)
+                && match r.by {
+                    By::Swing | By::Finisher | By::Heavy => attack == Attack::Melee,
+                    By::Arrow => attack == Attack::Ranged,
+                    By::Bolt | By::Magic => attack == Attack::Magic,
+                    By::Any | By::Skill(_) => true,
+                }
+        }
+        _ => false,
+    })
+}
+
 /// Why the enchant `kind` counts for nothing as `ch` stands, if it does
 /// not, and what in the kit it works on that no number of the sheet's
 /// tells.
@@ -1229,49 +1250,13 @@ fn enchant_kit(
                 points(high as f32 * leech)
             )));
         }
-        Enchant::Ironhand => {
-            if ch.inventory.equipped(Slot::MainHand).is_some() {
-                idle = Some("Needs bare hands: there is a weapon in them".to_string());
-            }
-        }
-        Enchant::Mending => {
-            let potions = ch
-                .inventory
-                .items()
-                .filter(|(_, item)| {
-                    matches!(
-                        item.kind,
-                        ItemKind::Consumable(c) if c.amount().is_some()
-                    )
-                })
-                .count();
-            if potions > 0 {
-                let s = if potions == 1 { "" } else { "s" };
-                reaches.push(Reach {
-                    what: format!("{potions} potion{s} carried"),
-                    effect: format!("Each restores {}% more", worn.power(kind)),
-                    tone: Tone::Good,
-                });
-            }
-        }
         Enchant::Contagion => {
             let mark = Skill::DeathMark;
             let needs = mark.def().needs;
-            // What a passive leaves on them of itself, with this in hand.
-            let attack = derived::base_weapon(ch).attack;
-            let laces = training::rules(ch).any(|(_, rule)| match rule {
-                Rule::On(r) => {
-                    matches!(r.does, Does::Bleed(_) | Does::Poison(_) | Does::Mark(_))
-                        && !r.given.contains(&If::Marked)
-                        && match r.by {
-                            By::Swing | By::Finisher | By::Heavy => attack == Attack::Melee,
-                            By::Arrow => attack == Attack::Ranged,
-                            By::Bolt | By::Magic => attack == Attack::Magic,
-                            By::Any | By::Skill(_) => true,
-                        }
-                }
-                _ => false,
-            });
+            let laces = enchants::Gear::of(ch).rending > 0.0
+                || leaves(ch, |does| {
+                    matches!(does, Does::Bleed(_) | Does::Poison(_) | Does::Mark(_))
+                });
             idle = match ch.class {
                 _ if laces => None,
                 Class::Rogue if poison::venom(ch) <= 0.0 => {
@@ -1359,12 +1344,31 @@ impl Figures {
         let gear = enchants::Gear::of(ch);
         let magic = runed_text(gear.runed);
         push(None, "Magic on hit", magic, gear.runed, false);
-        let venom = poison::venom(ch);
+        // A Rogue's own, or what another's passive leaves, off the weapon.
+        let poisons = |(_, rule)| matches!(rule, Rule::On(r) if matches!(r.does, Does::Poison(_)));
+        let venom = if ch.class != Class::Rogue && training::rules(ch).any(poisons) {
+            poison::DOSE * poison::dose(ch).1
+        } else {
+            poison::venom(ch)
+        };
         push(
             None,
             "Poison",
             format!("{venom:.1} health a second a dose"),
             venom,
+            false,
+        );
+        // What a passive or Rending leaves, off the weapon.
+        let wound = if gear.rending > 0.0 || leaves(ch, |does| matches!(does, Does::Bleed(_))) {
+            combat::rules::BLEED_DOSE * poison::dose(ch).0
+        } else {
+            0.0
+        };
+        push(
+            None,
+            "Bleeding",
+            format!("{wound:.1} health a second a dose"),
+            wound,
             false,
         );
         let raising = traits::raising(ch);
@@ -1400,6 +1404,15 @@ impl Figures {
             ("none".to_string(), 0.0)
         };
         push(None, "Companions' damage", blows, share, false);
+        // What gear alone moves, and no line tells.
+        let boons = traits::boons(ch);
+        for (label, by, less) in [
+            ("Impact on footing", boons.impact, false),
+            ("Noticed from", boons.noticed, true),
+            ("Potions restore", boons.potions, false),
+        ] {
+            push(None, label, percent(by), by, less);
+        }
         let steal = traits::life_steal(ch);
         push(None, "Life steal", percent(steal), steal, false);
         Figures(out)
@@ -1442,7 +1455,7 @@ impl Figures {
     }
 }
 
-/// The points of magic a hit, Runed's and the modifiers', as they are said.
+/// The points of magic a hit, as they are said.
 fn runed_text(runed: f32) -> String {
     format!("{} damage more a direct hit", points(runed))
 }
@@ -1454,14 +1467,12 @@ fn blow_time(weapon: &Weapon) -> f32 {
 
 /// What experience earned is worth to `ch`, as a multiple.
 fn learning(ch: &Character) -> f32 {
-    (crate::growth::learned(&enchants::worn(&ch.inventory)) * traits::learning(ch)) as f32
-        * ch.race.def().learning
+    traits::boons(ch).learning * traits::learning(ch) as f32 * ch.race.def().learning
 }
 
 /// What coin found is worth to `ch`, as a multiple.
 fn coin(ch: &Character) -> f32 {
-    (crate::purse::found(&enchants::worn(&ch.inventory), false) * traits::finds_coin(ch)) as f32
-        * ch.race.def().coin
+    (crate::purse::found(ch, false) * traits::finds_coin(ch)) as f32 * ch.race.def().coin
 }
 
 /// The share of an ordinary blow on the floor at `depth` that `armour`
@@ -1747,7 +1758,6 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
     let attrs = ch.attributes();
     let d = Derived::of(&attrs);
     let givers = givers(ch);
-    let worn = enchants::worn(&ch.inventory);
     let gear = enchants::Gear::of(ch);
     let base = derived::base_weapon(ch);
     let attack = base.attack;
@@ -2083,8 +2093,10 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
                     ch.class.def().bare_hands as f32,
                     None,
                 );
-                let (origin, name, key) = enchant(Enchant::Ironhand);
-                t.add(origin, name, enchants::ironhand(ch) as f32, key);
+                t.points(&givers, |e| match e {
+                    Effect::BareHands(n) => Some(n),
+                    _ => None,
+                });
             }
         }
         let by = match attack {
@@ -2116,21 +2128,12 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
                 t.times(Origin::Trait, trait_name, bound, true, Some(Key::Trait));
             }
         }
-        // What counts only some of the time. Runed's points and the
-        // modifiers' are of a kind, and share what the two come to.
-        let magic = modifiers::magic_on_hit(&ch.inventory);
-        let on_hit = |n: u32| {
-            let all = worn.power(Enchant::Runed) + magic;
-            format!(
-                "+{} a direct hit",
-                points(gear.runed * n as f32 / all as f32)
-            )
-        };
-        if magic > 0 {
+        // What counts only some of the time.
+        if gear.runed > 0.0 {
             t.sometimes(
                 Origin::Modifier,
                 Modifier::MagicOnHit.def().name,
-                on_hit(magic),
+                format!("+{} a direct hit", points(gear.runed)),
                 Some(Key::Modifier(Modifier::MagicOnHit)),
             );
         }
@@ -2146,10 +2149,6 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             let (origin, name, key) = enchant(kind);
             t.sometimes(origin, name, amount, key);
         };
-        let runes = worn.power(Enchant::Runed);
-        if runes > 0 {
-            some(Enchant::Runed, on_hit(runes));
-        }
         if gear.cruel > 0.0 {
             some(
                 Enchant::Cruel,
@@ -2439,7 +2438,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         finish(Stat::Armour, t, note, Tone::Plain, reaches);
     }
 
-    // The guard: what is in the hands, Ironhand for bare ones, then perks.
+    // The guard: what is in the hands, what hardens bare ones, then perks.
     {
         let mut t = Tally::new(keys);
         let stopped = |through: f32| format!("{:.0}% stopped", (1.0 - through) * 100.0);
@@ -2464,10 +2463,12 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
                 Some(Key::Item(Slot::MainHand)),
             ),
         }
-        if bare && enchants::ironhand(ch) > 0 && through > enchants::IRONHAND_BLOCK {
-            t.value = enchants::IRONHAND_BLOCK;
-            let (origin, name, key) = enchant(Enchant::Ironhand);
-            t.part(origin, name, stopped(t.value), Tone::Good, key);
+        if derived::iron_hands(ch) > 0 && through > derived::IRON_BLOCK {
+            t.value = derived::IRON_BLOCK;
+            let hardens = |e: &Effect| matches!(e, Effect::BareHands(_));
+            if let Some(g) = givers.iter().find(|g| g.effects.iter().any(hardens)) {
+                t.part(g.origin, g.name, stopped(t.value), Tone::Good, Some(g.key));
+            }
         }
         for g in &givers {
             for e in &g.effects {
@@ -2527,7 +2528,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         finish(Stat::Pace, t, None, tone, reaches);
     }
 
-    // Experience: the race's share, a trait's and Scholar's.
+    // Experience: the race's share, a trait's and the modifiers'.
     {
         let mut t = Tally::new(keys);
         t.base(Origin::Rule, "Everyone", 1.0, "100%".to_string(), None);
@@ -2544,25 +2545,23 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         if taught != 1.0 {
             t.times(Origin::Trait, trait_name, taught, true, Some(Key::Trait));
         }
-        let scholar = worn.share(Enchant::Scholar);
-        if scholar > 0.0 {
-            let (origin, name, key) = enchant(Enchant::Scholar);
-            t.times(origin, name, 1.0 + scholar, true, key);
-        }
+        t.shares(&givers, true, |e| match e {
+            Effect::Learning(s) => Some(s),
+            _ => None,
+        });
         let tone = tone_of(t.value);
         finish(Stat::Learning, t, None, tone, Vec::new());
     }
 
-    // Coin: Gilded's share, the race's, what a trait keeps of it, and Plunder's on the
+    // Coin: the modifiers' share, the race's, what a trait keeps of it, and Plunder's on the
     // kills it marks.
     {
         let mut t = Tally::new(keys);
         t.base(Origin::Rule, "Everyone", 1.0, "100%".to_string(), None);
-        let gilded = worn.share(Enchant::Gilded);
-        if gilded > 0.0 {
-            let (origin, name, key) = enchant(Enchant::Gilded);
-            t.times(origin, name, 1.0 + gilded, true, key);
-        }
+        t.shares(&givers, true, |e| match e {
+            Effect::Coin(s) => Some(s),
+            _ => None,
+        });
         if race.coin != 1.0 {
             t.times(Origin::Race, race.name, race.coin, true, Some(Key::Race));
         }

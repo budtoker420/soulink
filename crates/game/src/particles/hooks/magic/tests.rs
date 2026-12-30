@@ -24,7 +24,6 @@ fn me() -> Me {
         health: 100.0,
         steel: Some(0.9),
         rings: true,
-        iron: false,
         bow: false,
     }
 }
@@ -152,8 +151,6 @@ fn what_works_at_every_blow_shows_less_than_what_works_now_and_then() {
     let shows = |enchant| flecks(&shown(enchant));
     let often = [
         Enchant::Leeching,
-        Enchant::Runed,
-        Enchant::Sundering,
         Enchant::Cruel,
         Enchant::GiantSlayer,
         Enchant::Steady,
@@ -183,7 +180,6 @@ fn a_blow_s_magic_comes_off_the_enemy_and_a_kill_s_comes_in_to_the_player() {
     for enchant in [
         Enchant::Riposte,
         Enchant::Thorns,
-        Enchant::Runed,
         Enchant::Contagion,
         Enchant::Feint,
     ] {
@@ -272,39 +268,31 @@ fn an_enchant_is_seen_once_a_tick_on_whoever_is_most_nearly_ahead() {
     let behind = Vec2::new(3.5, 4.4);
     let mut events = Vec::new();
     for pos in [behind, FOE, Vec2::new(4.4, 3.5)] {
-        events.extend([struck(pos), proc(Enchant::Runed)]);
+        events.extend([struck(pos), proc(Enchant::Cruel)]);
     }
     let p = seen(&events);
     assert_eq!(p.asked.len(), 1);
     assert!(p.asked[0].pos.z < 3.5 && p.asked[0].pos.x == 3.5);
 }
 
-#[test]
-fn bare_hands_of_iron_show_on_an_enemy_and_not_on_a_barrel() {
-    let iron = Me { iron: true, ..me() };
-    let hit = Event::SwingHit {
-        damage: 5.0,
-        stroke: Stroke::Finisher,
-    };
-    let none = Combat::new();
-    let p = seen_by(&iron, &[struck(FOE), hit], &none);
-    assert_eq!(p.asked[0].tint, colour(Enchant::Ironhand.light()));
-    assert!(seen_by(&iron, &[hit], &none).asked.is_empty());
-    assert!(seen(&[struck(FOE), hit]).asked.is_empty());
-}
-
 /// Everything at once: a whirl through five, killing them all, with every
 /// enchant at work that could be, what they had on them caught by a sixth,
 /// and a blow taken and answered. A blow is neither dodged nor blocked in the
 /// tick a swing lands (no dodge starts and no guard goes up through a
-/// windup), so what answers those is not among them.
+/// windup), and no skill begins as one lands, so what answers those is not
+/// among them.
 #[test]
 fn the_worst_tick_there_could_be_is_well_within_the_pool() {
     let mut combat = Combat::new();
     let mut events = Vec::new();
     let at_once: Vec<Enchant> = Enchant::ALL
         .into_iter()
-        .filter(|e| !matches!(e, Enchant::Slipstream | Enchant::Feint | Enchant::Resolve))
+        .filter(|e| {
+            !matches!(
+                e,
+                Enchant::Slipstream | Enchant::Feint | Enchant::Resolve | Enchant::Practised
+            )
+        })
         .collect();
     for i in 0..5 {
         let pos = me().pos + Vec2::from_angle(i as f32 * 1.2) * 0.9;
@@ -326,8 +314,7 @@ fn the_worst_tick_there_could_be_is_well_within_the_pool() {
         stroke: Stroke::Finisher,
     };
     events.extend([hit, struck(FOE), Event::PlayerHit { damage: 60.0 }]);
-    let iron = Me { iron: true, ..me() };
-    let p = seen_by(&iron, &events, &combat);
+    let p = seen_by(&me(), &events, &combat);
     assert!(p.asked.len() < MOST_ASKED / 2, "{}", p.asked.len());
     let magic: f32 = p
         .asked
@@ -530,38 +517,19 @@ fn a_surge_is_drawn_in_from_the_slain_and_mending_shows_in_the_draught() {
     // Violet: more blue than red, and more red than green.
     assert!(ask.tint.z > ask.tint.x && ask.tint.x > ask.tint.y);
 
-    let drunk = |mending: bool| {
-        let mut world = quiet(Class::Barbarian);
-        if mending {
-            let kit = crate::loot::enchanted_kit(Class::Barbarian, 3, 5, &mut ItemIds::new());
-            let mut ring = kit
-                .into_iter()
-                .find(|i| i.kind == crate::items::ItemKind::Ring)
-                .expect("the kit has a ring");
-            ring.enchants = vec![crate::enchants::Enchantment {
-                kind: Enchant::Mending,
-                power: 20,
-            }];
-            let at = world.character.inventory.add(ring).expect("there is room");
-            assert!(world.character.inventory.equip(at).is_ok());
-        }
-        world.combat.fighter.health = 1.0;
-        let cell = (0..BELT_SIZE)
-            .find(|&c| world.character.inventory.get(Place::Belt(c)).is_some())
-            .expect("a run starts with a potion on the belt");
-        world.drink_belt(cell);
-        let tint = colour(Enchant::Mending.light());
-        let asked = &world.particles.asked;
-        (asked.len(), asked.iter().filter(|a| a.tint == tint).count())
-    };
-    assert_eq!(drunk(false), (1, 0));
-    assert_eq!(drunk(true), (2, 1));
+    let mut world = quiet(Class::Barbarian);
+    world.combat.fighter.health = 1.0;
+    let cell = (0..BELT_SIZE)
+        .find(|&c| world.character.inventory.get(Place::Belt(c)).is_some())
+        .expect("a run starts with a potion on the belt");
+    world.drink_belt(cell);
+    assert_eq!(world.particles.asked.len(), 1);
 }
 
 /// Worn and fought with, through the world's own tick: what the fight tells
 /// of reaches the eye.
 #[test]
-fn a_leeching_runed_blade_shows_as_it_bites() {
+fn a_leeching_cruel_blade_shows_as_it_bites() {
     let mut world = quiet(Class::Barbarian);
     let foe = world.player.pos + world.player.forward() * 0.8;
     let mut ghoul = Enemy::new(EnemyKind::Ghoul, false, 1, foe);
@@ -572,7 +540,7 @@ fn a_leeching_runed_blade_shows_as_it_bites() {
     (ghoul.health, ghoul.stats.max_health) = (1e5, 1e5);
     world.combat.enemies.push(ghoul);
     (world.combat.fighter.gear.leech, world.combat.fighter.health) = (0.05, 20.0);
-    world.combat.fighter.gear.runed = 3.0;
+    world.combat.fighter.gear.cruel = 0.2;
     let mut input = InputState::default();
     let (mut charms, mut drawn) = (0, 0);
     for i in 0..240 {

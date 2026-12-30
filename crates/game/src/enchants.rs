@@ -19,6 +19,7 @@
 //! roll; anyone may wear anything.
 
 use crate::{
+    classes::Wearer,
     derived::Derived,
     items::{
         AttackKind, BackKind, Character, Class, Inventory, Item, ItemKind, OffHandKind, Rarity,
@@ -46,12 +47,6 @@ pub const BERSERK_FLOOR: f32 = 0.25;
 /// Leeching gives back this share of its usual from an arrow, a bolt or a
 /// blast: dealt from out of reach, they risk less than a blow does.
 pub const LEECH_SHOT_SHARE: f32 = 0.5;
-/// The share of a blocked blow that a bare-handed guard lets through with
-/// Ironhand worn (0.6 without).
-pub const IRONHAND_BLOCK: f32 = 0.3;
-/// Powers given in points grow by this much per floor, as a weapon's damage
-/// does with its depth.
-const DEPTH_SCALING: f32 = 0.10;
 
 /// What an enchant does. A save names one by its [`Enchant::key`], so the
 /// order here is free to change.
@@ -60,10 +55,6 @@ pub enum Enchant {
     // What a blow does: weapons.
     /// A share of the damage dealt comes back as health.
     Leeching,
-    /// Magic damage added to each hit, scaled by Wisdom.
-    Runed,
-    /// More impact against an enemy's footing.
-    Sundering,
     /// More damage to a staggered enemy.
     Cruel,
     /// Each hit in a row quickens the next, up to [`FLURRY_MAX`]; a miss
@@ -85,6 +76,10 @@ pub enum Enchant {
     /// One that dies poisoned or under a Death Mark hands a share of it on
     /// to the nearest enemy.
     Contagion,
+    /// A blow on a staggered enemy opens a wound in it.
+    Rending,
+    /// More impact against the footing of a chilled enemy.
+    Brittle,
     // What answers a blow: armour.
     /// An attacker whose blow lands or is blocked takes a share of it.
     Thorns,
@@ -99,19 +94,20 @@ pub enum Enchant {
     Resolve,
     /// A kill gives back stamina.
     Reaver,
-    /// Bare hands hit harder and guard better.
-    Ironhand,
-    /// Enemies notice the player from nearer.
-    Muffled,
-    // What the purse and the flask gain: jewellery.
-    /// Potions restore more.
-    Mending,
+    /// An attacker whose blow lands or is blocked is chilled.
+    Rimed,
+    // What answers a skill, a potion, a ward and a companion: whatever sits
+    // nearest the head and the hand.
+    /// Using a skill gives an Edge to the next blow.
+    Practised,
+    /// A potion drunk gives a Ward.
+    Bracing,
+    /// More damage while a Ward holds.
+    Defiant,
+    /// Whoever fights beside the player hits the staggered harder.
+    Pack,
     /// Health comes back faster while no enemy has noticed the player.
     Vigil,
-    /// More coin found.
-    Gilded,
-    /// More experience earned.
-    Scholar,
 }
 
 /// What a power counts.
@@ -147,10 +143,6 @@ pub struct EnchantDef {
     /// kinds that grow with depth sit on one slot only and have none
     /// (`u32::MAX`).
     pub cap: u32,
-    /// Whether its power grows with the floor an item is made for. Points
-    /// of damage must keep pace with what they are dealt to; a share keeps
-    /// pace by itself, and stamina and mana do not grow with depth.
-    pub grows_with_depth: bool,
     /// The classes that get nothing from it as they are played (see
     /// [`Enchant::suits`]).
     pub unsuited: &'static [Class],
@@ -162,8 +154,6 @@ pub struct EnchantDef {
 impl Enchant {
     pub const ALL: [Enchant; 24] = [
         Enchant::Leeching,
-        Enchant::Runed,
-        Enchant::Sundering,
         Enchant::Cruel,
         Enchant::Flurry,
         Enchant::Ambush,
@@ -173,18 +163,20 @@ impl Enchant {
         Enchant::Plunder,
         Enchant::Siphoning,
         Enchant::Contagion,
+        Enchant::Rending,
+        Enchant::Brittle,
         Enchant::Thorns,
         Enchant::Riposte,
         Enchant::Slipstream,
         Enchant::Feint,
         Enchant::Resolve,
         Enchant::Reaver,
-        Enchant::Ironhand,
-        Enchant::Muffled,
-        Enchant::Mending,
+        Enchant::Rimed,
+        Enchant::Practised,
+        Enchant::Bracing,
+        Enchant::Defiant,
+        Enchant::Pack,
         Enchant::Vigil,
-        Enchant::Gilded,
-        Enchant::Scholar,
     ];
 
     /// The colour of its light, as sRGB: what a thing that carries it
@@ -196,8 +188,6 @@ impl Enchant {
     pub const fn light(self) -> u32 {
         match self {
             Self::Leeching => 0xb03024,
-            Self::Runed => 0x6f9fd0,
-            Self::Sundering => 0xc8a25a,
             Self::Cruel => 0xb03a6a,
             Self::Flurry => 0xa8c8b0,
             Self::Ambush => 0x6a5aa8,
@@ -213,12 +203,14 @@ impl Enchant {
             Self::Feint => 0xc89ad8,
             Self::Resolve => 0x5a78c8,
             Self::Reaver => 0xd06030,
-            Self::Ironhand => 0xb0a890,
-            Self::Muffled => 0x8a84a8,
-            Self::Mending => 0xd07070,
             Self::Vigil => 0x90c890,
-            Self::Gilded => 0xe8c050,
-            Self::Scholar => 0xb8c8e8,
+            Self::Rending => 0xc04848,
+            Self::Brittle => 0x70d0c8,
+            Self::Rimed => 0x78a8e0,
+            Self::Practised => 0xd8c080,
+            Self::Bracing => 0xd07070,
+            Self::Defiant => 0x9a70d0,
+            Self::Pack => 0x78b060,
         }
     }
 
@@ -233,33 +225,8 @@ impl Enchant {
                 unit: Unit::Percent,
                 range: (3, 8),
                 cap: 15,
-                grows_with_depth: false,
                 unsuited: &[],
                 describe: |p| format!("Heals {p}% of damage, half that at range"),
-            },
-            Self::Runed => &EnchantDef {
-                name: "Runed",
-                key: "runed",
-                prefix: "Runed",
-                suffix: "of Runes",
-                unit: Unit::Points,
-                range: (1, 3),
-                cap: u32::MAX,
-                grows_with_depth: true,
-                unsuited: &[Class::Mage, Class::Necromancer],
-                describe: |p| format!("+{p} magic damage a hit, by Wisdom"),
-            },
-            Self::Sundering => &EnchantDef {
-                name: "Sundering",
-                key: "sundering",
-                prefix: "Sundering",
-                suffix: "of Sundering",
-                unit: Unit::Percent,
-                range: (20, 40),
-                cap: 60,
-                grows_with_depth: false,
-                unsuited: &[],
-                describe: |p| format!("Blows break footing {p}% harder"),
             },
             Self::Cruel => &EnchantDef {
                 name: "Cruel",
@@ -269,7 +236,6 @@ impl Enchant {
                 unit: Unit::Percent,
                 range: (15, 30),
                 cap: 50,
-                grows_with_depth: false,
                 unsuited: &[],
                 describe: |p| format!("{p}% more damage to the staggered"),
             },
@@ -281,7 +247,6 @@ impl Enchant {
                 unit: Unit::Percent,
                 range: (3, 5),
                 cap: 6,
-                grows_with_depth: false,
                 unsuited: &[],
                 describe: |p| format!("Each hit in a row: {p}% faster, to {FLURRY_MAX}"),
             },
@@ -293,7 +258,6 @@ impl Enchant {
                 unit: Unit::Percent,
                 range: (40, 70),
                 cap: 100,
-                grows_with_depth: false,
                 unsuited: &[Class::Barbarian, Class::Monk, Class::Swashbuckler],
                 describe: |p| format!("{p}% more damage to the unaware"),
             },
@@ -305,7 +269,6 @@ impl Enchant {
                 unit: Unit::Percent,
                 range: (8, 15),
                 cap: 25,
-                grows_with_depth: false,
                 unsuited: &[],
                 describe: |p| format!("{p}% more damage to elites and bosses"),
             },
@@ -317,7 +280,6 @@ impl Enchant {
                 unit: Unit::Percent,
                 range: (15, 25),
                 cap: 35,
-                grows_with_depth: false,
                 unsuited: &[Class::Barbarian, Class::Monk],
                 describe: |p| format!("Up to {p}% more damage standing still"),
             },
@@ -329,7 +291,6 @@ impl Enchant {
                 unit: Unit::Percent,
                 range: (15, 30),
                 cap: 40,
-                grows_with_depth: false,
                 unsuited: &[Class::Ranger, Class::Mage, Class::Necromancer],
                 describe: |p| format!("Up to {p}% more damage as health falls"),
             },
@@ -341,7 +302,6 @@ impl Enchant {
                 unit: Unit::Percent,
                 range: (25, 50),
                 cap: 75,
-                grows_with_depth: false,
                 unsuited: &[Class::Ranger, Class::Mage, Class::Necromancer],
                 describe: |p| format!("Finisher and heavy kills pay {p}% more"),
             },
@@ -353,8 +313,7 @@ impl Enchant {
                 unit: Unit::Points,
                 range: (2, 5),
                 cap: 10,
-                grows_with_depth: false,
-                // Whoever spends no mana: see [`Enchant::suits`].
+                // Whoever spends no mana: see [`Enchant::works_for`].
                 unsuited: &[],
                 describe: |p| format!("A kill gives back {p} mana"),
             },
@@ -367,8 +326,7 @@ impl Enchant {
                 range: (40, 70),
                 // Never all of it, so that what is handed on dies away.
                 cap: 80,
-                grows_with_depth: false,
-                // Whoever leaves neither: see [`Enchant::works_for`].
+                // Whoever leaves neither: see [`Enchant::suits`].
                 unsuited: &[],
                 describe: |p| format!("Kills spread {p}% of poison, blood, marks"),
             },
@@ -380,7 +338,6 @@ impl Enchant {
                 unit: Unit::Percent,
                 range: (40, 80),
                 cap: 150,
-                grows_with_depth: false,
                 unsuited: &[],
                 describe: |p| format!("Attackers take {p}% of their blow"),
             },
@@ -392,7 +349,6 @@ impl Enchant {
                 unit: Unit::Percent,
                 range: (30, 60),
                 cap: 100,
-                grows_with_depth: false,
                 unsuited: &[Class::Ranger, Class::Mage, Class::Necromancer],
                 describe: |p| format!("After a parry, next blow {p}% harder"),
             },
@@ -405,7 +361,6 @@ impl Enchant {
                 range: (10, 20),
                 // Never the whole of a dodge's cost back.
                 cap: 20,
-                grows_with_depth: false,
                 unsuited: &[],
                 describe: |p| format!("A blow dodged gives back {p} stamina"),
             },
@@ -418,7 +373,6 @@ impl Enchant {
                 range: (30, 50),
                 // Never as good as the parry it borrows from.
                 cap: 75,
-                grows_with_depth: false,
                 unsuited: &[],
                 describe: |p| format!("A dodge breaks footing: {p}% of a parry's"),
             },
@@ -430,7 +384,6 @@ impl Enchant {
                 unit: Unit::Percent,
                 range: (3, 6),
                 cap: 10,
-                grows_with_depth: false,
                 unsuited: &[Class::Ranger, Class::Mage, Class::Necromancer],
                 describe: |p| format!("A block takes {p}% off skill waits"),
             },
@@ -442,45 +395,85 @@ impl Enchant {
                 unit: Unit::Points,
                 range: (8, 15),
                 cap: 30,
-                grows_with_depth: false,
                 unsuited: &[],
                 describe: |p| format!("A kill gives back {p} stamina"),
             },
-            Self::Ironhand => &EnchantDef {
-                name: "Ironhand",
-                key: "ironhand",
-                prefix: "Iron",
-                suffix: "of the Iron Hand",
+            Self::Rending => &EnchantDef {
+                name: "Rending",
+                key: "rending",
+                prefix: "Rending",
+                suffix: "of Rending",
+                unit: Unit::Percent,
+                range: (50, 100),
+                cap: 100,
+                unsuited: &[],
+                describe: |p| format!("Staggered foes bleed: {p}% of a dose"),
+            },
+            Self::Brittle => &EnchantDef {
+                name: "Brittle",
+                key: "brittle",
+                prefix: "Splintering",
+                suffix: "of Splinters",
+                unit: Unit::Percent,
+                range: (50, 90),
+                cap: 90,
+                unsuited: &[],
+                describe: |p| format!("Breaks chilled foes' footing {p}% harder"),
+            },
+            Self::Rimed => &EnchantDef {
+                name: "Rimed",
+                key: "rimed",
+                prefix: "Rimed",
+                suffix: "of Rime",
                 unit: Unit::Points,
-                range: (3, 6),
-                cap: u32::MAX,
-                grows_with_depth: true,
-                unsuited: &[Class::Ranger, Class::Mage, Class::Necromancer],
-                describe: |p| format!("Bare hands: +{p} damage, firmer guard"),
+                range: (1, 3),
+                cap: 4,
+                unsuited: &[],
+                describe: |p| format!("Whoever strikes you is chilled {p} s"),
             },
-            Self::Muffled => &EnchantDef {
-                name: "Muffled",
-                key: "muffled",
-                prefix: "Muffled",
-                suffix: "of Hush",
+            Self::Practised => &EnchantDef {
+                name: "Practised",
+                key: "practised",
+                prefix: "Practised",
+                suffix: "of Practice",
                 unit: Unit::Percent,
                 range: (15, 30),
-                cap: 50,
-                grows_with_depth: false,
+                cap: 45,
                 unsuited: &[],
-                describe: |p| format!("Enemies notice you from {p}% nearer"),
+                describe: |p| format!("After a skill, next blow {p}% harder"),
             },
-            Self::Mending => &EnchantDef {
-                name: "Mending",
-                key: "mending",
-                prefix: "Mending",
-                suffix: "of Mending",
+            Self::Bracing => &EnchantDef {
+                name: "Bracing",
+                key: "bracing",
+                prefix: "Bracing",
+                suffix: "of Bracing",
                 unit: Unit::Percent,
-                range: (15, 30),
-                cap: 50,
-                grows_with_depth: false,
+                range: (6, 12),
+                cap: 20,
                 unsuited: &[],
-                describe: |p| format!("Potions restore {p}% more"),
+                describe: |p| format!("A potion wards you: {p}% of your health"),
+            },
+            Self::Defiant => &EnchantDef {
+                name: "Defiant",
+                key: "defiant",
+                prefix: "Defiant",
+                suffix: "of Defiance",
+                unit: Unit::Percent,
+                range: (15, 25),
+                cap: 40,
+                unsuited: &[],
+                describe: |p| format!("{p}% more damage while warded"),
+            },
+            Self::Pack => &EnchantDef {
+                name: "Pack",
+                key: "pack",
+                prefix: "Commanding",
+                suffix: "of the Pack",
+                unit: Unit::Percent,
+                range: (20, 35),
+                cap: 60,
+                unsuited: &[],
+                describe: |p| format!("Companions hit staggered {p}% harder"),
             },
             Self::Vigil => &EnchantDef {
                 name: "Vigil",
@@ -490,33 +483,8 @@ impl Enchant {
                 unit: Unit::Percent,
                 range: (100, 300),
                 cap: 400,
-                grows_with_depth: false,
                 unsuited: &[],
                 describe: |p| format!("Health returns {p}% faster unnoticed"),
-            },
-            Self::Gilded => &EnchantDef {
-                name: "Gilded",
-                key: "gilded",
-                prefix: "Gilded",
-                suffix: "of Gilt",
-                unit: Unit::Percent,
-                range: (10, 25),
-                cap: 50,
-                grows_with_depth: false,
-                unsuited: &[],
-                describe: |p| format!("{p}% more coin found"),
-            },
-            Self::Scholar => &EnchantDef {
-                name: "Scholar",
-                key: "scholar",
-                prefix: "Learned",
-                suffix: "of the Scholar",
-                unit: Unit::Percent,
-                range: (5, 15),
-                cap: 30,
-                grows_with_depth: false,
-                unsuited: &[],
-                describe: |p| format!("{p}% more experience"),
             },
         }
     }
@@ -558,22 +526,15 @@ impl Enchant {
         self.def().range
     }
 
-    /// Whether its power grows with the floor an item is made for (see
-    /// [`EnchantDef::grows_with_depth`]).
-    pub fn grows_with_depth(self) -> bool {
-        self.def().grows_with_depth
-    }
-
     /// The most power that counts, however many worn pieces carry it. The
     /// kinds that grow with depth sit on one slot only and have none.
     pub fn cap(self) -> u32 {
         self.def().cap
     }
 
-    /// The power a piece of `rarity` made for `depth` carries, for a roll
-    /// `t` from 0 to 1. A rare piece rolls in the lower part of the range, a
+    /// The power a piece of `rarity` carries, for a roll `t` from 0 to 1. A rare piece rolls in the lower part of the range, a
     /// legendary in the upper.
-    pub fn power(self, rarity: Rarity, depth: u32, t: f32) -> u32 {
+    pub fn power(self, rarity: Rarity, t: f32) -> u32 {
         let (lo, hi) = self.range();
         let band = rarity.def().enchant_band;
         let t = if t.is_finite() {
@@ -582,10 +543,7 @@ impl Enchant {
             0.0
         };
         let at = band.0 + (band.1 - band.0) * t;
-        let mut power = lo as f32 + (hi - lo) as f32 * at;
-        if self.grows_with_depth() {
-            power *= 1.0 + DEPTH_SCALING * depth.max(1).saturating_sub(1) as f32;
-        }
+        let power = lo as f32 + (hi - lo) as f32 * at;
         (power.round() as u32).max(1)
     }
 
@@ -604,28 +562,27 @@ impl Enchant {
             ItemKind::Weapon { kind, .. } => match kind.attack() {
                 AttackKind::Melee => among(&[
                     Leeching,
-                    Runed,
-                    Sundering,
                     Cruel,
                     Flurry,
                     GiantSlayer,
                     Berserk,
                     Plunder,
                     Contagion,
+                    Rending,
+                    Brittle,
                 ]),
                 AttackKind::Ranged => among(&[
                     Leeching,
-                    Runed,
-                    Sundering,
                     Cruel,
                     Flurry,
                     Ambush,
                     GiantSlayer,
                     Steady,
+                    Rending,
+                    Brittle,
                 ]),
                 AttackKind::Magic => among(&[
                     Leeching,
-                    Sundering,
                     Cruel,
                     Flurry,
                     Ambush,
@@ -633,30 +590,32 @@ impl Enchant {
                     Steady,
                     Siphoning,
                     Contagion,
+                    Brittle,
                 ]),
             },
             ItemKind::OffHand { kind, .. } => match kind {
-                OffHandKind::Shield => among(&[Thorns, Riposte, Resolve, Reaver]),
-                OffHandKind::Focus => among(&[Siphoning, Contagion, Vigil, Mending, Scholar]),
+                OffHandKind::Shield => among(&[Thorns, Riposte, Resolve, Reaver, Rimed]),
+                OffHandKind::Focus => {
+                    among(&[Siphoning, Contagion, Vigil, Practised, Defiant, Pack])
+                }
                 // A plain tool.
                 OffHandKind::Torch => false,
             },
             ItemKind::Back { kind, .. } => match kind {
-                BackKind::Cloak => among(&[Slipstream, Feint, Muffled, Vigil]),
+                BackKind::Cloak => among(&[Slipstream, Feint, Vigil, Rimed]),
                 BackKind::Quiver => among(&[Steady, Ambush, GiantSlayer, Slipstream]),
             },
             ItemKind::Armour { slot, .. } => match slot {
-                Slot::Head => among(&[Scholar, Vigil, Reaver]),
-                Slot::Shoulders => among(&[Thorns, Riposte, Resolve, Reaver]),
-                Slot::Chest => among(&[Thorns, Riposte, Resolve, Reaver, Vigil]),
-                Slot::Hands => among(&[Ironhand, Riposte, Thorns, Reaver]),
-                Slot::Waist => among(&[Mending, Reaver, Slipstream]),
-                Slot::Legs => among(&[Slipstream, Feint, Muffled, Reaver]),
-                Slot::Feet => among(&[Slipstream, Feint, Muffled, Reaver]),
+                Slot::Head => among(&[Vigil, Reaver, Practised, Defiant]),
+                Slot::Shoulders => among(&[Thorns, Riposte, Resolve, Reaver, Rimed, Defiant, Pack]),
+                Slot::Chest => among(&[Thorns, Riposte, Resolve, Reaver, Vigil, Rimed]),
+                Slot::Hands => among(&[Riposte, Thorns, Reaver, Practised, Defiant]),
+                Slot::Waist => among(&[Reaver, Slipstream, Bracing, Vigil]),
+                Slot::Legs | Slot::Feet => among(&[Slipstream, Feint, Reaver, Practised]),
                 _ => false,
             },
             ItemKind::Amulet | ItemKind::Ring | ItemKind::Trinket => {
-                among(&[Mending, Vigil, Gilded, Scholar, Reaver, Siphoning])
+                among(&[Vigil, Reaver, Siphoning, Practised, Bracing, Pack])
             }
             // A trophy's own enchant is for later; a lantern is a plain
             // tool; consumables carry none, and nor does a valuable, which
@@ -668,21 +627,33 @@ impl Enchant {
         }
     }
 
-    /// Whether anyone of `class` could ever use it. One nobody could is
-    /// never rolled: a Rogue poisons, a Necromancer marks, and a Barbarian and
-    /// a Swashbuckler learn to draw blood. What a pick alone would give a
-    /// class is not counted.
-    pub fn works_for(self, class: Class) -> bool {
-        use Class::*;
-        self != Self::Contagion || matches!(class, Rogue | Necromancer | Barbarian | Swashbuckler)
+    /// Whether `who` could ever use it. What they could not is never rolled
+    /// for them: mana for one who spends none, coin for one who finds none,
+    /// company for one who has none. Anyone who fights with steel or a bow
+    /// may come to draw blood ([`Enchant::Rending`]), and so to hand it on.
+    pub fn works_for(self, who: impl Into<Wearer>) -> bool {
+        let who = who.into();
+        match self {
+            Self::Siphoning => who.kin().def().spends_mana,
+            Self::Plunder => who.coin,
+            Self::Pack => who.companions,
+            Self::Contagion => who.kin() != Class::Mage || who.makes.ails || who.makes.marks,
+            _ => true,
+        }
     }
 
-    /// Whether `class` gets anything from it as the class is played: a bow
-    /// cannot parry, and mana is no use to one who spends none. The loot
-    /// roll leans on this; nothing forbids wearing the rest.
-    pub fn suits(self, class: Class) -> bool {
-        let of_use = self != Self::Siphoning || class.def().spends_mana;
-        of_use && self.works_for(class) && !self.def().unsuited.contains(&class)
+    /// Whether `who` gets anything from it as they play and as they are
+    /// trained: a bow cannot parry, and a Ward is no use to one who has none.
+    /// The loot roll leans on this; nothing forbids wearing the rest.
+    pub fn suits(self, who: impl Into<Wearer>) -> bool {
+        let who = who.into();
+        let set_up = match self {
+            Self::Contagion => who.makes.ails || who.makes.marks,
+            Self::Brittle => who.makes.chills,
+            Self::Defiant => who.makes.wards,
+            _ => true,
+        };
+        set_up && self.works_for(who) && !self.def().unsuited.contains(&who.kin())
     }
 
     /// One line on what `power` of it does, ASCII, for a tooltip or the
@@ -764,10 +735,10 @@ pub struct Gear {
     /// Leeching: the share of damage dealt that comes back as health
     /// ([`LEECH_SHOT_SHARE`] of it from a shot).
     pub leech: f32,
-    /// Runed, and the magic on hit of modifiers: damage added to each
-    /// direct hit, Wisdom already counted.
+    /// The magic on hit of modifiers: damage added to each direct hit,
+    /// Wisdom already counted.
     pub runed: f32,
-    /// Sundering: the share of impact added.
+    /// The impact of modifiers: the share of it added.
     pub sunder: f32,
     /// Cruel: the share of damage added against a staggered enemy.
     pub cruel: f32,
@@ -804,10 +775,26 @@ pub struct Gear {
     pub resolve: f32,
     /// Reaver: stamina a kill gives back.
     pub reaver: f32,
-    /// Muffled: the share taken off how far enemies notice the player from.
+    /// The quiet of modifiers: the share taken off how far enemies notice the
+    /// player from.
     pub muffle: f32,
     /// Vigil: the share added to health's return while unnoticed.
     pub vigil: f32,
+    /// Rending: the strength of the dose of bleeding a blow leaves in the
+    /// staggered, as a share of a passive's.
+    pub rending: f32,
+    /// Brittle: the share of impact added against a chilled enemy.
+    pub brittle: f32,
+    /// Rimed: seconds an attacker is chilled for.
+    pub rimed: f32,
+    /// Practised: the Edge that using a skill gives.
+    pub practised: f32,
+    /// Bracing: the Ward a potion gives, as a share of maximum health.
+    pub bracing: f32,
+    /// Defiant: the share of damage added while a Ward holds.
+    pub defiant: f32,
+    /// Pack: the share companions' blows on the staggered have added.
+    pub pack: f32,
 }
 
 impl Gear {
@@ -832,21 +819,26 @@ impl Gear {
         reaver: 0.0,
         muffle: 0.0,
         vigil: 0.0,
+        rending: 0.0,
+        brittle: 0.0,
+        rimed: 0.0,
+        practised: 0.0,
+        bracing: 0.0,
+        defiant: 0.0,
+        pack: 0.0,
     };
 
-    /// What `character` wears, as the fight sees it. Runed's points are
-    /// scaled by spell power, as a staff's damage is (Wisdom, then perks,
-    /// the passive and the trait).
+    /// What `character` wears, as the fight sees it. Magic on hit is scaled
+    /// by spell power, as a staff's damage is (Wisdom, then perks, the
+    /// passive and the trait).
     pub fn of(character: &Character) -> Gear {
         let worn = worn(&character.inventory);
-        let spell_power = Derived::of(&character.attributes()).spell_power
-            * crate::traits::boons(character).spell_power;
+        let boons = crate::traits::boons(character);
+        let spell_power = Derived::of(&character.attributes()).spell_power * boons.spell_power;
         Gear {
             leech: worn.share(Enchant::Leeching),
-            runed: (worn.power(Enchant::Runed) + modifiers::magic_on_hit(&character.inventory))
-                as f32
-                * spell_power,
-            sunder: worn.share(Enchant::Sundering),
+            runed: modifiers::magic_on_hit(&character.inventory) as f32 * spell_power,
+            sunder: boons.impact - 1.0,
             cruel: worn.share(Enchant::Cruel),
             flurry: worn.share(Enchant::Flurry),
             ambush: worn.share(Enchant::Ambush),
@@ -862,8 +854,15 @@ impl Gear {
             feint: worn.share(Enchant::Feint),
             resolve: worn.share(Enchant::Resolve),
             reaver: worn.power(Enchant::Reaver) as f32,
-            muffle: worn.share(Enchant::Muffled),
+            muffle: 1.0 - boons.noticed,
             vigil: worn.share(Enchant::Vigil),
+            rending: worn.share(Enchant::Rending),
+            brittle: worn.share(Enchant::Brittle),
+            rimed: worn.power(Enchant::Rimed) as f32,
+            practised: worn.share(Enchant::Practised),
+            bracing: worn.share(Enchant::Bracing),
+            defiant: worn.share(Enchant::Defiant),
+            pack: worn.share(Enchant::Pack),
         }
     }
 }
@@ -872,15 +871,6 @@ impl Default for Gear {
     fn default() -> Self {
         Gear::NONE
     }
-}
-
-/// Ironhand's points of damage for `character`'s bare hands: 0 with a
-/// weapon in the main hand or without the enchant.
-pub fn ironhand(character: &Character) -> u32 {
-    if character.inventory.equipped(Slot::MainHand).is_some() {
-        return 0;
-    }
-    worn(&character.inventory).power(Enchant::Ironhand)
 }
 
 #[cfg(test)]
@@ -959,9 +949,7 @@ mod tests {
         fn after(e: Enchant) -> Option<Enchant> {
             use Enchant::*;
             match e {
-                Leeching => Some(Runed),
-                Runed => Some(Sundering),
-                Sundering => Some(Cruel),
+                Leeching => Some(Cruel),
                 Cruel => Some(Flurry),
                 Flurry => Some(Ambush),
                 Ambush => Some(GiantSlayer),
@@ -970,19 +958,21 @@ mod tests {
                 Berserk => Some(Plunder),
                 Plunder => Some(Siphoning),
                 Siphoning => Some(Contagion),
-                Contagion => Some(Thorns),
+                Contagion => Some(Rending),
+                Rending => Some(Brittle),
+                Brittle => Some(Thorns),
                 Thorns => Some(Riposte),
                 Riposte => Some(Slipstream),
                 Slipstream => Some(Feint),
                 Feint => Some(Resolve),
                 Resolve => Some(Reaver),
-                Reaver => Some(Ironhand),
-                Ironhand => Some(Muffled),
-                Muffled => Some(Mending),
-                Mending => Some(Vigil),
-                Vigil => Some(Gilded),
-                Gilded => Some(Scholar),
-                Scholar => None,
+                Reaver => Some(Rimed),
+                Rimed => Some(Practised),
+                Practised => Some(Bracing),
+                Bracing => Some(Defiant),
+                Defiant => Some(Pack),
+                Pack => Some(Vigil),
+                Vigil => None,
             }
         }
         let walked: Vec<Enchant> =
@@ -1078,21 +1068,7 @@ mod tests {
     }
 
     #[test]
-    fn the_kinds_that_grow_with_depth_sit_on_one_slot() {
-        // So they need no cap, which could not keep pace with depth.
-        for e in Enchant::ALL.into_iter().filter(|e| e.grows_with_depth()) {
-            assert_eq!(e.cap(), u32::MAX);
-            let slots: std::collections::BTreeSet<Slot> = every_kind()
-                .into_iter()
-                .filter(|k| e.fits(k))
-                .map(|kind| item(1, kind, &[]).slots()[0])
-                .collect();
-            assert_eq!(slots.len(), 1, "{e:?} sits on {slots:?}");
-        }
-    }
-
-    #[test]
-    fn rarer_pieces_roll_stronger_and_depth_grows_only_points_of_damage() {
+    fn rarer_pieces_roll_stronger() {
         assert_eq!(
             Rarity::ALL.map(count),
             [0, 0, 1, 2, 3],
@@ -1101,27 +1077,16 @@ mod tests {
         for e in Enchant::ALL {
             let (lo, hi) = e.range();
             assert!(0 < lo && lo < hi && hi <= e.cap(), "{e:?}");
-            assert_eq!(e.power(Rarity::Rare, 1, 0.0), lo);
-            assert_eq!(e.power(Rarity::Legendary, 1, 1.0), hi);
+            assert_eq!(e.power(Rarity::Rare, 0.0), lo);
+            assert_eq!(e.power(Rarity::Legendary, 1.0), hi);
             for t in [0.0, 0.3, 1.0] {
-                let rare = e.power(Rarity::Rare, 1, t);
-                let epic = e.power(Rarity::Epic, 1, t);
-                let legendary = e.power(Rarity::Legendary, 1, t);
+                let rare = e.power(Rarity::Rare, t);
+                let epic = e.power(Rarity::Epic, t);
+                let legendary = e.power(Rarity::Legendary, t);
                 assert!(rare <= epic && epic <= legendary, "{e:?} at {t}");
                 assert!((lo..=hi).contains(&rare) && (lo..=hi).contains(&legendary));
             }
-            let deep = e.power(Rarity::Epic, 11, 0.5);
-            let shallow = e.power(Rarity::Epic, 1, 0.5);
-            if e.grows_with_depth() {
-                // Twice as much eleven floors down, give or take the rounding.
-                assert!(
-                    deep.abs_diff(shallow * 2) <= 1,
-                    "{e:?}: {shallow} to {deep}"
-                );
-            } else {
-                assert_eq!(deep, shallow, "{e:?}");
-            }
-            assert_eq!(e.power(Rarity::Rare, 1, f32::NAN), lo);
+            assert_eq!(e.power(Rarity::Rare, f32::NAN), lo);
             assert!(
                 e.describe(lo).is_ascii() && e.describe(hi).len() <= 40,
                 "{e:?}"
@@ -1142,7 +1107,7 @@ mod tests {
                 &[(Enchant::Leeching, power), (Enchant::Cruel, 20)],
             )
         };
-        let ring = |id| item(id, ItemKind::Ring, &[(Enchant::Gilded, 20)]);
+        let ring = |id| item(id, ItemKind::Ring, &[(Enchant::Bracing, 8)]);
 
         let mut c = Character::new("Test", Class::Barbarian);
         assert_eq!(worn(&c.inventory), Worn::NONE);
@@ -1157,18 +1122,18 @@ mod tests {
         assert_eq!(w.share(Enchant::Cruel), 0.2);
         assert_eq!(w.iter().count(), 2);
 
-        // Three rings' worth of Gilded, two worn, is held to the cap.
+        // Three rings' worth of Bracing, two worn, is held to the cap.
         for id in 2..5 {
             let at = c.inventory.add(ring(id)).unwrap();
             if id < 4 {
                 c.inventory.equip(at).unwrap();
             }
         }
-        assert_eq!(worn(&c.inventory).power(Enchant::Gilded), 40);
+        assert_eq!(worn(&c.inventory).power(Enchant::Bracing), 16);
         let many = [ring(5), ring(6), ring(7)];
         assert_eq!(
-            Worn::of(&many).power(Enchant::Gilded),
-            Enchant::Gilded.cap()
+            Worn::of(&many).power(Enchant::Bracing),
+            Enchant::Bracing.cap()
         );
 
         let gear = Gear::of(&c);
@@ -1177,33 +1142,10 @@ mod tests {
     }
 
     #[test]
-    fn runed_counts_wisdom_and_ironhand_only_bare_hands() {
+    fn magic_on_hit_counts_wisdom() {
+        use crate::modifiers::{Modifier, test_support::wear};
         let mut c = Character::new("Test", Class::Barbarian);
-        let bow = item(
-            1,
-            ItemKind::Weapon {
-                kind: WeaponKind::Bow,
-                min_damage: 3,
-                max_damage: 5,
-            },
-            &[(Enchant::Runed, 4)],
-        );
-        let gloves = item(
-            2,
-            ItemKind::Armour {
-                slot: Slot::Hands,
-                armour: 2,
-            },
-            &[(Enchant::Ironhand, 5)],
-        );
-        let at = c.inventory.add(gloves).unwrap();
-        c.inventory.equip(at).unwrap();
-        assert_eq!(ironhand(&c), 5);
-
-        let at = c.inventory.add(bow).unwrap();
-        c.inventory.equip(at).unwrap();
-        assert_eq!(ironhand(&c), 0, "a hand that holds a weapon is not bare");
-
+        wear(&mut c, &[(Modifier::MagicOnHit, 4)]);
         c.base.set(crate::items::Attribute::Wisdom, 10);
         assert_eq!(Gear::of(&c).runed, 4.0);
         c.base.set(crate::items::Attribute::Wisdom, 20);

@@ -2732,7 +2732,7 @@ fn damage_change(ch: &Character, tried: &Character) -> Option<(String, Color)> {
 }
 
 /// How the enchants worn by `tried`, the character with something else on,
-/// differ from `ch`'s, each held to its cap: "+20% Mending", "-3 Runed".
+/// differ from `ch`'s, each held to its cap: "+20% Practised", "-3 Runed".
 fn enchant_changes(ch: &Character, tried: &Character) -> Vec<(String, Color)> {
     let (from, to) = (
         enchants::worn(&ch.inventory),
@@ -5894,7 +5894,7 @@ mod tests {
             enchanted(item(id, name, ItemKind::Ring, [0; 6]), enchants)
         };
         for (id, name) in [(61, "Left"), (62, "Right")] {
-            let worn = ring(id, name, &[(Enchant::Mending, 20)]);
+            let worn = ring(id, name, &[(Enchant::Practised, 20)]);
             let at = ch.inventory.add(worn).expect("room");
             ch.inventory.equip(at).expect("on");
         }
@@ -5903,26 +5903,26 @@ mod tests {
             let at = ch.inventory.add(it).expect("room");
             worn_standing(&ch, at, 1).into_iter().flatten().collect()
         };
-        // Both hands full: the left one comes off, and its Mending with it.
+        // Both hands full: the left one comes off, and its Practised with it.
         let plain = texts(&ch, ring(63, "Plain", &[]));
         assert_eq!(
             plain,
             [
                 ("If worn, in place of".to_string(), GOLD),
                 ("Left".to_string(), rarity_color(Rarity::Rare)),
-                ("-20% Mending".to_string(), BAD),
+                ("-20% Practised".to_string(), BAD),
             ]
         );
         // As much of the same enchant is no change; more, and another, is.
-        let same = texts(&ch, ring(64, "Same", &[(Enchant::Mending, 20)]));
+        let same = texts(&ch, ring(64, "Same", &[(Enchant::Practised, 20)]));
         assert_eq!(same[2].0, "No change");
-        let more = [(Enchant::Mending, 25), (Enchant::Gilded, 7)];
+        let more = [(Enchant::Practised, 25), (Enchant::Defiant, 7)];
         let more: Vec<_> = texts(&ch, ring(65, "More", &more)).split_off(2);
         assert_eq!(
             more,
             [
-                ("+5% Mending".to_string(), GOOD),
-                ("+7% Gilded".to_string(), GOOD)
+                ("+5% Practised".to_string(), GOOD),
+                ("+7% Defiant".to_string(), GOOD)
             ]
         );
     }
@@ -5957,7 +5957,7 @@ mod tests {
             [
                 run("+1% Ranged damage", GOOD),
                 run("-1% Skill cooldown", GOOD),
-                run("-4% Poison damage", BAD),
+                run("-4% Poison and bleeding", BAD),
             ]
         );
         // More than the cap counts for nothing.
@@ -6129,11 +6129,11 @@ mod tests {
         ch.inventory
             .add(enchanted(
                 item(30, "Ring", ItemKind::Ring, [0, 0, 0, 1, 0, 0]),
-                &[(Enchant::Gilded, 20)],
+                &[(Enchant::Vigil, 200)],
             ))
             .expect("room");
-        let gilded = Place::Backpack(6);
-        assert_eq!(name_at(&ch, gilded), Some("Ring"));
+        let charmed = Place::Backpack(6);
+        assert_eq!(name_at(&ch, charmed), Some("Ring"));
         let quads = |place: Place, ghost: bool| {
             let mut ui = Ui::new(1280, 720);
             draw_cell(&mut ui, &l, &ch, place, l.cell(place).unwrap(), ghost);
@@ -6141,9 +6141,9 @@ mod tests {
         };
         // A few quads more than the same ring without, and none while it is
         // held and shown as a ghost.
-        let more = quads(gilded, false) - quads(plain_ring, false);
+        let more = quads(charmed, false) - quads(plain_ring, false);
         assert!((1..=6).contains(&more), "{more}");
-        assert_eq!(quads(gilded, true), quads(plain_ring, true));
+        assert_eq!(quads(charmed, true), quads(plain_ring, true));
         // Small, in the corner, inside the rarity border at every size.
         for (w, h) in SIZES {
             let l = Layout::new(w, h);
@@ -6262,11 +6262,11 @@ mod tests {
         let ring = enchanted(
             item(
                 92,
-                "Gilded Ring of the Scholar",
+                "Practised Ring of the Vigil",
                 ItemKind::Ring,
                 [0, 0, 0, 2, 1, 0],
             ),
-            &[(Enchant::Gilded, 18), (Enchant::Scholar, 9)],
+            &[(Enchant::Practised, 18), (Enchant::Vigil, 150)],
         );
         let mut stock = crate::shop::Stock::default();
         stock.items.push(legendary_with_three(93));

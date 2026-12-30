@@ -3460,8 +3460,8 @@ mod tests {
             [Tally::Flurry, Tally::Steady]
         );
         // Not every enchant keeps a count.
-        let gilded = wearing_enchants(Class::Mage, &[Enchant::Gilded, Enchant::Leeching]);
-        assert!(tallies(&enchants::worn(&gilded.inventory), &rest).is_empty());
+        let other = wearing_enchants(Class::Mage, &[Enchant::Vigil, Enchant::Leeching]);
+        assert!(tallies(&enchants::worn(&other.inventory), &rest).is_empty());
         let every: Vec<Enchant> = Tally::ALL.into_iter().filter_map(Tally::enchant).collect();
         let all = wearing_enchants(Class::Barbarian, &every);
         let count = |c: &Character, f: &Fighter, (w, h): (u32, u32)| {
@@ -3487,7 +3487,7 @@ mod tests {
         for size in HUD_SIZES {
             for f in &states {
                 assert_eq!(count(&bare, f, size), 0, "nothing worn, nothing shown");
-                assert_eq!(count(&gilded, f, size), 0);
+                assert_eq!(count(&other, f, size), 0);
                 let some = count(&ranger, f, size);
                 let every = count(&all, f, size);
                 assert!(0 < some && some < every, "{size:?}");

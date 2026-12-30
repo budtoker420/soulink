@@ -2228,7 +2228,7 @@ mod tests {
         for i in 0..200 {
             assert_eq!(held_shimmers(&plain, arm, 0.0, i as f32 * 0.1), [None; 3]);
         }
-        let kinds = [Enchant::Leeching, Enchant::Runed, Enchant::Plunder];
+        let kinds = [Enchant::Leeching, Enchant::Brittle, Enchant::Plunder];
         let (lo, hi) = models::bounds(arm);
         let mut waits = Vec::new();
         for n in 1..=kinds.len() {
@@ -2290,7 +2290,7 @@ mod tests {
         let models = no_models();
         let fighter = Combat::default().fighter;
         let held = Some((Form::Sword, Rarity::Rare));
-        let charm = Charm::of(&charmed(&[Enchant::Runed]));
+        let charm = Charm::of(&charmed(&[Enchant::Siphoning]));
         let drawn = |fighter: &Fighter, charm: &Charm, time: f32| {
             let mut scene = Scene::new();
             draw_held(&mut scene, &models, fighter, held, charm, time, false);

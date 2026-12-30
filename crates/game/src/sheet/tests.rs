@@ -668,17 +668,17 @@ fn a_skill_is_listed_with_its_key_its_cost_and_whether_it_can_be_used() {
 }
 
 #[test]
-fn enchants_are_listed_at_their_total_with_what_carries_them() {
+fn what_is_worn_is_listed_at_its_total_with_what_carries_them() {
     let ring =
-        |id, name: &str, power| charm(id, name, ItemKind::Ring, &[(Enchant::Scholar, power)]);
-    let gloves = charm(
+        |id, name: &str, power| token(id, name, ItemKind::Ring, &[(Modifier::Learning, power)]);
+    let gloves = token(
         3,
         "Gloves of Iron",
         ItemKind::Armour {
             slot: Slot::Hands,
             armour: 2,
         },
-        &[(Enchant::Ironhand, 4)],
+        &[(Modifier::BareHands, 4)],
     );
     let mut ch = Character::new("Test", Class::Monk);
     ch.race = Race::Orc;
@@ -687,17 +687,25 @@ fn enchants_are_listed_at_their_total_with_what_carries_them() {
     let ch = wearing(ch, Slot::RingRight, ring(2, "Second Ring", 20));
     let ch = wearing(ch, Slot::Hands, gloves);
     let sheet = Sheet::of(&ch, 1);
-    let scholar = sheet.bonuses.iter().find(|b| b.name == "Scholar").unwrap();
-    assert_eq!(scholar.origin, Origin::Enchant);
+    let scholar = sheet
+        .bonuses
+        .iter()
+        .find(|b| b.name == "Experience")
+        .unwrap();
+    assert_eq!(scholar.origin, Origin::Modifier);
     assert_eq!(scholar.from, "On First Ring, Second Ring");
     // Forty worn, thirty counts.
-    assert_eq!(scholar.gives[0].text, "30% more experience");
+    assert_eq!(scholar.gives[0].text, "+30% experience");
     assert!(scholar.gives[1].text.contains("30%") && scholar.gives[1].text.contains("40"));
     assert_eq!(scholar.stats, [Stat::Learning]);
     assert_eq!(sheet.line(Stat::Learning).unwrap().value, "130%");
     assert_eq!(scholar.reaches[0].effect, "130%, 100% without");
-    // Ironhand wants the hands empty.
-    let iron = sheet.bonuses.iter().find(|b| b.name == "Ironhand").unwrap();
+    // Hardened hands want the hands empty.
+    let iron = sheet
+        .bonuses
+        .iter()
+        .find(|b| b.name == "Hardened hands")
+        .unwrap();
     assert!(
         iron.idle
             .as_deref()
@@ -705,7 +713,11 @@ fn enchants_are_listed_at_their_total_with_what_carries_them() {
     );
     // Empty them and it is in the damage and in the guard.
     let sheet = Sheet::of(&bare(ch), 1);
-    let iron = sheet.bonuses.iter().find(|b| b.name == "Ironhand").unwrap();
+    let iron = sheet
+        .bonuses
+        .iter()
+        .find(|b| b.name == "Hardened hands")
+        .unwrap();
     assert!(iron.idle.is_none());
     assert!(iron.stats.contains(&Stat::Damage) && iron.stats.contains(&Stat::Guard));
     let damage = sheet.line(Stat::Damage).unwrap();
@@ -713,7 +725,7 @@ fn enchants_are_listed_at_their_total_with_what_carries_them() {
         damage
             .parts
             .iter()
-            .any(|p| p.name == "Ironhand" && p.amount == "+4")
+            .any(|p| p.name == "Hardened hands" && p.amount == "+4")
     );
     assert_eq!(sheet.line(Stat::Guard).unwrap().value, "70%");
 }
@@ -815,11 +827,9 @@ fn modifiers_are_listed_at_their_total_and_name_the_numbers_they_move() {
         (Modifier::MeleeDamage, 1),
     ];
     let right = token(2, "Second Ring", ItemKind::Ring, &right);
-    let runed = charm(3, "Runed Charm", ItemKind::Amulet, &[(Enchant::Runed, 6)]);
     let ch = Character::new("Test", Class::Ranger);
     let ch = wearing(ch, Slot::RingLeft, left);
     let ch = wearing(ch, Slot::RingRight, right);
-    let ch = wearing(ch, Slot::Neck, runed);
     let armed = |kind| {
         let kind = ItemKind::Weapon {
             kind,
@@ -844,11 +854,8 @@ fn modifiers_are_listed_at_their_total_and_name_the_numbers_they_move() {
         parts.find(|p| p.name == name).map(|p| p.amount.as_str())
     };
     assert_eq!(part("Ranged damage"), Some(&*format!("+{cap}%")));
-    // Runed and the modifier are each told their own share of the magic.
-    let each = enchants::Gear::of(&ch).runed / 10.0;
-    let said = |n: f32| format!("+{} a direct hit", points(n * each));
-    assert_eq!(part("Magic on hit"), Some(&*said(4.0)));
-    assert_eq!(part("Runed"), Some(&*said(6.0)));
+    let said = format!("+{} a direct hit", points(enchants::Gear::of(&ch).runed));
+    assert_eq!(part("Magic on hit"), Some(&*said));
     // The ring itself lists what it carries.
     let ring = sheet.bonuses.iter().find(|b| b.name == "Second Ring");
     assert_eq!(ring.map(|r| r.gives.len()), Some(4));

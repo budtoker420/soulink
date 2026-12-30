@@ -12,9 +12,10 @@
 //! has to learn of it.
 
 use crate::{
+    combat::rules::{Does, Rule},
     gear::Base,
     items::{AttackKind, Attribute, Attributes, BackKind, Character, OffHandKind, WeaponKind},
-    mastery,
+    mastery, training,
     traits::{self, Passive, Trait},
 };
 
@@ -287,13 +288,65 @@ pub struct Wearer {
     /// Whether anyone fights beside them: the raised, or a Captain's
     /// deckhand.
     pub companions: bool,
+    /// Whether they find any coin.
+    pub coin: bool,
+    /// What they bring about in the fight without any help from gear.
+    pub makes: Makes,
+}
+
+/// The states of docs/DESIGN.md that gear cashes in, and whether a character
+/// makes them: by a perk everyone of their class comes to, or by one they
+/// have trained.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Makes {
+    /// Poison or bleeding.
+    pub ails: bool,
+    pub marks: bool,
+    pub chills: bool,
+    pub wards: bool,
+}
+
+impl Makes {
+    fn with(mut self, rule: Rule) -> Makes {
+        if let Rule::On(reply) = rule {
+            match reply.does {
+                Does::Bleed(_) | Does::Poison(_) | Does::Spread(..) => self.ails = true,
+                Does::Mark(_) => self.marks = true,
+                Does::Chill(_) => self.chills = true,
+                Does::Ward(_) | Does::Stand(_) => self.wards = true,
+                _ => {}
+            }
+        }
+        self
+    }
+
+    /// What anyone of `class` comes to make: by the passive, a skill, or a
+    /// perk that closes no other.
+    fn of_class(class: Class) -> Makes {
+        let start = Makes {
+            ails: class == Class::Rogue,
+            marks: class == Class::Necromancer,
+            ..Makes::default()
+        };
+        training::catalogue(class)
+            .iter()
+            .filter(|perk| !training::PICK_LEVELS.contains(&perk.level))
+            .flat_map(|perk| perk.rules)
+            .copied()
+            .fold(start, Makes::with)
+    }
 }
 
 impl Wearer {
-    /// What `ch`'s class, their run's trait and their own kind of weapon
-    /// make of them.
+    /// What `ch`'s class, their run's trait, their own kind of weapon, their
+    /// race and what they have trained make of them.
     pub fn of(ch: &Character) -> Wearer {
-        Self::picked(ch.class, ch.run_trait, ch.specialty)
+        let who = Self::picked(ch.class, ch.run_trait, ch.specialty);
+        let rules = training::rules(ch).map(|(_, rule)| rule);
+        Wearer {
+            makes: rules.fold(who.makes, Makes::with),
+            ..who
+        }
     }
 
     /// Someone of `class` with `run_trait` picked and, for a class that
@@ -308,6 +361,8 @@ impl Wearer {
             light: own.is_some_and(Trait::wears_light),
             luck: traits::loot_luck(own),
             companions: own == Some(Trait::Captain) || class == Class::Necromancer,
+            coin: own.is_none_or(|t| t.def().coin_lost < 1.0),
+            makes: Makes::of_class(class),
         }
     }
 

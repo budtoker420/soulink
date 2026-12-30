@@ -1939,23 +1939,22 @@ impl World {
 
     /// [`World::award`], for a kill Plunder may have marked (`plundered`,
     /// see [`plundered`]). What is worn makes the coin and the experience
-    /// worth more (Gilded and Plunder, Scholar); what is left over of a
+    /// worth more (modifiers, and Plunder); what is left over of a
     /// whole coin or point is drawn from the deed's own coin stream, after
     /// its coin is rolled, so the roll itself is as it was. A kill's coin is
     /// worth `bounty` times as much on top (see
     /// [`crate::flintlock::bounty`]). The coin is not heard yet: see
     /// [`World::hear_find`].
     fn award_plundered(&mut self, deed: Deed, key: u64, plundered: bool, bounty: f64) -> u64 {
-        let worn = crate::enchants::worn(&self.character.inventory);
         let mut rng = crate::purse::rng_for(self.run.seed, self.run.depth, key);
         let coins = crate::purse::coins(deed, self.run.depth, &mut rng);
         let race = self.character.race.def();
-        let by = crate::purse::found(&worn, plundered) * bounty * f64::from(race.coin);
+        let by = crate::purse::found(&self.character, plundered) * bounty * f64::from(race.coin);
         let coins = crate::growth::grow(coins, by, &mut rng);
         // A Master's Disciple finds none of it, and learns twice as much.
         let coins = (coins as f64 * crate::traits::finds_coin(&self.character)).round() as u64;
         let xp = deed.xp(self.run.depth);
-        let by = crate::growth::learned(&worn)
+        let by = f64::from(crate::traits::boons(&self.character).learning)
             * crate::traits::learning(&self.character)
             * f64::from(race.learning);
         let xp = crate::growth::grow(xp, by, &mut rng);
@@ -3600,7 +3599,7 @@ mod tests {
                 let expected = loot::roll(
                     loot::Source::Chest { secret: is_secret },
                     world.run.depth,
-                    world.character.class,
+                    crate::classes::Wearer::of(&world.character),
                     &mut world.loot_rng(chest.loot_seed),
                     &mut ItemIds::new(),
                 );
@@ -4513,7 +4512,7 @@ mod tests {
 
     #[test]
     fn the_fight_knows_what_enchants_are_worn() {
-        use crate::enchants::{Enchant, Enchantment, Gear, IRONHAND_BLOCK};
+        use crate::enchants::{Enchant, Enchantment, Gear};
         use items::Slot;
         let mut world = calm(1);
         assert_eq!(world.combat.fighter.gear, Gear::NONE);
@@ -4539,10 +4538,6 @@ mod tests {
             item_level: 1,
             enchants: vec![
                 Enchantment {
-                    kind: Enchant::Ironhand,
-                    power: 4,
-                },
-                Enchantment {
                     kind: Enchant::Riposte,
                     power: 40,
                 },
@@ -4551,7 +4546,10 @@ mod tests {
                     power: 4,
                 },
             ],
-            modifiers: Vec::new(),
+            modifiers: vec![crate::modifiers::Modification {
+                kind: crate::modifiers::Modifier::BareHands,
+                power: 4,
+            }],
         };
         if world.character.inventory.equipped(Slot::Hands).is_some() {
             world
@@ -4574,9 +4572,9 @@ mod tests {
         let fighter = &mut world.combat.fighter;
         assert_eq!(fighter.gear.riposte, 0.4);
         assert_eq!(fighter.gear.flurry, 0.04);
-        // Ironhand: the fists hit harder and guard as a weapon does.
+        // The fists hit harder and guard as a weapon does.
         assert!(fighter.weapon.damage > fists.damage + 3.9);
-        assert_eq!(fighter.block_share, IRONHAND_BLOCK);
+        assert_eq!(fighter.block_share, crate::derived::IRON_BLOCK);
         assert_eq!(
             (fighter.weapon.windup, fighter.weapon.reach),
             (fists.windup, fists.reach)

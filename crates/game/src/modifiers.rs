@@ -13,6 +13,7 @@
 //! one that adds to an enchant's number instead ([`magic_on_hit`]).
 
 use crate::{
+    classes::Wearer,
     enchants::Unit,
     items::{AttackKind, BackKind, Class, Inventory, ItemKind, OffHandKind, Rarity, Slot},
     poison,
@@ -33,7 +34,7 @@ pub enum Modifier {
     /// Melee weapons, bare hands and bows.
     AttackSpeed,
     CastSpeed,
-    /// Runed's points, from another source.
+    /// Points of magic added to each direct hit, by spell power.
     MagicOnHit,
     /// Written into the item's own bonuses as it is made, so an item never
     /// lists it ([`crate::items::Item::bonuses`]).
@@ -45,7 +46,20 @@ pub enum Modifier {
     Cooldown,
     /// The blows of the raised and of a deckhand.
     Companions,
+    /// Of poison and of bleeding.
     Poison,
+    /// How hard blows wear at footing.
+    Impact,
+    /// Points of damage with bare hands, and a firmer guard with them.
+    BareHands,
+    /// Enemies notice from nearer.
+    Quiet,
+    Potions,
+    Coin,
+    Learning,
+    ManaRegen,
+    /// Less of a blocked blow gets through.
+    Guard,
 }
 
 /// Everything that is one modifier's own but where it sits
@@ -72,7 +86,7 @@ pub struct ModifierDef {
 }
 
 impl Modifier {
-    pub const ALL: [Modifier; 14] = [
+    pub const ALL: [Modifier; 22] = [
         Modifier::MeleeDamage,
         Modifier::RangedDamage,
         Modifier::SpellPower,
@@ -87,6 +101,14 @@ impl Modifier {
         Modifier::Cooldown,
         Modifier::Companions,
         Modifier::Poison,
+        Modifier::Impact,
+        Modifier::BareHands,
+        Modifier::Quiet,
+        Modifier::Potions,
+        Modifier::Coin,
+        Modifier::Learning,
+        Modifier::ManaRegen,
+        Modifier::Guard,
     ];
 
     pub const fn def(self) -> &'static ModifierDef {
@@ -209,13 +231,87 @@ impl Modifier {
                 describe: |p| format!("Companions deal {p}% more damage"),
             },
             Self::Poison => &ModifierDef {
-                name: "Poison damage",
+                name: "Poison and bleeding",
                 key: "poison",
                 unit: Unit::Percent,
                 range: (5, 10),
                 cap: 30,
                 grows_with_depth: false,
-                describe: |p| format!("+{p}% poison damage"),
+                describe: |p| format!("+{p}% poison and bleeding damage"),
+            },
+            // These six were enchants once, and keep the keys they had, so
+            // that what an old save has of them reads as it is.
+            Self::Impact => &ModifierDef {
+                name: "Impact",
+                key: "sundering",
+                unit: Unit::Percent,
+                range: (20, 40),
+                cap: 60,
+                grows_with_depth: false,
+                describe: |p| format!("Blows break footing {p}% harder"),
+            },
+            Self::BareHands => &ModifierDef {
+                name: "Hardened hands",
+                key: "ironhand",
+                unit: Unit::Points,
+                range: (3, 6),
+                cap: u32::MAX,
+                grows_with_depth: true,
+                describe: |p| format!("Bare hands: +{p} damage, firmer guard"),
+            },
+            Self::Quiet => &ModifierDef {
+                name: "Quiet",
+                key: "muffled",
+                unit: Unit::Percent,
+                range: (15, 30),
+                cap: 50,
+                grows_with_depth: false,
+                describe: |p| format!("Enemies notice you from {p}% nearer"),
+            },
+            Self::Potions => &ModifierDef {
+                name: "Potions",
+                key: "mending",
+                unit: Unit::Percent,
+                range: (15, 30),
+                cap: 50,
+                grows_with_depth: false,
+                describe: |p| format!("Potions restore {p}% more"),
+            },
+            Self::Coin => &ModifierDef {
+                name: "Coin found",
+                key: "gilded",
+                unit: Unit::Percent,
+                range: (10, 25),
+                cap: 50,
+                grows_with_depth: false,
+                describe: |p| format!("+{p}% coin found"),
+            },
+            Self::Learning => &ModifierDef {
+                name: "Experience",
+                key: "scholar",
+                unit: Unit::Percent,
+                range: (5, 15),
+                cap: 30,
+                grows_with_depth: false,
+                describe: |p| format!("+{p}% experience"),
+            },
+            Self::ManaRegen => &ModifierDef {
+                name: "Mana recovery",
+                key: "mana-regen",
+                unit: Unit::Percent,
+                range: (6, 12),
+                cap: 40,
+                grows_with_depth: false,
+                describe: |p| format!("+{p}% mana recovery"),
+            },
+            Self::Guard => &ModifierDef {
+                name: "Guard",
+                key: "guard",
+                unit: Unit::Percent,
+                range: (5, 10),
+                cap: 30,
+                grows_with_depth: false,
+                describe: |p| format!("Blocked blows do {p}% less"),
             },
         }
     }
@@ -248,28 +344,42 @@ impl Modifier {
         match *kind {
             ItemKind::Weapon { kind, .. } => match kind.attack() {
                 AttackKind::Melee => {
-                    among(&[MeleeDamage, AttackSpeed, MagicOnHit, StaminaRegen, Cooldown])
-                        || self == Poison && poison::light(kind)
+                    among(&[
+                        MeleeDamage,
+                        AttackSpeed,
+                        MagicOnHit,
+                        StaminaRegen,
+                        Cooldown,
+                        Impact,
+                    ]) || self == Poison && poison::light(kind)
                 }
                 // No magic on hit: a Volley would land it three times.
-                AttackKind::Ranged => among(&[RangedDamage, AttackSpeed, StaminaRegen, Cooldown]),
-                AttackKind::Magic => among(&[SpellPower, CastSpeed, MaxMana, Cooldown]),
+                AttackKind::Ranged => {
+                    among(&[RangedDamage, AttackSpeed, StaminaRegen, Cooldown, Impact])
+                }
+                AttackKind::Magic => {
+                    among(&[SpellPower, CastSpeed, MaxMana, ManaRegen, Cooldown, Impact])
+                }
             },
             ItemKind::OffHand { kind, .. } => match kind {
-                OffHandKind::Shield => among(&[MaxHealth, StaminaRegen]),
-                OffHandKind::Focus => among(&[SpellPower, CastSpeed, MaxMana, Companions]),
+                OffHandKind::Shield => among(&[MaxHealth, StaminaRegen, Guard]),
+                OffHandKind::Focus => among(&[
+                    SpellPower, CastSpeed, MaxMana, ManaRegen, Companions, Potions, Learning,
+                ]),
                 OffHandKind::Torch => false,
             },
             ItemKind::Back { kind, .. } => match kind {
-                BackKind::Cloak => among(&[MaxMana, Movement]),
+                BackKind::Cloak => among(&[MaxMana, Movement, Quiet]),
                 BackKind::Quiver => among(&[RangedDamage, StaminaRegen]),
             },
             ItemKind::Armour { slot, .. } => match slot {
-                Slot::Head => among(&[SpellPower, MaxMana, Cooldown]),
-                Slot::Shoulders => among(&[MeleeDamage, MaxHealth, Cooldown, Companions]),
-                Slot::Chest | Slot::Waist | Slot::Legs => among(&[MaxHealth, StaminaRegen]),
-                Slot::Hands => among(&[AttackSpeed, CastSpeed, Poison]),
-                Slot::Feet => among(&[StaminaRegen, Movement]),
+                Slot::Head => among(&[SpellPower, MaxMana, ManaRegen, Cooldown, Learning]),
+                Slot::Shoulders => among(&[MeleeDamage, MaxHealth, Cooldown, Companions, Guard]),
+                Slot::Chest => among(&[MaxHealth, StaminaRegen, Guard]),
+                Slot::Waist => among(&[MaxHealth, StaminaRegen, Potions]),
+                Slot::Legs => among(&[MaxHealth, StaminaRegen, Quiet]),
+                Slot::Hands => among(&[AttackSpeed, CastSpeed, Poison, BareHands, Impact]),
+                Slot::Feet => among(&[StaminaRegen, Movement, Quiet]),
                 _ => false,
             },
             ItemKind::Amulet | ItemKind::Ring | ItemKind::Trinket => {
@@ -280,10 +390,11 @@ impl Modifier {
                     AllAttributes,
                     MaxHealth,
                     MaxMana,
-                    StaminaRegen,
-                    Movement,
                     Companions,
                     Poison,
+                    Potions,
+                    Coin,
+                    Learning,
                 ]) || self == Cooldown && *kind != ItemKind::Ring
             }
             ItemKind::Trophy
@@ -293,35 +404,61 @@ impl Modifier {
         }
     }
 
-    /// Whether anyone of `class`, with or without `companions` to fight
-    /// beside them, could ever use it. One nobody could is never rolled.
-    pub fn works_for(self, class: Class, companions: bool) -> bool {
+    /// Whether an item of `kind` read from a save may keep it: where it
+    /// fits, and where it was made once and is no longer: magic on hit on a
+    /// bow, as Runed, and what jewellery had for the legs and the lungs.
+    pub fn may_stay_on(self, kind: &ItemKind) -> bool {
+        self.fits(kind)
+            || match self {
+                Self::MagicOnHit => matches!(kind, ItemKind::Weapon { .. }),
+                Self::StaminaRegen | Self::Movement => {
+                    matches!(kind, ItemKind::Amulet | ItemKind::Ring | ItemKind::Trinket)
+                }
+                _ => false,
+            }
+    }
+
+    /// Whether `who` could ever use it. What they could not is never rolled
+    /// for them ([`crate::enchants::Enchant::works_for`]).
+    pub fn works_for(self, who: impl Into<Wearer>) -> bool {
+        let who = who.into();
         match self {
-            Self::Companions => companions,
-            Self::Poison => class == Class::Rogue,
+            Self::Companions => who.companions,
+            Self::Coin => who.coin,
+            Self::MaxMana | Self::ManaRegen => who.kin().def().spends_mana,
+            Self::Poison => who.kin() != Class::Mage || who.makes.ails,
             _ => true,
         }
     }
 
-    /// Whether `class` gets anything from it as the class is played, which
-    /// the loot roll leans to.
-    pub fn suits(self, class: Class) -> bool {
+    /// Whether `who` gets anything from it as they play and as they are
+    /// trained, which the loot roll leans to.
+    pub fn suits(self, who: impl Into<Wearer>) -> bool {
+        let who = who.into();
+        let class = who.kin();
         let fights_by = |attack| class.def().weapon.attack() == attack;
         match self {
-            Self::MeleeDamage | Self::MagicOnHit => fights_by(AttackKind::Melee),
+            Self::MeleeDamage | Self::MagicOnHit | Self::Guard => fights_by(AttackKind::Melee),
+            Self::BareHands => !who.armed || class == Class::Monk,
             Self::RangedDamage => fights_by(AttackKind::Ranged),
-            Self::AttackSpeed => !fights_by(AttackKind::Magic),
+            // One who casts tires only by running and dodging.
+            Self::AttackSpeed | Self::StaminaRegen => !fights_by(AttackKind::Magic),
             Self::CastSpeed => fights_by(AttackKind::Magic),
             // A Rogue's poison is as strong as their magic is.
             Self::SpellPower => fights_by(AttackKind::Magic) || class == Class::Rogue,
-            Self::MaxMana => class.def().spends_mana,
+            Self::Poison => who.makes.ails,
             Self::AllAttributes
             | Self::MaxHealth
-            | Self::StaminaRegen
+            | Self::MaxMana
+            | Self::ManaRegen
             | Self::Movement
             | Self::Cooldown
             | Self::Companions
-            | Self::Poison => true,
+            | Self::Impact
+            | Self::Quiet
+            | Self::Potions
+            | Self::Coin
+            | Self::Learning => self.works_for(who),
         }
     }
 
@@ -342,6 +479,14 @@ impl Modifier {
             Self::Cooldown => Effect::Cooldown(share),
             Self::Companions => Effect::Companions(share),
             Self::Poison => Effect::Poison(share),
+            Self::Impact => Effect::Impact(share),
+            Self::BareHands => Effect::BareHands(power as f32),
+            Self::Quiet => Effect::Quiet(share),
+            Self::Potions => Effect::Potions(share),
+            Self::Coin => Effect::Coin(share),
+            Self::Learning => Effect::Learning(share),
+            Self::ManaRegen => Effect::ManaRegen(share),
+            Self::Guard => Effect::Guard(share),
             Self::MagicOnHit | Self::AllAttributes => return None,
         })
     }
@@ -376,7 +521,7 @@ pub fn worn(inventory: &Inventory) -> Vec<Modification> {
 }
 
 /// The points of magic damage worn modifiers add to each hit, before spell
-/// power: counted with Runed's ([`crate::enchants::Gear::runed`]).
+/// power ([`crate::enchants::Gear::runed`]).
 pub fn magic_on_hit(inventory: &Inventory) -> u32 {
     worn(inventory)
         .into_iter()
@@ -456,7 +601,7 @@ mod tests {
             assert!(
                 Class::ALL
                     .into_iter()
-                    .any(|c| m.suits(c) && m.works_for(c, true))
+                    .any(|c| m.suits(c) || m == Modifier::Companions)
             );
         }
     }
@@ -467,7 +612,7 @@ mod tests {
             for class in Class::ALL {
                 let n = Modifier::ALL
                     .into_iter()
-                    .filter(|m| m.fits(&kind) && m.works_for(class, false))
+                    .filter(|m| m.fits(&kind) && m.works_for(class))
                     .count();
                 assert!(n >= 2, "{kind:?} for {class:?}: {n}");
             }

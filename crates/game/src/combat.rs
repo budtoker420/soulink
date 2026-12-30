@@ -2237,7 +2237,7 @@ impl Fighter {
     }
 
     /// From how far a `kind` notices them, as a multiple of what it does
-    /// anyone: Muffled's, and their race's.
+    /// anyone: what they wear's, and their race's.
     pub fn noticed_by(&self, kind: EnemyKind) -> f32 {
         let race = self.race.def();
         let dead = if kind.is_undead() {
@@ -4088,11 +4088,6 @@ fn strike_as(
     }
     for (worked, enchant) in [
         (gear.leech > 0.0 && dealt > 0.0 && hurt, Enchant::Leeching),
-        (gear.runed > 0.0 && how != Hit::Blast, Enchant::Runed),
-        (
-            gear.sunder > 0.0 && !reeling && enemy.is_staggered(),
-            Enchant::Sundering,
-        ),
         (gear.cruel > 0.0 && reeling, Enchant::Cruel),
         (gear.giant > 0.0 && big, Enchant::GiantSlayer),
         (swung && fighter.is_steady(), Enchant::Steady),
@@ -11729,13 +11724,13 @@ mod tests {
     }
 
     #[test]
-    fn magic_on_hit_worn_lands_with_a_swing_and_adds_to_runed() {
+    fn magic_on_hit_worn_lands_with_a_swing_by_wisdom() {
         use crate::{
             items::{self, Attribute, Character, Class, ItemKind, Place, Slot},
             modifiers::{Modification, Modifier},
         };
         // A light swing by someone holding an axe with these on it.
-        let swing = |runed: u32, on_hit: u32| {
+        let swing = |on_hit: u32| {
             let mut ch = Character::new("Test", Class::Barbarian);
             ch.base.set(Attribute::Wisdom, 20);
             let axe = items::Item {
@@ -11749,10 +11744,7 @@ mod tests {
                 },
                 bonuses: items::Attributes::ZERO,
                 item_level: 1,
-                enchants: Vec::from_iter((runed > 0).then_some(crate::enchants::Enchantment {
-                    kind: Enchant::Runed,
-                    power: runed,
-                })),
+                enchants: Vec::new(),
                 modifiers: vec![Modification {
                     kind: Modifier::MagicOnHit,
                     power: on_hit,
@@ -11761,14 +11753,13 @@ mod tests {
             assert!(ch.inventory.restore(Place::Equipped(Slot::MainHand), axe));
             landed(&mut wearing(Gear::of(&ch)), LIGHT, |_| {}).0
         };
-        nearly(swing(0, 0), 10.0);
-        // By Wisdom, as Runed's points are: a fifth more at 20.
-        nearly(swing(0, 3), 10.0 + 3.0 * 1.2);
-        nearly(swing(4, 3), 10.0 + 7.0 * 1.2);
+        nearly(swing(0), 10.0);
+        // By Wisdom: a fifth more at 20.
+        nearly(swing(3), 10.0 + 3.0 * 1.2);
     }
 
     #[test]
-    fn runed_adds_its_points_to_a_hit_whatever_the_stroke_and_not_to_a_blast() {
+    fn magic_on_hit_adds_its_points_to_a_hit_whatever_the_stroke_and_not_to_a_blast() {
         let runed = Gear {
             runed: 4.0,
             ..Gear::NONE
@@ -11782,7 +11773,7 @@ mod tests {
             nearly(landed(&mut wearing(runed), how, |_| {}).0, 14.0);
         }
         nearly(landed(&mut wearing(runed), Hit::Blast, |_| {}).0, 10.0);
-        // The shares of the other enchants do not grow its points.
+        // The shares of the enchants do not grow its points.
         let slayer = Gear {
             giant: 0.5,
             ..runed
@@ -11794,7 +11785,7 @@ mod tests {
     }
 
     #[test]
-    fn sundering_lands_harder_on_an_enemys_footing() {
+    fn impact_lands_harder_on_an_enemys_footing() {
         let g = open_room();
         let land = |gear: Gear| {
             let mut e = dummy(Vec2::new(5.5, 3.5));
@@ -12550,27 +12541,21 @@ mod tests {
             berserk: 0.3,
             ..Gear::NONE
         };
-        // Whole, on the move and against a sound and ordinary enemy, only
-        // the runes have anything to do; and a blast carries none of them.
-        assert_eq!(told(&mut wearing(all), LIGHT, &plain), [Enchant::Runed]);
+        // Whole, on the move and against a sound and ordinary enemy, none
+        // has anything to do.
+        assert_eq!(told(&mut wearing(all), LIGHT, &plain), []);
         assert_eq!(told(&mut wearing(all), Hit::Blast, &plain), []);
         // Against big game, and against the staggered.
         assert_eq!(
             told(&mut wearing(all), LIGHT, &elite),
-            [Enchant::Runed, Enchant::GiantSlayer]
+            [Enchant::GiantSlayer]
         );
-        assert_eq!(
-            told(&mut wearing(all), LIGHT, &reeling),
-            [Enchant::Runed, Enchant::Cruel]
-        );
+        assert_eq!(told(&mut wearing(all), LIGHT, &reeling), [Enchant::Cruel]);
         // Badly hurt, health comes back and the blood is up; a scratch is
         // only healed.
         for (share, want) in [
-            (
-                0.3,
-                vec![Enchant::Leeching, Enchant::Runed, Enchant::Berserk],
-            ),
-            (0.9, vec![Enchant::Leeching, Enchant::Runed]),
+            (0.3, vec![Enchant::Leeching, Enchant::Berserk]),
+            (0.9, vec![Enchant::Leeching]),
         ] {
             let mut f = wearing(all);
             f.health = share * f.max_health;
@@ -12580,11 +12565,8 @@ mod tests {
         // loosed and not as it lands.
         let mut f = wearing(all);
         f.still = STEADY_TIME;
-        assert_eq!(
-            told(&mut f, LIGHT, &plain),
-            [Enchant::Runed, Enchant::Steady]
-        );
-        assert_eq!(told(&mut f, Hit::Shot, &plain), [Enchant::Runed]);
+        assert_eq!(told(&mut f, LIGHT, &plain), [Enchant::Steady]);
+        assert_eq!(told(&mut f, Hit::Shot, &plain), []);
         let mut c = armed(WeaponKind::Bow, 10.0);
         c.fighter.gear = all;
         for (still, count) in [(0.0, 1), (STEADY_TIME, 2)] {
@@ -12595,11 +12577,6 @@ mod tests {
             assert_eq!(events.len(), count);
             assert_eq!(events.contains(&proc(Enchant::Steady)), count == 2);
         }
-        // Sundering when it breaks their footing.
-        assert_eq!(
-            told(&mut wearing(all), LIGHT, &|e| e.poise = 0.0),
-            [Enchant::Runed, Enchant::Sundering]
-        );
         // And nothing of what is not worn.
         let mut f = Fighter {
             health: 1.0,
@@ -12610,7 +12587,7 @@ mod tests {
     }
 
     #[test]
-    fn muffled_brings_an_enemys_notice_nearer() {
+    fn quiet_brings_an_enemys_notice_nearer() {
         let notice = EnemyKind::Skeleton.base().notice;
         let watch = |muffle: f32, dist: f32| {
             let mut c = with_enemy(EnemyKind::Skeleton, Vec2::new(1.5, 3.5));
@@ -14523,7 +14500,7 @@ mod skill_landings {
             ],
         );
         let health = c.enemies[0].health;
-        // Runed's points are for a bolt that strikes, not for a blast.
+        // Magic on hit is for a bolt that strikes, not for a blast.
         c.fighter.gear.runed = 7.0;
         c.fighter.gear.flurry = 0.05;
         let (_, events) = land_at(&mut c, &g, Skill::Nova, at, Controls::default());

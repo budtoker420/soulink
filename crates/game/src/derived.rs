@@ -183,9 +183,8 @@ pub fn held(character: &Character) -> Option<WeaponKind> {
 
 /// The damage range of what is in `character`'s main hand, before the
 /// attributes: the weapon's own, or bare hands' with the class's own
-/// points and Ironhand's added to both ends (see
-/// [`crate::classes::ClassDef::bare_hands`] and
-/// [`crate::enchants::ironhand`]).
+/// points and the modifiers' added to both ends (see
+/// [`crate::classes::ClassDef::bare_hands`] and [`iron_hands`]).
 fn base_damage(character: &Character) -> (u32, u32) {
     let (low, high) = character.inventory.damage();
     let bare = character.inventory.equipped(Slot::MainHand).is_none();
@@ -194,7 +193,7 @@ fn base_damage(character: &Character) -> (u32, u32) {
     } else {
         0
     };
-    let iron = crate::enchants::ironhand(character).saturating_add(class);
+    let iron = iron_hands(character).saturating_add(class);
     (low.saturating_add(iron), high.saturating_add(iron))
 }
 
@@ -261,15 +260,28 @@ pub fn shielded(character: &Character) -> bool {
     )
 }
 
+/// The share of a blocked blow that a bare-handed guard lets through with
+/// anything worn that hardens bare hands (0.6 without).
+pub const IRON_BLOCK: f32 = 0.3;
+
+/// The points of damage that what `character` wears adds to their bare
+/// hands: none with a weapon in them.
+pub fn iron_hands(character: &Character) -> u32 {
+    if character.inventory.equipped(Slot::MainHand).is_some() {
+        return 0;
+    }
+    crate::traits::boons(character).bare_hands as u32
+}
+
 /// The share of a blocked blow that gets through `character`'s guard: what
-/// is in their hands sets it ([`combat::block_share`]), Ironhand makes a
+/// is in their hands sets it ([`combat::block_share`]), a modifier makes a
 /// bare-handed guard as good as a weapon's, and their trained perks close
 /// it further.
 pub fn block_share(character: &Character) -> f32 {
     let bare = held(character).is_none();
     let block = combat::block_share(bare, shielded(character));
-    let block = if bare && crate::enchants::ironhand(character) > 0 {
-        block.min(crate::enchants::IRONHAND_BLOCK)
+    let block = if bare && iron_hands(character) > 0 {
+        block.min(IRON_BLOCK)
     } else {
         block
     };
@@ -358,8 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn ironhand_adds_its_points_to_bare_hands_and_to_nothing_held() {
-        use crate::enchants::{Enchant, Enchantment};
+    fn hardened_hands_add_their_points_to_bare_hands_and_to_nothing_held() {
         let neutral = Attributes([NEUTRAL; 6]);
         let gloves = |id| Item {
             id: ItemId(id),
@@ -371,11 +382,11 @@ mod tests {
             },
             bonuses: Attributes::ZERO,
             item_level: 1,
-            enchants: vec![Enchantment {
-                kind: Enchant::Ironhand,
+            enchants: Vec::new(),
+            modifiers: vec![crate::modifiers::Modification {
+                kind: crate::modifiers::Modifier::BareHands,
                 power: 4,
             }],
-            modifiers: Vec::new(),
         };
         let mut bare = wielding(neutral, None, (0, 0));
         assert_eq!(base_weapon(&bare).damage, 1.5);

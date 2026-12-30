@@ -1304,6 +1304,7 @@ mod tests {
         }
         // As a character with Ironfist is.
         let mut ch = Character::new("Test", Class::Monk);
+        ch.race = crate::races::Race::Elf;
         ch.run_trait = Some(crate::traits::Trait::Ironfist);
         assert_eq!(Wearer::of(&ch), bare);
         ch.run_trait = None;
@@ -1319,6 +1320,7 @@ mod tests {
                 let who = Wearer::picked(class, t, Some(own));
                 let mut ch = Character::new("Test", class);
                 (ch.run_trait, ch.specialty) = (t, Some(own));
+                ch.race = crate::races::Race::Elf;
                 assert_eq!(Wearer::of(&ch), who);
                 let mut mana = 0;
                 for seed in 0..40 {

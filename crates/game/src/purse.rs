@@ -11,13 +11,14 @@
 //! Everything is worth more further down, as experience is. Smashed barrels,
 //! crates and urns hold no coin. See [`pay`] for the table.
 //!
-//! Worn enchants make coin found worth more ([`found`]): Gilded all of it,
-//! Plunder a kill made by the chain's finisher or a heavy. Coin the
+//! What is worn makes coin found worth more ([`found`]): a modifier all of
+//! it, Plunder a kill made by the chain's finisher or a heavy. Coin the
 //! merchant pays is not found, and nothing makes it more.
 
 use crate::{
-    enchants::{Enchant, Worn},
+    enchants::{self, Enchant},
     growth::Deed,
+    items::Character,
     rng::Rng,
 };
 
@@ -101,15 +102,15 @@ pub fn coins(deed: Deed, depth: u32, rng: &mut Rng) -> u64 {
     ((base as f64 * deeper).round() as u64).max(1)
 }
 
-/// What coin found is worth, as a multiple, with `worn` on: Gilded's share
-/// more of all of it, and for a kill Plunder marked (`plundered`),
-/// Plunder's share more on top. The two multiply, so each is worth its
+/// What coin found is worth to `ch`, as a multiple, for what they wear: the
+/// modifiers' share more of all of it, and for a kill Plunder marked
+/// (`plundered`), Plunder's share more on top. The two multiply, so each is worth its
 /// share of what the other already made. [`crate::growth::grow`] counts it
 /// out.
-pub fn found(worn: &Worn, plundered: bool) -> f64 {
-    let gilded = 1.0 + f64::from(worn.share(Enchant::Gilded));
+pub fn found(ch: &Character, plundered: bool) -> f64 {
+    let gilded = f64::from(crate::traits::boons(ch).coin);
     let plunder = if plundered {
-        1.0 + f64::from(worn.share(Enchant::Plunder))
+        1.0 + f64::from(enchants::worn(&ch.inventory).share(Enchant::Plunder))
     } else {
         1.0
     };
@@ -353,38 +354,6 @@ mod tests {
     }
 
     #[test]
-    fn gilded_and_plunder_multiply() {
-        use crate::{
-            enchants::Enchantment,
-            items::{Attributes, Item, ItemId, ItemKind, Rarity},
-        };
-        let ring = |id, enchants: &[(Enchant, u32)]| Item {
-            id: ItemId(id),
-            name: "Ring".to_string(),
-            rarity: Rarity::Epic,
-            kind: ItemKind::Ring,
-            bonuses: Attributes::ZERO,
-            item_level: 1,
-            enchants: enchants
-                .iter()
-                .map(|&(kind, power)| Enchantment { kind, power })
-                .collect(),
-            modifiers: Vec::new(),
-        };
-        assert_eq!(found(&Worn::NONE, false), 1.0);
-        assert_eq!(found(&Worn::NONE, true), 1.0, "Plunder not worn");
-        let worn = Worn::of(&[ring(1, &[(Enchant::Gilded, 20), (Enchant::Plunder, 50)])]);
-        assert!((found(&worn, false) - 1.2).abs() < 1e-6);
-        assert!((found(&worn, true) - 1.8).abs() < 1e-6);
-        // Each held to its cap: at most 2.625 times as much.
-        let all = [
-            ring(1, &[(Enchant::Gilded, 50), (Enchant::Plunder, 75)]),
-            ring(2, &[(Enchant::Gilded, 50), (Enchant::Plunder, 75)]),
-        ];
-        assert!((found(&Worn::of(&all), true) - 2.625).abs() < 1e-6);
-    }
-
-    #[test]
     fn a_twentieth_passes_on() {
         assert_eq!(carry_over(0), 0);
         assert_eq!(carry_over(19), 0);
@@ -419,13 +388,19 @@ mod in_the_world {
         combat::{EnemyKind, Event},
         enchants::Enchantment,
         items::{Attributes, Item, ItemId, ItemKind, Rarity},
+        modifiers::{Modification, Modifier},
         run::Run,
         world::{World, plundered},
     };
     use engine::glam::Vec2;
 
     /// A ring carrying `enchants`, put on.
-    fn wear(world: &mut World, id: u32, enchants: &[(Enchant, u32)]) {
+    fn wear(
+        world: &mut World,
+        id: u32,
+        enchants: &[(Enchant, u32)],
+        modifiers: &[(Modifier, u32)],
+    ) {
         let ring = Item {
             id: ItemId(9000 + id),
             name: "Ring".to_string(),
@@ -437,7 +412,10 @@ mod in_the_world {
                 .iter()
                 .map(|&(kind, power)| Enchantment { kind, power })
                 .collect(),
-            modifiers: Vec::new(),
+            modifiers: modifiers
+                .iter()
+                .map(|&(kind, power)| Modification { kind, power })
+                .collect(),
         };
         let at = world.character.inventory.add(ring).unwrap();
         world.character.inventory.equip(at).unwrap();
@@ -485,46 +463,44 @@ mod in_the_world {
     }
 
     #[test]
-    fn gilded_and_plunder_grow_the_coin_of_a_kill_and_scholar_its_experience() {
+    fn what_is_worn_grows_the_coin_of_a_kill_and_its_experience() {
         // A boss always pays, 150 to 200 coin, and 450 experience.
-        let paid = |enchants: &[(Enchant, u32)], events: Vec<Event>| {
-            let mut world = calm(5);
-            if !enchants.is_empty() {
-                wear(&mut world, 1, enchants);
-            }
-            let before = world.character.currency;
-            world.events = events;
-            world.award_kills();
-            (world.character.currency - before, world.xp_feed.gained)
-        };
+        let paid =
+            |enchants: &[(Enchant, u32)], modifiers: &[(Modifier, u32)], events: Vec<Event>| {
+                let mut world = calm(5);
+                wear(&mut world, 1, enchants, modifiers);
+                let before = world.character.currency;
+                world.events = events;
+                world.award_kills();
+                (world.character.currency - before, world.xp_feed.gained)
+            };
         // Marked, with no Plunder worn: as it was.
-        let (plain, xp) = paid(&[], vec![died(77), PLUNDER]);
+        let (plain, xp) = paid(&[], &[], vec![died(77), PLUNDER]);
         assert!((150..=200).contains(&plain), "{plain}");
         assert_eq!(xp, 450);
         let marked = vec![died(77), PLUNDER];
         // Plunder pays only on the kill it marked.
-        let (unmarked, _) = paid(&[(Enchant::Plunder, 50)], vec![died(77)]);
+        let (unmarked, _) = paid(&[(Enchant::Plunder, 50)], &[], vec![died(77)]);
         assert_eq!(unmarked, plain);
-        let (plunder, _) = paid(&[(Enchant::Plunder, 50)], marked.clone());
+        let (plunder, _) = paid(&[(Enchant::Plunder, 50)], &[], marked.clone());
         let near = |got: u64, by: f64| {
             let want = plain as f64 * by;
             (got as f64 - want).abs() < 1.0
         };
         assert!(near(plunder, 1.5), "{plunder} from {plain}");
-        // Gilded pays on any of it, and the two multiply.
-        let (gilded, _) = paid(&[(Enchant::Gilded, 20)], vec![died(77)]);
+        // A modifier pays on any of it, and the two multiply.
+        let (gilded, _) = paid(&[], &[(Modifier::Coin, 20)], vec![died(77)]);
         assert!(near(gilded, 1.2), "{gilded} from {plain}");
-        let both = [(Enchant::Gilded, 20), (Enchant::Plunder, 50)];
-        let (both, _) = paid(&both, marked);
+        let (both, _) = paid(&[(Enchant::Plunder, 50)], &[(Modifier::Coin, 20)], marked);
         assert!(near(both, 1.8), "{both} from {plain}");
-        // Scholar: a tenth more experience, the coin as it was.
-        let (coin, xp) = paid(&[(Enchant::Scholar, 10)], vec![died(77)]);
+        // A tenth more experience, the coin as it was.
+        let (coin, xp) = paid(&[], &[(Modifier::Learning, 10)], vec![died(77)]);
         assert_eq!(coin, plain);
         assert!((495..=496).contains(&xp), "{xp}");
     }
 
     #[test]
-    fn gilded_grows_what_chests_and_secret_rooms_pay_but_not_a_sale() {
+    fn worn_coin_grows_what_chests_and_secret_rooms_pay_but_not_a_sale() {
         let mut checked = 0;
         for seed in 1..=40u64 {
             let mut plain = calm(seed);
@@ -539,11 +515,12 @@ mod in_the_world {
             }
             checked += 1;
             let mut rich = calm(seed);
-            wear(&mut rich, 1, &[(Enchant::Gilded, 25)]);
+            wear(&mut rich, 1, &[], &[(Modifier::Coin, 25)]);
             wear(
                 &mut rich,
                 2,
-                &[(Enchant::Gilded, 25), (Enchant::Scholar, 20)],
+                &[],
+                &[(Modifier::Coin, 25), (Modifier::Learning, 20)],
             );
             rich.open_chest(0);
             let grown = base as f64 * 1.5;
@@ -558,7 +535,7 @@ mod in_the_world {
             let door = crate::purse::door_key((3, 4));
             let mut a = calm(seed);
             let mut b = calm(seed);
-            wear(&mut b, 1, &[(Enchant::Gilded, 50)]);
+            wear(&mut b, 1, &[], &[(Modifier::Coin, 50)]);
             a.award(crate::growth::Deed::FoundSecretRoom, door);
             b.award(crate::growth::Deed::FoundSecretRoom, door);
             let (a, b) = (a.character.currency - start, b.character.currency - start);
@@ -572,7 +549,7 @@ mod in_the_world {
         // What the merchant pays for a sale is not found coin: its price,
         // whatever is worn.
         let mut world = calm(3);
-        wear(&mut world, 1, &[(Enchant::Gilded, 50)]);
+        wear(&mut world, 1, &[], &[(Modifier::Coin, 50)]);
         let spare = Item {
             id: ItemId(9100),
             name: "Spare Ring".to_string(),

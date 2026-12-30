@@ -9,7 +9,6 @@ use crate::{
     actors::{SHOT_HEIGHT, linear},
     combat::{Combat, Enemy, EnemyKind, Event, Feat, ShotKind, line_of_sight},
     decor::{PropKind, Stuff},
-    enchants::{self, Enchant},
     flintlock,
     grid::TileGrid,
     inventory_ui::rarity_color,
@@ -136,8 +135,6 @@ struct Me {
     steel: Option<f32>,
     /// Whether what they guard with rings: a blade or a shield.
     rings: bool,
-    /// Whether their bare hands are Ironhand's.
-    iron: bool,
     /// Whether a bow or a crossbow is in their left hand, so that a pistol is
     /// in their right.
     bow: bool,
@@ -608,7 +605,6 @@ impl World {
             health: self.combat.fighter.max_health,
             steel: melee.then_some(self.combat.fighter.weapon.reach),
             rings: melee || shield,
-            iron: enchants::ironhand(&self.character) > 0,
             bow: held.is_some_and(|kind| kind.def().attack == AttackKind::Ranged),
         }
     }
@@ -717,19 +713,8 @@ impl World {
             Consumable::Waystone | Consumable::SmokeBomb => return,
         };
         let at = over(self.player.pos + self.player.forward() * BEFORE, LOW);
-        let mut rise = |strength, hex| {
-            let tint = super::colour(hex);
-            self.particles
-                .burst_in(Effect::Draught, at, Vec3::Y, strength, tint);
-        };
-        rise(1.0, hex);
-        let restores = matches!(
-            what,
-            Consumable::HealthPotion(_) | Consumable::ManaPotion(_)
-        );
-        if restores && enchants::worn(&self.character.inventory).power(Enchant::Mending) > 0 {
-            rise(0.4, Enchant::Mending.light());
-        }
+        self.particles
+            .burst_in(Effect::Draught, at, Vec3::Y, 1.0, super::colour(hex));
     }
 }
 

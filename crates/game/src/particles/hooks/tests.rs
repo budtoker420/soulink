@@ -29,7 +29,6 @@ fn me() -> Me {
         health: 100.0,
         steel: Some(0.9),
         rings: true,
-        iron: false,
         bow: false,
     }
 }

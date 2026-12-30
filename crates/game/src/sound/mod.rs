@@ -2026,18 +2026,18 @@ pub fn enchant_cue(enchant: Enchant) -> Option<Cue> {
         Enchant::Plunder => Cue::new(S::Plunder).delay(ENCHANT_AFTER_KILL + 0.12),
         Enchant::Contagion
         | Enchant::Leeching
-        | Enchant::Runed
-        | Enchant::Sundering
         | Enchant::Cruel
         | Enchant::GiantSlayer
         | Enchant::Steady
         | Enchant::Berserk
-        | Enchant::Ironhand
-        | Enchant::Muffled
-        | Enchant::Mending
-        | Enchant::Vigil
-        | Enchant::Gilded
-        | Enchant::Scholar => return None,
+        | Enchant::Rending
+        | Enchant::Brittle
+        | Enchant::Rimed
+        | Enchant::Practised
+        | Enchant::Bracing
+        | Enchant::Defiant
+        | Enchant::Pack
+        | Enchant::Vigil => return None,
     })
 }
 

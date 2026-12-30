@@ -715,9 +715,8 @@ pub(crate) struct Smith<'a> {
     /// How many times as lucky as anyone else whoever finds it is
     /// ([`Wearer::luck`]).
     fortune: f32,
-    /// Whether anyone fights beside whoever they are for
-    /// ([`Wearer::companions`]).
-    companions: bool,
+    /// Whoever they are for, for what a modifier and an enchant ask.
+    who: Wearer,
 }
 
 impl<'a> Smith<'a> {
@@ -737,7 +736,7 @@ impl<'a> Smith<'a> {
             weapons: who.weapons(),
             light: who.light,
             fortune: who.luck,
-            companions: who.companions,
+            who,
         }
     }
 
@@ -1156,15 +1155,12 @@ impl<'a> Smith<'a> {
         let mut rng = Rng::for_floor(self.rng.clone().next_u64(), self.depth, MODIFIER_SALT);
         let mut left: Vec<Modifier> = Modifier::ALL
             .into_iter()
-            .filter(|m| m.fits(kind) && m.works_for(self.class, self.companions))
+            .filter(|m| m.fits(kind) && m.works_for(self.who))
             .collect();
         let mut out = Vec::new();
         for _ in 0..rarity.def().modifiers {
-            let suited: Vec<Modifier> = left
-                .iter()
-                .copied()
-                .filter(|m| m.suits(self.class))
-                .collect();
+            let suited: Vec<Modifier> =
+                left.iter().copied().filter(|m| m.suits(self.who)).collect();
             let from = if !suited.is_empty() && rng.chance(CLASS_LEAN) {
                 &suited
             } else {
@@ -1186,30 +1182,29 @@ impl<'a> Smith<'a> {
 
     /// As many enchants as `rarity` carries, each of a different kind that
     /// `kind` may carry and whoever it is for could use
-    /// ([`Enchant::works_for`]). Each is one that suits the class
+    /// ([`Enchant::works_for`]). Each is one that suits them
     /// [`CLASS_LEAN`] of the time when any is left that does, otherwise any
-    /// that is left, so a kind the class gets nothing from turns up seldom
+    /// that is left, so a kind they get nothing from turns up seldom
     /// but does turn up. Its power is rolled for the rarity and the depth.
     fn enchants(&mut self, kind: &ItemKind, rarity: Rarity) -> Vec<Enchantment> {
         let mut left = enchants::pool(kind);
-        left.retain(|e| e.works_for(self.class));
+        left.retain(|e| e.works_for(self.who));
         let mut out = Vec::new();
         for _ in 0..enchants::count(rarity) {
             if left.is_empty() {
                 break;
             }
-            let suited: Vec<Enchant> = left
-                .iter()
-                .copied()
-                .filter(|e| e.suits(self.class))
-                .collect();
-            let chosen = if !suited.is_empty() && self.rng.chance(CLASS_LEAN) {
+            let suited: Vec<Enchant> = left.iter().copied().filter(|e| e.suits(self.who)).collect();
+            // Drawn whether or not it can matter, so that what someone has
+            // trained never moves what is made after this.
+            let leans = self.rng.chance(CLASS_LEAN);
+            let chosen = if leans && !suited.is_empty() {
                 *self.rng.pick(&suited)
             } else {
                 *self.rng.pick(&left)
             };
             left.retain(|&e| e != chosen);
-            let power = chosen.power(rarity, self.depth, self.rng.unit());
+            let power = chosen.power(rarity, self.rng.unit());
             out.push(Enchantment {
                 kind: chosen,
                 power,
@@ -1688,10 +1683,9 @@ mod tests {
                 item.name,
                 e.kind
             );
-            let depth = item.item_level;
             let (lo, hi) = (
-                e.kind.power(item.rarity, depth, 0.0),
-                e.kind.power(item.rarity, depth, 1.0),
+                e.kind.power(item.rarity, 0.0),
+                e.kind.power(item.rarity, 1.0),
             );
             assert!((lo..=hi).contains(&e.power), "{}: {e:?}", item.name);
         }
@@ -2654,7 +2648,6 @@ mod tests {
     fn every_rarity_carries_its_count_of_modifiers_of_use_to_who_it_is_for() {
         let captain = Wearer::picked(Class::Swashbuckler, Some(Trait::Captain), None);
         for who in Class::ALL.into_iter().map(Wearer::from).chain([captain]) {
-            let commanding = who == captain || who.class == Class::Necromancer;
             for depth in [1, 5, 20] {
                 let mut rng = Rng::new(depth as u64);
                 let mut ids = ItemIds::new();
@@ -2667,19 +2660,18 @@ mod tests {
                         seen.extend(it.modifiers.iter().map(|m| m.kind));
                     }
                 }
-                assert_eq!(seen.contains(&Modifier::Companions), commanding, "{who:?}");
-                let poisons = who.class == Class::Rogue;
-                assert_eq!(seen.contains(&Modifier::Poison), poisons, "{who:?}");
-                // Everything else turns up for anyone, but all attributes,
-                // which goes into the bonuses.
-                let theirs = usize::from(commanding) + usize::from(poisons);
-                assert_eq!(seen.len(), Modifier::ALL.len() - 3 + theirs, "{who:?}");
+                // Whatever could ever work for them turns up and nothing
+                // else, but all attributes, which goes into the bonuses.
+                for m in Modifier::ALL {
+                    let theirs = m.works_for(who) && m != Modifier::AllAttributes;
+                    assert_eq!(seen.contains(&m), theirs, "{who:?} {m:?}");
+                }
             }
         }
     }
 
     #[test]
-    fn contagion_is_only_made_for_those_with_something_to_hand_on() {
+    fn an_enchant_is_only_made_for_those_who_could_ever_use_it() {
         // Shops and the black market have their goods of the same smith.
         for class in Class::ALL {
             for rarity in [Rarity::Rare, Rarity::Epic, Rarity::Legendary] {
@@ -2688,13 +2680,49 @@ mod tests {
                     .iter()
                     .flat_map(|it| it.enchants.iter().map(|e| e.kind))
                     .collect();
-                let theirs = Enchant::Contagion.works_for(class);
-                assert_eq!(seen.contains(&Enchant::Contagion), theirs, "{class:?}");
-                // Everything else turns up for anyone, suited or not.
-                let all = Enchant::ALL.len() - usize::from(!theirs);
-                assert_eq!(seen.len(), all, "{class:?} {rarity:?}");
+                for e in Enchant::ALL {
+                    let theirs = e.works_for(class);
+                    assert_eq!(seen.contains(&e), theirs, "{class:?} {rarity:?} {e:?}");
+                }
             }
         }
+    }
+
+    #[test]
+    fn what_is_made_goes_by_the_trait_and_by_what_is_trained() {
+        // Nothing for coin, for those who find none.
+        for (class, t) in [
+            (Class::Monk, Trait::MastersDisciple),
+            (Class::Rogue, Trait::Barter),
+        ] {
+            let who = Wearer::picked(class, Some(t), None);
+            assert!(!Modifier::Coin.works_for(who) && !Enchant::Plunder.works_for(who));
+            assert!(Modifier::Coin.works_for(class) && Enchant::Plunder.works_for(class));
+        }
+        // Hardened hands, for those who fight with them.
+        let ironfist = Wearer::picked(Class::Monk, Some(Trait::Ironfist), None);
+        assert!(Modifier::BareHands.suits(ironfist) && Modifier::BareHands.suits(Class::Monk));
+        assert!(!Modifier::BareHands.suits(Class::Barbarian));
+        // A pick opens what pays it off, and only once it is trained.
+        let mut ch = Character::new("Test", Class::Ranger);
+        ch.race = crate::races::Race::Elf;
+        ch.level = 20;
+        let of = |ch: &Character| {
+            let who = Wearer::of(ch);
+            (
+                Enchant::Contagion.suits(who),
+                Modifier::Poison.suits(who),
+                Enchant::Brittle.suits(who),
+            )
+        };
+        assert_eq!(of(&ch), (false, false, false));
+        // Barbed Arrows, and then the other of each two, Pinning Shot aside.
+        crate::training::learn_all(&mut ch, 0);
+        assert_eq!(of(&ch), (true, true, true));
+        // A race's Ward counts too.
+        ch.race = crate::races::Race::Human;
+        assert!(Enchant::Defiant.suits(Wearer::of(&ch)));
+        assert!(!Enchant::Defiant.suits(Class::Ranger));
     }
 
     #[test]
@@ -2772,7 +2800,8 @@ mod tests {
             // anything about the lean.
             let (mut suited, mut n, mut blind) = (0usize, 0usize, 0.0f32);
             for it in &gear {
-                let pool = enchants::pool(&it.kind);
+                let mut pool = enchants::pool(&it.kind);
+                pool.retain(|e| e.works_for(class));
                 let fits = pool.iter().filter(|e| e.suits(class)).count();
                 if fits == pool.len() {
                     continue;
@@ -2838,21 +2867,24 @@ mod tests {
 
     #[test]
     fn deeper_pieces_carry_more_points_of_damage_but_the_same_shares() {
-        let mean = |depth: u32, want: Enchant| {
-            let gear = pieces(Class::Mage, Rarity::Legendary, depth, 3000, 12);
+        let mean = |depth: u32, want: Modifier| {
+            let gear = pieces(Class::Barbarian, Rarity::Legendary, depth, 3000, 12);
             let powers: Vec<u32> = gear
                 .iter()
-                .flat_map(|it| it.enchants.iter())
-                .filter(|e| e.kind == want)
-                .map(|e| e.power)
+                .flat_map(|it| it.modifiers.iter())
+                .filter(|m| m.kind == want)
+                .map(|m| m.power)
                 .collect();
             powers.iter().sum::<u32>() as f32 / powers.len() as f32
         };
-        // Runed grows as a weapon's damage does; a share such as Leeching
-        // does not need to.
-        let (shallow, deep) = (mean(1, Enchant::Runed), mean(11, Enchant::Runed));
+        // Magic on hit grows as a weapon's damage does; a share does not
+        // need to.
+        let (shallow, deep) = (
+            mean(1, Modifier::MagicOnHit),
+            mean(11, Modifier::MagicOnHit),
+        );
         assert!((deep / shallow - 2.0).abs() < 0.25, "{shallow} {deep}");
-        let (shallow, deep) = (mean(1, Enchant::Leeching), mean(11, Enchant::Leeching));
+        let (shallow, deep) = (mean(1, Modifier::Impact), mean(11, Modifier::Impact));
         assert!((deep - shallow).abs() < 0.5, "{shallow} {deep}");
     }
 
@@ -2924,7 +2956,7 @@ mod tests {
         assert_eq!(
             enchanted_name(
                 "Executioner",
-                &[e(Enchant::GiantSlayer, 10), e(Enchant::Sundering, 25)]
+                &[e(Enchant::GiantSlayer, 10), e(Enchant::Contagion, 50)]
             )
             .as_deref(),
             Some("Giant-slaying Executioner")

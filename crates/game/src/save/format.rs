@@ -748,18 +748,31 @@ fn parse_item(key: &str, text: &str) -> Result<Item, String> {
     // did and the version stands.
     let mut enchants: Vec<Enchantment> = Vec::new();
     let mut modifiers: Vec<Modification> = Vec::new();
+    // Runed was an enchant once, and gave what magic on hit gives.
+    let mut runed = 0;
     while let Some(word) = w.next() {
         let (name, power) = parse_power(key, word)?;
+        if name == "runed" && matches!(kind, ItemKind::Weapon { .. }) {
+            runed = power.max(1);
+            continue;
+        }
         if let Some(e) = Enchant::from_key(name).filter(|e| e.fits(&kind)) {
             if enchants.iter().all(|had| had.kind != e) {
                 let power = power.clamp(1, e.cap());
                 enchants.push(Enchantment { kind: e, power });
             }
-        } else if let Some(m) = Modifier::from_key(name).filter(|m| m.fits(&kind))
+        } else if let Some(m) = Modifier::from_key(name).filter(|m| m.may_stay_on(&kind))
             && modifiers.iter().all(|had| had.kind != m)
         {
             let power = power.clamp(1, m.def().cap);
             modifiers.push(Modification { kind: m, power });
+        }
+    }
+    if runed > 0 {
+        let kind = Modifier::MagicOnHit;
+        match modifiers.iter_mut().find(|m| m.kind == kind) {
+            Some(had) => had.power = had.power.saturating_add(runed),
+            None => modifiers.push(Modification { kind, power: runed }),
         }
     }
     Ok(Item {
@@ -2501,22 +2514,22 @@ pub(crate) mod tests {
             &[
                 (Enchant::Leeching, 7),
                 (Enchant::Cruel, 22),
-                (Enchant::Runed, 5),
+                (Enchant::Rending, 60),
             ],
         );
         assert_eq!(
             item_text(&axe),
-            "9001 4 9 3 0 2 0 1 4 weapon greataxe 30 44 leeching:7 cruel:22 runed:5 \
+            "9001 4 9 3 0 2 0 1 4 weapon greataxe 30 44 leeching:7 cruel:22 rending:60 \
              | Leeching Greataxe of Cruelty"
         );
-        let ring = enchanted(9002, ItemKind::Ring, &[(Enchant::Gilded, 20)]);
+        let ring = enchanted(9002, ItemKind::Ring, &[(Enchant::Bracing, 8)]);
         let cloak = enchanted(
             9003,
             ItemKind::Back {
                 kind: BackKind::Cloak,
                 armour: 4,
             },
-            &[(Enchant::Muffled, 30), (Enchant::Slipstream, 12)],
+            &[(Enchant::Rimed, 2), (Enchant::Slipstream, 12)],
         );
         // Every enchant that may sit on every kind of piece comes back as
         // it went, in its order, from a line of its own.
@@ -2757,6 +2770,35 @@ pub(crate) mod tests {
         // A strange one in a whole file loses nothing else.
         let strange = format!("{} nosuch:9{}", &good[..end], &good[end..]);
         assert_eq!(Save::parse(&strange), Save::parse(&good));
+    }
+
+    #[test]
+    fn what_were_enchants_once_come_back_as_modifiers_of_the_same_power() {
+        use Modifier::*;
+        let read = |kind: &str, words: &str| {
+            let line = format!("31 4 9 3 0 2 0 1 4 {kind}{words} | Runed Thing of Gilt");
+            let it = parse_item("worn", &line).expect(words);
+            let again = parse_item("worn", &item_text(&it));
+            assert_eq!(again.as_ref(), Ok(&it), "it is kept from then on");
+            let enchants: Vec<_> = it.enchants.iter().map(|e| (e.kind, e.power)).collect();
+            let modifiers: Vec<_> = it.modifiers.iter().map(|m| (m.kind, m.power)).collect();
+            (enchants, modifiers)
+        };
+        let axe = "weapon greataxe 30 44";
+        assert_eq!(
+            read(axe, " runed:5 cruel:22 sundering:30 magic-on-hit:3"),
+            (
+                vec![(Enchant::Cruel, 22)],
+                vec![(Impact, 30), (MagicOnHit, 8)]
+            )
+        );
+        assert_eq!(read("weapon bow 3 5", " runed:4").1, [(MagicOnHit, 4)]);
+        assert_eq!(
+            read("ring", " gilded:20 scholar:9 mending:25").1,
+            [(Coin, 20), (Learning, 9), (Potions, 25)]
+        );
+        assert_eq!(read(&format!("armour {} 3", Slot::Hands.index()), " ironhand:9").1, [(BareHands, 9)]);
+        assert_eq!(read("back cloak 4", " muffled:30").1, [(Quiet, 30)]);
     }
 
     #[test]

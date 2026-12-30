@@ -10,7 +10,6 @@ use engine::{InputState, KeyCode, glam::Vec2};
 
 use crate::{
     combat::Fighter,
-    enchants::Enchant,
     items::{BELT_SIZE, Character, Consumable, ItemKind, Place},
     poison::COATED_HITS,
 };
@@ -162,7 +161,7 @@ pub fn drink_from(
     if let Some(refused) = not_for(what, character) {
         return refused;
     }
-    let mending = crate::enchants::worn(&character.inventory).share(Enchant::Mending);
+    let mending = crate::traits::boons(character).potions - 1.0;
     match drink(what, &item.name, mending, fighter, effects) {
         Ok(text) => {
             // It was there a moment ago, so this cannot fail.
@@ -181,10 +180,10 @@ pub fn not_for(what: Consumable, character: &Character) -> Option<Drink> {
 }
 
 /// What drinking `what` (called `name`) does: health and mana potions
-/// restore their amount at once, and `mending` (worn Mending's share) more
+/// restore their amount at once, and `mending` (the share that is worn) more
 /// of it (health, as much of that as their race is mended by), never past
 /// the maximum, and are refused at full or when dead; a sight elixir starts
-/// (or restarts) its time, which Mending does not touch. Returns what to
+/// (or restarts) its time, which nothing worn touches. Returns what to
 /// tell the player, or why it was refused, in which case nothing changed.
 pub fn drink(
     what: Consumable,
@@ -371,8 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn mending_worn_makes_potions_restore_more() {
-        use crate::enchants::Enchantment;
+    fn a_modifier_worn_makes_potions_restore_more() {
         let charm = |id, kind, power| Item {
             id: ItemId(id),
             name: "Charm".to_string(),
@@ -380,11 +378,11 @@ mod tests {
             kind,
             bonuses: Attributes::ZERO,
             item_level: 1,
-            enchants: vec![Enchantment {
-                kind: Enchant::Mending,
+            enchants: Vec::new(),
+            modifiers: vec![crate::modifiers::Modification {
+                kind: crate::modifiers::Modifier::Potions,
                 power,
             }],
-            modifiers: Vec::new(),
         };
         let mut ch = with_belt(&[
             potion(1, "Health Potion", Consumable::HealthPotion(40)),
@@ -406,19 +404,11 @@ mod tests {
         let got = drink_from(Place::Belt(1), &mut ch, &mut f, &mut fx);
         assert_eq!(got.message(), Some("Mana Potion  +25 mana"));
         assert_eq!(f.mana, 30.0);
-        // Rounded to a whole point, never less than the potion's own, and
-        // held to Mending's cap however much is worn.
+        // Rounded to a whole point, never less than the potion's own.
         assert_eq!(mended(40, 0.0), 40);
         assert_eq!(mended(40, f32::NAN), 40);
         assert_eq!(mended(40, 0.15), 46);
         assert_eq!(mended(u32::MAX, 0.5), u32::MAX);
-        let many = [
-            charm(20, ItemKind::Ring, 30),
-            charm(21, ItemKind::Ring, 30),
-            charm(22, ItemKind::Trinket, 30),
-        ];
-        let capped = crate::enchants::Worn::of(&many).share(Enchant::Mending);
-        assert_eq!(mended(40, capped), 60);
     }
 
     #[test]

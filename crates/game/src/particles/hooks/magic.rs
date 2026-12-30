@@ -100,14 +100,14 @@ pub(super) const fn tell(enchant: Enchant) -> Option<Tell> {
     Some(match enchant {
         Enchant::Riposte | Enchant::Ambush => Tell::Off(1.25),
         Enchant::Flurry => Tell::Off(1.0),
-        Enchant::Thorns | Enchant::Contagion | Enchant::Feint => Tell::Off(0.75),
-        Enchant::Runed
-        | Enchant::Sundering
-        | Enchant::Cruel
+        Enchant::Thorns | Enchant::Contagion | Enchant::Feint | Enchant::Rimed => Tell::Off(0.75),
+        Enchant::Cruel
         | Enchant::GiantSlayer
         | Enchant::Steady
         | Enchant::Berserk
-        | Enchant::Ironhand => Tell::Off(TOUCH),
+        | Enchant::Brittle
+        | Enchant::Defiant
+        | Enchant::Pack => Tell::Off(TOUCH),
         Enchant::Leeching => Tell::Drawn {
             strength: TOUCH,
             wait: 0.0,
@@ -129,17 +129,14 @@ pub(super) const fn tell(enchant: Enchant) -> Option<Tell> {
             aside: -GIFT_ASIDE,
         },
         Enchant::Slipstream => Tell::Past(1.0),
-        Enchant::Resolve => Tell::Drawn {
+        Enchant::Resolve | Enchant::Practised | Enchant::Bracing => Tell::Drawn {
             strength: GIFT,
             wait: 0.0,
             aside: 0.0,
         },
-        // Seen by other ways: with a potion drunk ([`World::drunk`]), and
-        // while it mends ([`World::stir_magic`]).
-        Enchant::Mending | Enchant::Vigil => return None,
-        // Nothing is seen of not being noticed; and more coin and more
-        // learning are told where they are counted.
-        Enchant::Muffled | Enchant::Gilded | Enchant::Scholar => return None,
+        // Seen by other ways: as the wound itself is, and while it mends
+        // ([`World::stir_magic`]).
+        Enchant::Rending | Enchant::Vigil => return None,
     })
 }
 
@@ -197,10 +194,6 @@ impl Particles {
         for (i, event) in events.iter().enumerate() {
             let enchant = match *event {
                 Event::Proc { enchant } => enchant,
-                // The fight knows bare hands by their numbers alone.
-                Event::SwingHit { .. } if me.iron && done_to(events, i).is_some() => {
-                    Enchant::Ironhand
-                }
                 _ => continue,
             };
             if events[..i].contains(event) {

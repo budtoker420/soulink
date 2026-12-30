@@ -5,14 +5,10 @@
 //! character's: [`crate::items::Character::gain_xp`] and
 //! [`crate::items::Character::spend_point`].
 //!
-//! Worn Scholar makes all of it worth more ([`learned`]), counted out in
-//! whole points by [`grow`], which coin found shares.
+//! What is worn may make all of it worth more
+//! ([`crate::training::Boons::learning`]), counted out in whole points by [`grow`], which coin found shares.
 
-use crate::{
-    combat::EnemyKind,
-    enchants::{Enchant, Worn},
-    rng::Rng,
-};
+use crate::{combat::EnemyKind, rng::Rng};
 
 /// Something the player did that earns experience.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,12 +73,6 @@ impl Deed {
         let deeper = 1.0 + DEPTH_XP * depth.saturating_sub(1) as f32;
         ((self.base_xp() as f32 * deeper).round() as u64).max(1)
     }
-}
-
-/// What experience earned is worth, as a multiple, with `worn` on:
-/// Scholar's share more of all of it, whatever earned it.
-pub fn learned(worn: &Worn) -> f64 {
-    1.0 + f64::from(worn.share(Enchant::Scholar))
 }
 
 /// `amount` made `by` times as much (1 or more), in whole units: the whole
@@ -259,33 +249,6 @@ mod tests {
             grow(7, 1.25, &mut Rng::new(9))
         );
         assert_eq!(grow(u64::MAX, 2.0, &mut Rng::new(1)), u64::MAX);
-    }
-
-    #[test]
-    fn scholar_makes_experience_worth_its_share_more() {
-        use crate::{
-            enchants::Enchantment,
-            items::{Attributes, Item, ItemId, ItemKind, Rarity},
-        };
-        let ring = |id, power| Item {
-            id: ItemId(id),
-            name: "Ring".to_string(),
-            rarity: Rarity::Rare,
-            kind: ItemKind::Ring,
-            bonuses: Attributes::ZERO,
-            item_level: 1,
-            enchants: vec![Enchantment {
-                kind: Enchant::Scholar,
-                power,
-            }],
-            modifiers: Vec::new(),
-        };
-        assert_eq!(learned(&Worn::NONE), 1.0);
-        assert!((learned(&Worn::of(&[ring(1, 15)])) - 1.15).abs() < 1e-6);
-        // Two worn rings add up, to Scholar's cap.
-        let three = [ring(1, 15), ring(2, 15), ring(3, 15)];
-        let cap = 1.0 + f64::from(Enchant::Scholar.cap()) / 100.0;
-        assert!((learned(&Worn::of(&three)) - cap).abs() < 1e-6);
     }
 
     #[test]
