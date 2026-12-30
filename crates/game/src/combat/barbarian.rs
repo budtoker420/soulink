@@ -237,6 +237,41 @@ mod tests {
     }
 
     #[test]
+    fn practised_sharpens_the_skill_s_own_blow_and_waits_before_the_next() {
+        let practised = |c: &mut Combat| {
+            let events = skill(c, 0);
+            let told = Event::Proc {
+                enchant: Enchant::Practised,
+            };
+            events.iter().filter(|e| **e == told).count()
+        };
+        let whirl = |gear: f32| {
+            let mut c = among(&[], &[before(0.9), HERE - NORTH]);
+            c.fighter.gear.practised = gear;
+            assert_eq!(practised(&mut c), usize::from(gear > 0.0));
+            c
+        };
+        // Everyone it strikes has it, and the next blow does not.
+        let (plain, mut keen) = (whirl(0.0), whirl(0.3));
+        for (e, was) in keen.enemies.iter().zip(&plain.enemies) {
+            nearly(lost(e), 1.3 * lost(was));
+        }
+        assert_eq!(keen.fighter.knack.edge, 0.0);
+        // A Whirl that is back at once (Avalanche) and free (Blood Price)
+        // finds it waiting.
+        (keen.fighter.cooldowns, keen.fighter.stamina) = ([0.0; SLOTS], 100.0);
+        assert_eq!(practised(&mut keen), 0);
+        keen.fighter.tick_gear(false, PRACTISED_EVERY);
+        (keen.fighter.cooldowns, keen.fighter.stamina) = ([0.0; SLOTS], 100.0);
+        assert_eq!(practised(&mut keen), 1);
+        // One refused gives nothing.
+        let mut c = among(&[], &[]);
+        (c.fighter.gear.practised, c.fighter.stamina) = (0.3, 0.0);
+        assert_eq!(practised(&mut c), 0);
+        assert_eq!((c.fighter.knack.edge, c.fighter.honed), (0.0, 0.0));
+    }
+
+    #[test]
     fn last_stand_is_for_the_blow_that_would_kill() {
         let mut c = among(&["last-stand"], &[before(0.9)]);
         assert_eq!(told(&struck(&mut c, 0, 199.0, None).1, "last-stand"), 0);

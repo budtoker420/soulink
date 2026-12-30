@@ -101,6 +101,8 @@ fn at_work(enchant: Enchant) -> Vec<Event> {
         Enchant::Reaver | Enchant::Siphoning | Enchant::Plunder => {
             vec![struck(FOE), died(FOE), proc(enchant)]
         }
+        // An ally's blow in the same tick, behind the player.
+        Enchant::Practised => vec![struck(Vec2::new(3.5, 5.5)), proc(enchant)],
         _ => vec![struck(FOE), proc(enchant)],
     }
 }
@@ -173,6 +175,7 @@ fn what_works_at_every_blow_shows_less_than_what_works_now_and_then() {
         Enchant::Feint,
         Enchant::Rimed,
         Enchant::Resolve,
+        Enchant::Practised,
         Enchant::Reaver,
         Enchant::Siphoning,
         Enchant::Plunder,

@@ -732,7 +732,11 @@ fn what_is_worn_is_listed_at_its_total_with_what_carries_them() {
 
 #[test]
 fn an_enchant_with_nothing_to_work_on_says_why() {
-    let ring = [(Enchant::Contagion, 50), (Enchant::Resolve, 5)];
+    let ring = [
+        (Enchant::Contagion, 50),
+        (Enchant::Resolve, 5),
+        (Enchant::Practised, 20),
+    ];
     let worn_by = |class, trained: bool, kind: Option<WeaponKind>| {
         let ch = Character::new("Test", class);
         let ch = if trained { learned(ch) } else { ch };
@@ -846,6 +850,16 @@ fn an_enchant_with_nothing_to_work_on_says_why() {
         let part = wait.parts.iter().find(|p| p.name == "Resolve");
         let amount = part.map(|p| p.amount.as_str());
         assert_eq!(amount, blocks.then_some("-5% at a block"), "{kind:?}");
+    }
+    // Practised wants a skill to use, and is then among the parts of the
+    // damage.
+    for (trained, why) in [(true, None), (false, Some("Needs a skill trained"))] {
+        let sheet = worn_by(Class::Mage, trained, Some(WeaponKind::Staff));
+        assert_eq!(idle(&sheet, Enchant::Practised).as_deref(), why);
+        let damage = sheet.line(Stat::Damage).unwrap();
+        let part = damage.parts.iter().find(|p| p.name == "Practised");
+        let amount = part.map(|p| p.amount.as_str());
+        assert_eq!(amount, trained.then_some("+20% after a skill"));
     }
 }
 

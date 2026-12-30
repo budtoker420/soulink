@@ -653,9 +653,7 @@ impl Fighter {
         let at = foe.as_ref().map(|e| e.pos).or(told.at);
         match does {
             Does::Edge(share) => {
-                let k = &mut self.knack;
-                k.edge = (k.edge + share).min(EDGE_CAP);
-                k.edge_left = EDGE_TIME;
+                self.sharpen(share);
                 true
             }
             Does::Quicken(share, seconds) => {
@@ -779,6 +777,13 @@ impl Fighter {
         let k = &mut self.knack;
         k.quick = k.quick.max(share).min(QUICK_CAP);
         k.quick_left = k.quick_left.max(seconds);
+    }
+
+    /// An Edge of `share`, on top of what there is.
+    pub(super) fn sharpen(&mut self, share: f32) {
+        let k = &mut self.knack;
+        k.edge = (k.edge + share).min(EDGE_CAP);
+        k.edge_left = EDGE_TIME;
     }
 
     /// A Ward of `share` of maximum health, on top of what is up.

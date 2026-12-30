@@ -36,6 +36,11 @@ pub const FLURRY_WINDOW: f32 = 2.5;
 pub const RIPOSTE_WINDOW: f32 = 2.0;
 /// Seconds after a block that Resolve counted before it counts another.
 pub const RESOLVE_EVERY: f32 = 1.0;
+/// Seconds after a skill that Practised answered before it answers another:
+/// as long as an Edge keeps ([`crate::combat::rules::EDGE_TIME`]). Hardly a
+/// skill comes round sooner, but for Avalanche's Whirl, which with Blood
+/// Price costs nothing either.
+pub const PRACTISED_EVERY: f32 = 4.0;
 /// How far off the next to catch a Contagion may stand, in tiles (to its
 /// edge).
 pub const CONTAGION_RADIUS: f32 = 3.0;

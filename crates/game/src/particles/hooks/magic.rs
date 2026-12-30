@@ -143,7 +143,8 @@ pub(super) const fn tell(enchant: Enchant) -> Option<Tell> {
 /// Whom the enchant told of at `events[i]` did its work on: the last struck
 /// or slain before it; for Thorns, told of before they bite, the next; for
 /// Contagion, told of before it is caught, whoever catches it; and for what
-/// answers a blow taken, dodged or blocked, whoever dealt it. None for a shot only
+/// answers a blow taken, dodged or blocked, whoever dealt it. None for what a
+/// skill used gives, for a shot only
 /// now loosed, a blocked one, or a hook, which nothing in its tick tells of.
 fn done_to(events: &[Event], i: usize) -> Option<(EnemyKind, Vec2)> {
     let struck = |e: &Event| match *e {
@@ -177,6 +178,8 @@ fn done_to(events: &[Event], i: usize) -> Option<(EnemyKind, Vec2)> {
                 _ => None,
             })
         }
+        // The player's own doing, whoever else was struck this tick.
+        Some(Enchant::Practised) => None,
         _ => before.iter().rev().find_map(struck).flatten(),
     }
 }

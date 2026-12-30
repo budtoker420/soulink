@@ -1303,6 +1303,9 @@ fn enchant_kit(
         Enchant::Resolve if derived::base_weapon(ch).attack != Attack::Melee => {
             idle = Some("Needs a melee weapon or bare hands to block with".to_string());
         }
+        Enchant::Practised if skills(ch).is_empty() => {
+            idle = Some("Needs a skill trained".to_string());
+        }
         _ => {}
     }
     (idle, reaches)
@@ -2216,6 +2219,12 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             some(
                 Enchant::Riposte,
                 format!("{} after a parry", share(1.0 + gear.riposte)),
+            );
+        }
+        if gear.practised > 0.0 && !skills(ch).is_empty() {
+            some(
+                Enchant::Practised,
+                format!("{} after a skill", share(1.0 + gear.practised)),
             );
         }
         let big = traits::big_game(ch);

@@ -12,7 +12,7 @@ use crate::{
     bestiary, collision,
     decor::{Prop, PropKind},
     enchants::{
-        BERSERK_FLOOR, Enchant, FLURRY_MAX, FLURRY_WINDOW, Gear, LEECH_SHOT_SHARE, RESOLVE_EVERY,
+        BERSERK_FLOOR, Enchant, FLURRY_MAX, FLURRY_WINDOW, Gear, LEECH_SHOT_SHARE, PRACTISED_EVERY, RESOLVE_EVERY,
         RIPOSTE_WINDOW, STEADY_TIME,
     },
     grid::TileGrid,
@@ -2022,6 +2022,8 @@ pub struct Fighter {
     /// Resolve: seconds before another block takes anything off the skills'
     /// waits.
     pub resolved: f32,
+    /// Practised: seconds before another skill gives an Edge.
+    pub honed: f32,
     /// The active skills the character has trained, one to a slot (a key
     /// each, see [`Controls::skill`]). Set with [`Fighter::learn`].
     pub skills: [Option<Skill>; SLOTS],
@@ -2141,6 +2143,7 @@ impl Default for Fighter {
             still: 0.0,
             slipped: false,
             resolved: 0.0,
+            honed: 0.0,
             skills: [None; SLOTS],
             cooldowns: [0.0; SLOTS],
             cooldown_lengths: [0.0; SLOTS],
@@ -2210,6 +2213,7 @@ impl Fighter {
         self.still = 0.0;
         self.slipped = false;
         self.resolved = 0.0;
+        self.honed = 0.0;
         self.slain.clear();
         self.iron = 0.0;
         self.pent = 0.0;
@@ -2383,13 +2387,29 @@ impl Fighter {
         });
     }
 
+    /// Practised: a skill was used, and the next blow has an Edge for it,
+    /// the skill's own if it deals one. One skill in [`PRACTISED_EVERY`]
+    /// seconds counts, or a Whirl that Avalanche has ready again in two would
+    /// bring its own Edge with it each time.
+    fn practise(&mut self, events: &mut Vec<Event>) {
+        if self.gear.practised <= 0.0 || self.honed > 0.0 {
+            return;
+        }
+        self.honed = PRACTISED_EVERY;
+        self.sharpen(self.gear.practised);
+        events.push(Event::Proc {
+            enchant: Enchant::Practised,
+        });
+    }
+
     /// The clocks the worn enchants run on: Riposte's window closing,
-    /// Resolve's second passing, Flurry's count lapsing, and how long the
+    /// Resolve's second and Practised's wait passing, Flurry's count lapsing, and how long the
     /// player has stood still.
     fn tick_gear(&mut self, moving: bool, dt: f32) {
         self.tick_knack(dt);
         self.riposte = (self.riposte - dt).max(0.0);
         self.resolved = (self.resolved - dt).max(0.0);
+        self.honed = (self.honed - dt).max(0.0);
         if self.flurry > 0 {
             self.flurry_left -= dt;
             if self.flurry_left <= 0.0 {
@@ -3087,6 +3107,10 @@ impl Fighter {
         self.swing = Swing::WindingUp { t: 0.0 };
         events.push(Event::SkillStarted { skill });
         self.moment(When::Used, Told::ALONE, events);
+        // A Shadowstep may yet be given back: it sharpens as it lands.
+        if skill != Skill::Shadowstep {
+            self.practise(events);
+        }
     }
 
     /// The attack button with a bow, staff or wand: held (or pressed), it
@@ -3432,7 +3456,8 @@ pub enum Event {
     /// A worn enchant did its work on something that just happened: Riposte
     /// on the blow after a parry, Thorns on an attacker, Slipstream and
     /// Feint on a blow dodged (Feint after the [`Event::EnemyStaggered`], if
-    /// it broke the attacker's footing), Resolve on a block, Ambush on the
+    /// it broke the attacker's footing), Resolve on a block, Practised on a
+    /// skill used (a Shadowstep, once it has landed), Ambush on the
     /// unaware, Flurry on reaching its full count, and Reaver, Siphoning and
     /// Plunder on a kill, straight after its [`Event::EnemyDied`]. The steady
     /// ones that had a hand in a blow (Leeching, Cruel and the like: see

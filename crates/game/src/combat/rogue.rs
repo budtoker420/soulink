@@ -125,6 +125,7 @@ impl Combat {
         *player_pos = spot;
         self.fighter.turned = (enemy.pos - spot).try_normalize();
         self.fighter.unseen = UNSEEN_TIME;
+        self.fighter.practise(events);
         if !enemy.kind.is_boss_tier() {
             enemy.lose(SHADOWSTEP_LOST);
         }
@@ -510,6 +511,31 @@ mod tests {
         assert_eq!((c.fighter.stamina, pos), (stamina, HERE));
         assert_eq!(c.fighter.cooldown_progress(0), 1.0);
         assert_eq!(c.fighter.unseen, 0.0);
+    }
+
+    #[test]
+    fn practised_sharpens_a_shadowstep_that_was_taken_and_not_one_given_back() {
+        let g = hall();
+        let told = Event::Proc {
+            enchant: Enchant::Practised,
+        };
+        for gone in [false, true] {
+            let mut c = rogue(vec![foe(EnemyKind::Skeleton, HERE + NORTH * 2.0, SOUTH)]);
+            c.fighter.gear.practised = 0.3;
+            let (mut pos, mut forward) = (HERE, NORTH);
+            let press = press(Skill::Shadowstep);
+            let mut events = go(&mut c, &g, &mut pos, &mut forward, press, 0.0);
+            if gone {
+                c.enemies.clear();
+            }
+            let still = Controls::default();
+            events.extend(go(&mut c, &g, &mut pos, &mut forward, still, 0.0));
+            assert_eq!(refused(&events), gone);
+            assert_eq!(count(&events, |e| *e == told), usize::from(!gone));
+            assert_eq!(c.fighter.knack.edge, if gone { 0.0 } else { 0.3 });
+            // Nor is the wait spent on nothing.
+            assert_eq!(c.fighter.honed > 0.0, !gone);
+        }
     }
 
     #[test]
