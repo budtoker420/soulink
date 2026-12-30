@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     enchants::Enchantment,
-    items::{Attributes, Class, ItemId, ItemIds, sample_character},
+    items::{Attributes, BELT_SIZE, Class, Consumable, ItemId, ItemIds, sample_character},
     loot::{Smith, starting_character},
     modifiers::Modification,
     races::Race,
@@ -886,6 +886,35 @@ fn rending_is_told_by_the_blood_it_draws_and_a_whole_dose_is_a_perk_s() {
     );
     // One whose blows open whole wounds has no harder ones for it.
     assert_eq!(bleeds(learned(ch)).1, None);
+}
+
+#[test]
+fn bracing_says_how_much_each_potion_carried_wards_for() {
+    let mut ch = Character::new("Test", Class::Mage);
+    for i in 0..BELT_SIZE {
+        let _ = ch.inventory.take(Place::Belt(i));
+    }
+    let ring = charm(1, "Ring", ItemKind::Ring, &[(Enchant::Bracing, 10)]);
+    let mut ch = wearing(ch, Slot::RingLeft, ring);
+    let said = |ch: &Character| {
+        let sheet = Sheet::of(ch, 1);
+        let bracing = sheet.bonuses.iter().find(|b| b.name == "Bracing").unwrap();
+        let of = |r: &Reach| (r.what.clone(), r.effect.clone());
+        bracing.reaches.iter().map(of).collect::<Vec<_>>()
+    };
+    assert_eq!(said(&ch), []);
+    // An elixir is no potion of that kind.
+    for (id, what) in [
+        (2, Consumable::HealthPotion(40)),
+        (3, Consumable::ManaPotion(20)),
+        (4, Consumable::SightElixir),
+    ] {
+        let vial = charm(id, "Vial", ItemKind::Consumable(what), &[]);
+        ch.inventory.add(vial).unwrap();
+    }
+    let ward = points(0.1 * ch.max_health() as f32);
+    let each = format!("Each wards you for {ward} health");
+    assert_eq!(said(&ch), [("2 potions carried".to_string(), each)]);
 }
 
 #[test]

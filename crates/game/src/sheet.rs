@@ -1303,6 +1303,24 @@ fn enchant_kit(
         Enchant::Resolve if derived::base_weapon(ch).attack != Attack::Melee => {
             idle = Some("Needs a melee weapon or bare hands to block with".to_string());
         }
+        Enchant::Bracing => {
+            let potions = ch
+                .inventory
+                .items()
+                .filter(|(_, item)| {
+                    matches!(item.kind, ItemKind::Consumable(c) if c.amount().is_some())
+                })
+                .count();
+            if potions > 0 {
+                let s = if potions == 1 { "" } else { "s" };
+                let ward = worn.share(kind).min(combat::rules::WARD_CAP) * ch.max_health() as f32;
+                reaches.push(Reach {
+                    what: format!("{potions} potion{s} carried"),
+                    effect: format!("Each wards you for {} health", points(ward)),
+                    tone: Tone::Good,
+                });
+            }
+        }
         Enchant::Practised if skills(ch).is_empty() => {
             idle = Some("Needs a skill trained".to_string());
         }

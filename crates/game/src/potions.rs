@@ -183,7 +183,8 @@ pub fn not_for(what: Consumable, character: &Character) -> Option<Drink> {
 /// restore their amount at once, and `mending` (the share that is worn) more
 /// of it (health, as much of that as their race is mended by), never past
 /// the maximum, and are refused at full or when dead; a sight elixir starts
-/// (or restarts) its time, which nothing worn touches. Returns what to
+/// (or restarts) its time, which nothing worn touches. With Bracing worn
+/// one that restores wards the drinker too ([`braces`]). Returns what to
 /// tell the player, or why it was refused, in which case nothing changed.
 pub fn drink(
     what: Consumable,
@@ -196,7 +197,7 @@ pub fn drink(
         return Err("You are dead");
     }
     let mended = |amount: u32| mended(amount, mending);
-    match what {
+    let drunk = match what {
         Consumable::HealthPotion(amount) => {
             let amount = mended(amount) as f32 * fighter.race.def().mending;
             let amount = (amount.round() as u32).max(1);
@@ -234,7 +235,19 @@ pub fn drink(
                 "{name}  your next {COATED_HITS} hits poison harder"
             ))
         }
+    };
+    if drunk.is_ok() && braces(what, fighter) {
+        // Of their health and not of the potion's amount, so it is worth as
+        // much to a race that potions mend by half.
+        fighter.ward(fighter.gear.bracing);
     }
+    drunk
+}
+
+/// Whether drinking `what` wards `fighter`: with Bracing worn, a potion that
+/// restores health or mana does.
+pub fn braces(what: Consumable, fighter: &Fighter) -> bool {
+    fighter.gear.bracing > 0.0 && what.amount().is_some()
 }
 
 /// What a potion of `amount` restores with `mending` (a share: 0.25 is a
@@ -409,6 +422,38 @@ mod tests {
         assert_eq!(mended(40, f32::NAN), 40);
         assert_eq!(mended(40, 0.15), 46);
         assert_eq!(mended(u32::MAX, 0.5), u32::MAX);
+    }
+
+    #[test]
+    fn bracing_wards_whoever_drinks_by_their_health_and_not_by_the_potion() {
+        let drunk = |what, race| {
+            let mut f = hurt_fighter();
+            f.race = race;
+            f.gear.bracing = 0.1;
+            let drunk = drink(what, "Potion", 0.0, &mut f, &mut Effects::default());
+            (drunk.is_ok(), f.knack.ward)
+        };
+        use crate::races::Race::{Human, Skeleton};
+        for (what, race) in [
+            (Consumable::HealthPotion(40), Human),
+            (Consumable::HealthPotion(80), Human),
+            (Consumable::HealthPotion(40), Skeleton),
+            (Consumable::ManaPotion(10), Human),
+        ] {
+            assert_eq!(drunk(what, race), (true, 10.0), "{what:?} {race:?}");
+        }
+        assert_eq!(drunk(Consumable::SightElixir, Human), (true, 0.0));
+        // Refused, it gives nothing; not worn, it keeps no Ward going.
+        let mut f = hurt_fighter();
+        (f.health, f.gear.bracing) = (f.max_health, 0.1);
+        let potion = Consumable::HealthPotion(40);
+        let mut drink = |f: &mut Fighter| drink(potion, "", 0.0, f, &mut Effects::default());
+        assert!(drink(&mut f).is_err());
+        assert_eq!(f.knack.ward, 0.0);
+        (f.health, f.gear.bracing) = (1.0, 0.0);
+        (f.knack.ward, f.knack.ward_left) = (5.0, 1.0);
+        assert!(drink(&mut f).is_ok());
+        assert_eq!((f.knack.ward, f.knack.ward_left), (5.0, 1.0));
     }
 
     #[test]

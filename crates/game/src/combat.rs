@@ -3457,7 +3457,8 @@ pub enum Event {
     /// on the blow after a parry, Thorns on an attacker, Slipstream and
     /// Feint on a blow dodged (Feint after the [`Event::EnemyStaggered`], if
     /// it broke the attacker's footing), Resolve on a block, Practised on a
-    /// skill used (a Shadowstep, once it has landed), Ambush on the
+    /// skill used (a Shadowstep, once it has landed), Bracing on a potion
+    /// drunk (told by the world, before the fight's own), Ambush on the
     /// unaware, Flurry on reaching its full count, and Reaver, Siphoning and
     /// Plunder on a kill, straight after its [`Event::EnemyDied`]. The steady
     /// ones that had a hand in a blow (Leeching, Cruel and the like: see

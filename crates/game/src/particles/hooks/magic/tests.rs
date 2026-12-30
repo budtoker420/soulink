@@ -103,6 +103,7 @@ fn at_work(enchant: Enchant) -> Vec<Event> {
         }
         // An ally's blow in the same tick, behind the player.
         Enchant::Practised => vec![struck(Vec2::new(3.5, 5.5)), proc(enchant)],
+        Enchant::Bracing => vec![proc(enchant)],
         _ => vec![struck(FOE), proc(enchant)],
     }
 }
@@ -176,6 +177,7 @@ fn what_works_at_every_blow_shows_less_than_what_works_now_and_then() {
         Enchant::Rimed,
         Enchant::Resolve,
         Enchant::Practised,
+        Enchant::Bracing,
         Enchant::Reaver,
         Enchant::Siphoning,
         Enchant::Plunder,
@@ -536,6 +538,29 @@ fn a_surge_is_drawn_in_from_the_slain_and_mending_shows_in_the_draught() {
         .expect("a run starts with a potion on the belt");
     world.drink_belt(cell);
     assert_eq!(world.particles.asked.len(), 1);
+}
+
+/// Through the world's own tick, from the belt key and from the inventory,
+/// where the light waits until the dungeon moves again.
+#[test]
+fn bracing_shows_beside_the_draught_and_a_refused_one_shows_nothing() {
+    let tint = colour(Enchant::Bracing.light());
+    let asked = |world: &World| world.particles.asked.iter().any(|a| a.tint == tint);
+    for (share, screen) in [(0.1, false), (0.1, true), (1.0, false)] {
+        let mut world = quiet(Class::Barbarian);
+        world.combat.fighter.gear.bracing = 0.1;
+        world.combat.fighter.health = share * world.combat.fighter.max_health;
+        let cell = (0..BELT_SIZE)
+            .find(|&c| world.character.inventory.get(Place::Belt(c)).is_some())
+            .expect("a run starts with a potion on the belt");
+        world.inventory_open = screen;
+        world.drink_belt(cell);
+        assert!(!asked(&world));
+        world.inventory_open = false;
+        world.tick(&InputState::default(), DT);
+        assert_eq!(asked(&world), share < 1.0);
+        assert_eq!(world.combat.fighter.knack.ward > 0.0, share < 1.0);
+    }
 }
 
 /// Worn and fought with, through the world's own tick: what the fight tells

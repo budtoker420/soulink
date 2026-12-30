@@ -429,6 +429,13 @@ impl World {
         };
         if let (crate::potions::Drink::Drank(_), Some(what)) = (&drink, what) {
             self.drunk(what);
+            // Seen and heard with the next tick of the fight, which may be
+            // some way off if a screen is up.
+            if crate::potions::braces(what, &self.combat.fighter) {
+                self.thrown.push(Event::Proc {
+                    enchant: crate::enchants::Enchant::Bracing,
+                });
+            }
         }
         // A stone set down is heard as its portal tearing open, not as a
         // swallow, and a bomb as itself.

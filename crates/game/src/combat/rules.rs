@@ -787,7 +787,7 @@ impl Fighter {
     }
 
     /// A Ward of `share` of maximum health, on top of what is up.
-    pub(super) fn ward(&mut self, share: f32) {
+    pub(crate) fn ward(&mut self, share: f32) {
         let most = WARD_CAP * self.max_health;
         self.knack.ward = (self.knack.ward + share * self.max_health).min(most);
         self.knack.ward_left = WARD_TIME;

@@ -700,8 +700,7 @@ impl World {
             .burst(Effect::Lift, over(at, 0.2), Vec3::Y, 1.0);
     }
 
-    /// Motes off a draught of `what` just drunk, in its own colour, and a
-    /// few of Mending's among them if that is worn and made it more.
+    /// Motes off a draught of `what` just drunk, in its own colour.
     pub(crate) fn drunk(&mut self, what: Consumable) {
         let hex = match what {
             Consumable::HealthPotion(_) => 0xb03024,
