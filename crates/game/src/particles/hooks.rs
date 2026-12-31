@@ -11,7 +11,7 @@ use crate::{
     decor::{PropKind, Stuff},
     flintlock, frost,
     grid::TileGrid,
-    inventory_ui::rarity_color,
+    inventory_ui::item_color,
     items::{AttackKind, Consumable, OffHandKind, Slot},
     models::{self, FLINTLOCK_MUZZLE, PORTAL_CENTRE, SCONCE_FLAME_BASE},
     skills::{Refusal, Skill},
@@ -754,9 +754,8 @@ impl World {
             }
         }
         for lying in self.ground.items() {
-            let rarity = lying.item.rarity;
-            if rarity.def().shine.light > 0.0 && near(lying.pos) && out.due(GLINTS, dt) {
-                let tint = linear(rarity_color(rarity));
+            if lying.item.rarity.def().shine.light > 0.0 && near(lying.pos) && out.due(GLINTS, dt) {
+                let tint = linear(item_color(&lying.item));
                 out.burst_in(Effect::Glint, over(lying.pos, 0.08), Vec3::Y, 1.0, tint);
             }
         }

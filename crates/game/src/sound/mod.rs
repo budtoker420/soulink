@@ -1949,11 +1949,15 @@ pub fn refused_cue() -> Cue {
 /// of the blow and the first of the death cry, or of the chest's lid.
 pub const DROP_DELAY: f32 = 0.35;
 
-/// Something of `rarity` landing at `pos`, heard by a player at `me`, if it
+/// A relic rings as a legendary does, but deeper and a little louder.
+const RELIC_RATE: f32 = 0.84;
+const RELIC_GAIN: f32 = 1.12;
+
+/// Something of `rarity`, or a `relic`, landing at `pos`, heard by a player at `me`, if it
 /// is rare enough to say anything. It is the best news in the dungeon and
 /// is not to be missed: like a gate, it is heard from the way it lies and
 /// nearer than it is.
-pub fn drop_cue(rarity: Rarity, pos: Vec2, me: Vec2) -> Option<Cue> {
+pub fn drop_cue(rarity: Rarity, relic: bool, pos: Vec2, me: Vec2) -> Option<Cue> {
     let id = match rarity {
         Rarity::Common | Rarity::Uncommon => return None,
         Rarity::Rare => SoundId::DropRare,
@@ -1961,7 +1965,12 @@ pub fn drop_cue(rarity: Rarity, pos: Vec2, me: Vec2) -> Option<Cue> {
         Rarity::Legendary => SoundId::DropLegendary,
     };
     let at = drawn_near(pos, me, DROP_NEAR, DROP_FAR);
-    Some(Cue::new(id).at(at).delay(DROP_DELAY))
+    let cue = Cue::new(id).at(at).delay(DROP_DELAY);
+    Some(if relic {
+        cue.rate(RELIC_RATE).gain(RELIC_GAIN)
+    } else {
+        cue
+    })
 }
 
 /// Where something at `pos` is heard from by a player at `me` when it is to
@@ -5743,7 +5752,8 @@ mod tests {
                 "drop_cue",
                 Rarity::ALL
                     .into_iter()
-                    .filter_map(|rarity| drop_cue(rarity, pos, pos))
+                    .filter_map(|rarity| drop_cue(rarity, false, pos, pos))
+                    .chain(drop_cue(Rarity::Legendary, true, pos, pos))
                     .collect(),
             ),
             (
@@ -6704,10 +6714,10 @@ mod tests {
     fn a_rare_find_carries_from_where_it_lies() {
         let me = Vec2::new(4.0, 4.0);
         let far = me + Vec2::new(10.0, 0.0);
-        assert_eq!(drop_cue(Rarity::Common, far, me), None);
-        assert_eq!(drop_cue(Rarity::Uncommon, far, me), None);
+        assert_eq!(drop_cue(Rarity::Common, false, far, me), None);
+        assert_eq!(drop_cue(Rarity::Uncommon, false, far, me), None);
         let heard = [Rarity::Rare, Rarity::Epic, Rarity::Legendary]
-            .map(|rarity| drop_cue(rarity, far, me).expect("heard"));
+            .map(|rarity| drop_cue(rarity, false, far, me).expect("heard"));
         use SoundId::*;
         assert_eq!(ids(&heard), [DropRare, DropEpic, DropLegendary]);
         for cue in heard {
@@ -6719,12 +6729,19 @@ mod tests {
         }
         // Close by, exactly where it is.
         let near = me + Vec2::new(0.0, 1.0);
-        assert_eq!(drop_cue(Rarity::Epic, near, me).unwrap().at, Some(near));
+        assert_eq!(
+            drop_cue(Rarity::Epic, false, near, me).unwrap().at,
+            Some(near)
+        );
         // Each better one is plainly more: louder, and over any coin.
         for w in heard.windows(2) {
             assert!(heard_db(w[1]) > heard_db(w[0]) + 1.5, "{w:?}");
         }
         assert!(heard_db(heard[2]) > heard_db(Cue::new(FindHoard)) + 1.5);
+        // A relic is a deeper and a louder legendary.
+        let relic = drop_cue(Rarity::Legendary, true, far, me).expect("heard");
+        assert_eq!((relic.id, relic.at), (DropLegendary, heard[2].at));
+        assert!(relic.rate < heard[2].rate && relic.gain > heard[2].gain);
         // From across a room a legendary is still well over footsteps.
         let listener = Listener { pos: me, yaw: 0.0 };
         let there = analysis::db(place(listener, heard[2].at, false).gain);
@@ -6737,7 +6754,7 @@ mod tests {
     fn a_legendary_mixes_clean_with_all_that_comes_with_it() {
         let me = Vec2::ZERO;
         let fell = Vec2::new(1.0, -3.0);
-        let find = drop_cue(Rarity::Legendary, fell, me).expect("heard");
+        let find = drop_cue(Rarity::Legendary, true, fell, me).expect("heard");
         let fall = Event::EnemyDied {
             kind: EnemyKind::Lord,
             elite: false,
@@ -6771,7 +6788,7 @@ mod tests {
         let mut fight = cues_for(&fight, Hand::Bow);
         fight.extend(find_cue(3));
         let without = mixed(fight.clone());
-        fight.extend(drop_cue(Rarity::Legendary, away, me));
+        fight.extend(drop_cue(Rarity::Legendary, true, away, me));
         let bloom = |s: &Scene| {
             let at = |t: f32| 2 * dsp::samples(DROP_DELAY + t);
             analysis::loudness_stereo(&s.samples[at(0.5)..at(1.2)])

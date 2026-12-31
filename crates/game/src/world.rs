@@ -2244,8 +2244,9 @@ impl World {
     }
 }
 
-/// How rare something that landed on the floor is, and where it lies.
-pub(crate) type Landed = (items::Rarity, Vec2);
+/// How rare something that landed on the floor is, a relic over any other
+/// legendary, and where it lies.
+pub(crate) type Landed = ((items::Rarity, bool), Vec2);
 
 /// The rarer of two finds, the first if they are as rare.
 fn finer(a: Option<Landed>, b: Option<Landed>) -> Option<Landed> {
@@ -2347,7 +2348,8 @@ impl World {
         toward: Vec2,
         items: Vec<Item>,
     ) -> Option<Landed> {
-        let rarities: Vec<items::Rarity> = items.iter().map(|i| i.rarity).collect();
+        let rarity = |i: &Item| (i.rarity, Relic::of_item(i).is_some());
+        let rarities: Vec<_> = items.iter().map(rarity).collect();
         let spots = self.lay(origin, toward, items);
         rarities.into_iter().zip(spots).map(Some).fold(None, finer)
     }
@@ -2355,8 +2357,8 @@ impl World {
     /// Plays the landing of the best find of a tick, if it is a rare one.
     pub(crate) fn hear_drop(&mut self, best: Option<Landed>) {
         let me = crate::sound::Listener::of(&self.player);
-        if let Some((rarity, pos)) = best
-            && let Some(cue) = crate::sound::drop_cue(rarity, pos, me.pos)
+        if let Some(((rarity, relic), pos)) = best
+            && let Some(cue) = crate::sound::drop_cue(rarity, relic, pos, me.pos)
         {
             let hidden = !combat::line_of_sight(&self.floor, me.pos, pos);
             self.sfx.play(cue, me, hidden);

@@ -22,10 +22,11 @@ use crate::{
     forms::Form,
     gear::Base,
     hook,
-    inventory_ui::rarity_color,
-    items::{Consumable, Item, ItemId, ItemKind, OffHandKind, Rarity, WeaponKind},
+    inventory_ui::{RELIC, item_color, rarity_color},
+    items::{Consumable, Item, ItemId, ItemKind, OffHandKind, Rarity, Shine, WeaponKind},
     models::{self, Model, part},
     moves::{Grip, arrows_in_hand, gathered, smooth, sway, turned, view_pose},
+    relics::Relic,
     trophies::Trophy,
 };
 
@@ -902,6 +903,16 @@ fn moved_box(m: Mat4, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
     )
 }
 
+/// How a relic shows on the floor: a touch more of everything than a
+/// legendary, in its own darker colour, which is pushed harder for it.
+const RELIC_SHINE: Shine = Shine {
+    size: 1.35,
+    brightness: 3.0,
+    pulse: 0.2,
+    accent: 2.3,
+    light: 0.6,
+};
+
 /// How `item` lying on the floor at `pos` is drawn at `time` (seconds).
 /// The item rests on the floor centred on `pos`, turned a way that comes
 /// from its id, within [`GROUND_REACH`] of it; weapons lie flat. Over it a
@@ -938,8 +949,11 @@ pub fn ground_item_look(item: &Item, pos: Vec2, time: f32) -> GroundLook {
         * laid;
     let top = GROUND_LIFT + (hi.y - lo.y) * scale;
 
-    let shine = item.rarity.def().shine;
-    let colour = linear(rarity_color(item.rarity));
+    let shine = match Relic::of_item(item) {
+        Some(_) => RELIC_SHINE,
+        None => item.rarity.def().shine,
+    };
+    let colour = linear(item_color(item));
     let swell = 1.0 + shine.pulse * (time * 2.4 + phase).sin();
     let mut parts = [None; 3];
     parts[0] = Some(Part {
@@ -1021,8 +1035,9 @@ pub fn held_inlay(rarity: Rarity, time: f32) -> Vec3 {
 const MOST_LIGHTS: usize = 3;
 
 /// What is magic about the weapon in the player's hand, as it is seen
-/// there: the light of each enchant it carries ([`Enchant::light`]), in the
-/// order it carries them. A weapon with none is plain steel and wood.
+/// there: a relic's own light, and then that of each enchant it carries
+/// ([`Enchant::light`]), in the order it carries them. A weapon with none is
+/// plain steel and wood.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Charm {
     lights: [Vec3; MOST_LIGHTS],
@@ -1036,11 +1051,13 @@ impl Charm {
         count: 0,
     };
 
-    /// What `item` is enchanted with.
+    /// What is magic about `item`.
     pub fn of(item: &Item) -> Charm {
         let mut charm = Charm::NONE;
-        for enchant in item.enchants.iter().take(MOST_LIGHTS) {
-            charm.lights[charm.count] = enchant_light(enchant.kind);
+        let own = Relic::of_item(item).map(|_| pure(RELIC));
+        let enchants = item.enchants.iter().map(|e| enchant_light(e.kind));
+        for light in own.into_iter().chain(enchants).take(MOST_LIGHTS) {
+            charm.lights[charm.count] = light;
             charm.count += 1;
         }
         charm
@@ -1052,12 +1069,17 @@ impl Charm {
     }
 }
 
-/// An enchant's light as a thing shimmers in it: its hue with the
-/// brightest channel at 1, so that a deep red shows as well as a pale blue,
-/// and how bright it is seen is the shimmer's to say.
+/// An enchant's light as a thing shimmers in it.
 pub fn enchant_light(enchant: Enchant) -> Vec3 {
     let hex = enchant.light();
-    let c = linear(Color::rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8));
+    pure(Color::rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8))
+}
+
+/// The hue of `color` with the brightest channel at 1, so that a deep red
+/// shows as well as a pale blue, and how bright it is seen is the shimmer's
+/// to say.
+fn pure(color: Color) -> Vec3 {
+    let c = linear(color);
     c / c.max_element().max(1e-3)
 }
 
@@ -1990,6 +2012,40 @@ mod tests {
         let best = ground_item_look(&item(9, Rarity::Legendary, ItemKind::Ring), pos, 0.0);
         let (_, colour, radius) = best.light.unwrap();
         assert!(radius < 2.0 && colour.max_element() < 0.5);
+    }
+
+    #[test]
+    fn a_relic_is_told_from_a_legendary_on_the_floor_and_in_the_hand() {
+        let mut ids = crate::items::ItemIds::starting_at(5);
+        let mut rng = crate::rng::Rng::new(5);
+        let class = crate::items::Class::Rogue;
+        let relic = crate::loot::relic(Relic::OpenVein, class, 5, &mut rng, &mut ids);
+        let mut plain = relic.clone();
+        plain.name = "Dirk".to_string();
+        let luma = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+        for time in [0.0, 0.7, 2.2] {
+            let look = |item| {
+                let look = ground_item_look(item, Vec2::new(1.5, 1.5), time);
+                let glint = look.parts().find(|p| p.model == Model::Glint).unwrap();
+                let size = glint.transform.transform_vector3(Vec3::Y).length();
+                let (_, light, radius) = look.light.unwrap();
+                assert!(radius < 2.0 && light.max_element() < 0.65);
+                (luma(glint.tint) * size, luma(light), glint.tint.normalize())
+            };
+            let (a, b) = (look(&relic), look(&plain));
+            assert!(a.0 > b.0 && a.1 > b.1, "{time}: {a:?}, {b:?}");
+            assert!(a.0 < 1.6 * b.0, "{time}: a touch more: {a:?}, {b:?}");
+            assert!(a.2.dot(b.2) < 0.95, "of its own colour");
+        }
+        // Its own light first, and then its enchant's.
+        let (own, other) = (Charm::of(&relic), Charm::of(&plain));
+        assert_eq!(own.lights()[1..], *other.lights());
+        assert_eq!(own.lights()[0], pure(RELIC));
+        assert!(
+            Enchant::ALL
+                .iter()
+                .all(|&e| enchant_light(e) != pure(RELIC))
+        );
     }
 
     #[test]
