@@ -1222,8 +1222,9 @@ once, and leaves the character stronger for some minutes after.
     walls and whatever is solid; beneath them, or after 2.5 s, it stops, the
     floor over it works for 0.7 s, and it breaks out for 1.25 times its blow
     to every body of the player's side within 0.8 tiles, which is dodged,
-    blocked or parried as any blow is. A walk from the moment the floor starts to work gets
-    clear. It then lies in the open for 1.4 s and cannot go under again for
+    blocked or parried as any blow is. Whoever stands on it is lifted by it
+    and feels it shake, as they cannot see their own feet. A walk from the
+    moment the floor starts to work gets clear. It then lies in the open for 1.4 s and cannot go under again for
     5. A game saved with one under the floor has it up where it had got to.
 - **(proposed)** **Four that fight their own way.** The fifth to the
   eighth ordinary kinds, each with one trick none of the others has. Depth

@@ -2009,7 +2009,9 @@ impl World {
             }
             _ => 0.0,
         };
-        f.camera.position.y -= dip + sat;
+        let stands = self.player.interpolated_pos(alpha);
+        let lift = crate::burrow::underfoot(&self.combat, stands, alpha, self.time);
+        f.camera.position.y += lift - dip - sat;
         f.camera.pitch -= nod;
         f
     }

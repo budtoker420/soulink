@@ -181,6 +181,21 @@ pub fn draw(scene: &mut Scene, models: &ModelSet, combat: &Combat, alpha: f32, t
     }
 }
 
+/// How far the floor lifts whoever stands at `at`, trembling as it does, in
+/// tiles: a player looking level does not see the floor under their own
+/// feet, so this is how they are told to step off it. Nothing out of reach
+/// of what is coming.
+pub fn underfoot(combat: &Combat, at: Vec2, alpha: f32, time: f32) -> f32 {
+    let lift = |e: &Enemy| {
+        let heave = over_it(e);
+        let middle = e.prev_pos.lerp(e.pos, alpha.clamp(0.0, 1.0));
+        let far = at.distance(middle) / (heave.reach + crate::player::RADIUS);
+        let share = 1.0 - far.min(1.0).powi(2);
+        (heave.high * 0.6 + heave.shakes * 0.7 * (time * 37.0).sin()) * share
+    };
+    combat.under.iter().map(lift).fold(0.0, f32::max)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,6 +249,22 @@ mod tests {
             assert!(now.reach >= last.reach);
             last = now;
         }
+    }
+
+    #[test]
+    fn whoever_stands_on_it_is_lifted_and_shaken_and_nobody_else_is() {
+        let e = about_to_erupt(0.8);
+        let (on, off) = (e.pos + Vec2::X * 0.15, e.pos + Vec2::X * 1.1);
+        let mut combat = Combat::default();
+        assert_eq!(underfoot(&combat, on, 1.0, 0.0), 0.0);
+        combat.under.push(e);
+        let at = |i: i32| underfoot(&combat, on, 1.0, i as f32 / 60.0);
+        let (lo, hi) = (0..30)
+            .map(at)
+            .fold((f32::MAX, 0.0f32), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        assert!(lo > 0.05 && hi < 0.2 && hi - lo > 0.02, "{lo} to {hi}");
+        // One clear of the blow stands still.
+        assert!((0..30).all(|i| underfoot(&combat, off, 1.0, i as f32 / 60.0) == 0.0));
     }
 
     #[test]
