@@ -52,11 +52,83 @@ pub(super) fn stand() -> Pose {
 }
 
 /// Its blows beside its plain one, each drawn back, landed and carried
-/// through. STAND-IN: every one of them is its plain blow yet.
-pub(super) fn blow(_who: Figure, _manner: Manner) -> Option<[Pose; 3]> {
-    None
+/// through.
+pub(super) fn blow(_who: Figure, manner: Manner) -> Option<[Pose; 3]> {
+    Some(match manner {
+        // Hauled back into a loop with its back standing up behind it and
+        // its shut mouth low, on whoever it is; and let go like a spring.
+        Manner::Lunge => {
+            let hit = Pose {
+                advance: 0.2,
+                lift: 0.03,
+                bow: 0.88,
+                nod: -0.8,
+                arms: [limb(2.6, -0.5, 0.0), limb(2.45, -0.55, 0.0)],
+                hinges: bent_to([-0.02, -0.04, 0.03], 0.03, 1.1),
+                ..Pose::UPRIGHT
+            };
+            [
+                Pose {
+                    advance: -0.16,
+                    bow: 0.48,
+                    nod: -0.3,
+                    look: 0.05,
+                    arms: [limb(-0.5, 0.35, 0.15), limb(-0.6, 0.3, 0.2)],
+                    hinges: bent_to([0.72, -1.3, 0.55], 0.0, 0.0),
+                    ..Pose::UPRIGHT
+                },
+                hit,
+                Pose {
+                    bow: 0.98,
+                    nod: -0.62,
+                    roll: 0.06,
+                    twist: 0.12,
+                    arms: [limb(2.5, -0.85, 0.0), limb(2.4, -0.95, 0.0)],
+                    hinges: bent_to([0.1, -0.12, 0.04], 0.1, 0.25),
+                    ..hit
+                },
+            ]
+        }
+        // Whipped round into a hook, tail and head to the same side with its
+        // mouth agape; and flailed across the whole of what is before it.
+        Manner::Sweep => {
+            let hit = Pose {
+                advance: 0.1,
+                lift: 0.02,
+                bow: 0.66,
+                twist: 0.35,
+                nod: -0.42,
+                look: 0.2,
+                roll: 0.06,
+                arms: [limb(1.55, 0.9, 0.0), limb(1.35, 0.95, 0.0)],
+                hinges: bent_to([0.08, -0.12, 0.05], 0.12, 1.0),
+                ..Pose::UPRIGHT
+            };
+            [
+                Pose {
+                    advance: -0.04,
+                    roll: -0.16,
+                    bow: 0.24,
+                    twist: -1.1,
+                    nod: 0.12,
+                    look: -0.42,
+                    arms: [limb(0.75, 1.2, 0.0), limb(1.2, 0.2, 0.3)],
+                    hinges: bent_to([0.05, -0.05, 0.0], -0.4, 0.7),
+                    ..Pose::UPRIGHT
+                },
+                hit,
+                Pose {
+                    twist: 1.05,
+                    look: 0.5,
+                    roll: 0.14,
+                    hinges: bent_to([0.08, -0.12, 0.05], 0.34, 0.6),
+                    ..hit
+                },
+            ]
+        }
+        _ => return None,
+    })
 }
-
 /// Drawn up tall over whoever it is, claws and mouth opening.
 pub(super) fn drawn_back() -> Pose {
     Pose {
@@ -489,5 +561,47 @@ mod tests {
         let parts = placed(&dead);
         let over = parts[part::hinged(BELLY)].transform_vector3(Vec3::Y);
         assert!(over.y < 0.45 && over.x.abs() > 0.8, "{over}");
+    }
+
+    /// The middle of its mouth.
+    fn mouth(name: &str) -> Vec3 {
+        let parts = placed(&named(KIND, name).unwrap());
+        parts[part::HEAD].transform_point3(Vec3::new(0.0, 0.66, -0.4))
+    }
+
+    #[test]
+    fn it_springs_out_of_a_loop_and_flails_from_side_to_side() {
+        let [plain, coiled, hooked] = ["windup", "lunge-up", "sweep-up"].map(mouth);
+        assert!(plain.distance(coiled) > 0.15, "{plain} {coiled}");
+        assert!(hooked.x.abs() > 0.25, "{hooked}");
+        // Its back stands up behind it, as it does for nothing else.
+        let hump = |name: &str| {
+            let at = models::GRUB_RIG.joints.hinges()[HIND].at;
+            placed(&named(KIND, name).unwrap())[part::hinged(HIND)]
+                .transform_point3(at)
+                .y
+        };
+        assert!(hump("lunge-up") > hump("windup") + 0.12);
+        let out = mouth("lunge");
+        assert!(
+            out.z < coiled.z - 0.3 && out.z < mouth("strike").z - 0.03,
+            "{coiled} {out}"
+        );
+        let through = mouth("sweep-through");
+        assert!(
+            mouth("sweep").z < -0.4 && hooked.x * through.x < 0.0,
+            "{hooked} {through}"
+        );
+        // Shut for the one and open for the other.
+        let [shut, open] = ["lunge-up", "sweep-up"].map(|n| gape(&named(KIND, n).unwrap()));
+        assert!(open > 1.6 * shut, "{shut} {open}");
+    }
+
+    #[test]
+    fn its_blows_are_told_apart_and_land_ahead_of_it() {
+        blows::checks::well_struck(
+            KIND,
+            &[(Manner::Lunge, part::HEAD), (Manner::Sweep, part::HEAD)],
+        );
     }
 }
