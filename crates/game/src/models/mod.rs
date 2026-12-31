@@ -45,6 +45,7 @@ mod clutter;
 mod doors;
 mod finery;
 mod fixtures;
+mod flasks;
 mod flintlock;
 mod furniture;
 mod gaoler;
@@ -93,8 +94,8 @@ pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 pub use self::wight::{SHIELD_AT, SHIELD_HALF};
 use self::{
     armoury::*, blaze::blaze, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*,
-    clutter::*, finery::*, fixtures::*, flintlock::flintlock, furniture::*, gaoler::*, ghoul::*,
-    imp::*, kit::*, lights::*, loot::*, lord::*, portal::*, props::*, rat::*, satchel::*,
+    clutter::*, finery::*, fixtures::*, flasks::*, flintlock::flintlock, furniture::*, gaoler::*,
+    ghoul::*, imp::*, kit::*, lights::*, loot::*, lord::*, portal::*, props::*, rat::*, satchel::*,
     skeleton::*, spider::*, square::*, tomb_guardian::*, townsfolk::*, treasure::*, weapons::*,
     wight::*, windows::*,
 };
@@ -547,10 +548,10 @@ impl Model {
             | Model::VenomVial
             | Model::FightersTonic
             | Model::FrostFlask
-            | Model::BarbedOil
-            | Model::BlackCandle
-            | Model::FloorChart
             | Model::Focus => IconView::STOOD,
+            // From higher, to see into the tin and the dish.
+            Model::BarbedOil | Model::BlackCandle => IconView::new(24.0, 32.0, 0.0),
+            Model::FloorChart => IconView::new(-26.0, 62.0, 0.0),
             _ => IconView::LAID,
         }
     }
@@ -1185,16 +1186,11 @@ pub fn build(model: Model) -> MeshData {
         Model::Dagger => arsenal::daggers::dagger(&mut art),
         Model::SmokeBomb => smoke_bomb(&mut art),
         Model::VenomVial => venom_vial(&mut art),
-        // STAND-IN: fighters-tonic.
-        Model::FightersTonic => venom_vial(&mut art),
-        // STAND-IN: frost-flask.
-        Model::FrostFlask => venom_vial(&mut art),
-        // STAND-IN: barbed-oil.
-        Model::BarbedOil => venom_vial(&mut art),
-        // STAND-IN: black-candle.
-        Model::BlackCandle => venom_vial(&mut art),
-        // STAND-IN: floor-chart.
-        Model::FloorChart => venom_vial(&mut art),
+        Model::FightersTonic => fighters_tonic(&mut art),
+        Model::FrostFlask => frost_flask(&mut art),
+        Model::BarbedOil => barbed_oil(&mut art),
+        Model::BlackCandle => black_candle(&mut art),
+        Model::FloorChart => floor_chart(&mut art),
         Model::Smuggler => smuggler::smuggler(&mut art),
         Model::Wight => wight(&mut art),
         Model::Imp => imp(&mut art),
