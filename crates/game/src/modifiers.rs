@@ -357,15 +357,13 @@ impl Modifier {
                 AttackKind::Ranged => {
                     among(&[RangedDamage, AttackSpeed, StaminaRegen, Cooldown, Impact])
                 }
-                AttackKind::Magic => {
-                    among(&[SpellPower, CastSpeed, MaxMana, ManaRegen, Cooldown, Impact])
-                }
+                AttackKind::Magic => among(&[SpellPower, CastSpeed, MaxMana, Cooldown, Impact]),
             },
             ItemKind::OffHand { kind, .. } => match kind {
                 OffHandKind::Shield => among(&[MaxHealth, StaminaRegen, Guard]),
-                OffHandKind::Focus => among(&[
-                    SpellPower, CastSpeed, MaxMana, ManaRegen, Companions, Potions, Learning,
-                ]),
+                OffHandKind::Focus => {
+                    among(&[SpellPower, CastSpeed, MaxMana, ManaRegen, Companions])
+                }
                 OffHandKind::Torch => false,
             },
             ItemKind::Back { kind, .. } => match kind {
@@ -374,7 +372,7 @@ impl Modifier {
             },
             ItemKind::Armour { slot, .. } => match slot {
                 Slot::Head => among(&[SpellPower, MaxMana, ManaRegen, Cooldown, Learning]),
-                Slot::Shoulders => among(&[MeleeDamage, MaxHealth, Cooldown, Companions, Guard]),
+                Slot::Shoulders => among(&[MeleeDamage, MaxHealth, Cooldown, Companions]),
                 Slot::Chest => among(&[MaxHealth, StaminaRegen, Guard]),
                 Slot::Waist => among(&[MaxHealth, StaminaRegen, Potions]),
                 Slot::Legs => among(&[MaxHealth, StaminaRegen, Quiet]),
@@ -392,10 +390,10 @@ impl Modifier {
                     MaxMana,
                     Companions,
                     Poison,
-                    Potions,
-                    Coin,
-                    Learning,
-                ]) || self == Cooldown && *kind != ItemKind::Ring
+                ]) || match kind {
+                    ItemKind::Ring => self == Coin,
+                    _ => among(&[Cooldown, Potions, Learning]),
+                }
             }
             ItemKind::Trophy
             | ItemKind::Lantern
@@ -406,14 +404,16 @@ impl Modifier {
 
     /// Whether an item of `kind` read from a save may keep it: where it
     /// fits, and where it was made once and is no longer: magic on hit on a
-    /// bow, as Runed, and what jewellery had for the legs and the lungs.
+    /// bow, as Runed, what jewellery had for the legs and the lungs, and what
+    /// any of it and a focus had as Mending, Gilded and Scholar.
     pub fn may_stay_on(self, kind: &ItemKind) -> bool {
+        let jewel = matches!(kind, ItemKind::Amulet | ItemKind::Ring | ItemKind::Trinket);
+        let focus = matches!(kind, ItemKind::OffHand { kind, .. } if *kind == OffHandKind::Focus);
         self.fits(kind)
             || match self {
                 Self::MagicOnHit => matches!(kind, ItemKind::Weapon { .. }),
-                Self::StaminaRegen | Self::Movement => {
-                    matches!(kind, ItemKind::Amulet | ItemKind::Ring | ItemKind::Trinket)
-                }
+                Self::StaminaRegen | Self::Movement | Self::Coin => jewel,
+                Self::Potions | Self::Learning => jewel || focus,
                 _ => false,
             }
     }
@@ -756,7 +756,7 @@ mod balance {
                         came += power(&ch).0;
                         hunted += power(&focused(ch)).0;
                     }
-                    // Measured: 1.15 to 1.25 times as much, and 1.10 to 1.20
+                    // Measured: 1.18 to 1.28 times as much, and 1.13 to 1.23
                     // for a legendary kit, where the caps are met.
                     let more = hunted / came;
                     assert!(

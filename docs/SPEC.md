@@ -1511,20 +1511,20 @@ once, and leaves the character stronger for some minutes after.
     | Magic on hit | 1 to 2 points, scaled by spell power | none | Melee weapons |
     | Impact against poise | 20 to 40% | 60% | Every weapon, the hands |
     | Hardened hands | 3 to 6 points with bare hands, before Strength, and a bare-handed guard that lets 30% of a blocked blow through, not 60% | none | The hands |
-    | Guard (less of a blocked blow gets through) | 5 to 10% | 30% | Shields, shoulders, chest |
+    | Guard (less of a blocked blow gets through) | 5 to 10% | 30% | Shields, chest |
     | All attributes | 1 to 3 points of each | none | Jewellery |
     | Maximum health | 10 to 25 points, before any share | none | Shields, shoulders, chest, waist, legs, jewellery |
     | Maximum mana | 4 to 8% | 30% | Staves, wands, foci, the head, cloaks, jewellery |
-    | Mana recovery | 6 to 12% | 40% | Staves, wands, foci, the head |
+    | Mana recovery | 6 to 12% | 40% | Foci, the head |
     | Stamina recovery | 4 to 8% | 30% | Every weapon but a staff or a wand, shields, quivers, chest, waist, legs, feet |
     | Movement speed | 1 to 3% | 8% | Feet, cloaks |
     | Quiet (enemies see and hear the player from nearer) | 15 to 30% | 50% | Cloaks, legs, feet |
     | Skill cooldown | 2 to 4% shorter | 15% | Weapons, the head, shoulders, amulets, trinkets |
     | Companion damage | 5 to 10% | 30% | Foci, shoulders, jewellery |
     | Poison and bleeding | 5 to 10% | 30% | Swords, daggers, the hands, jewellery |
-    | Potions restore more | 15 to 30% | 50% | Foci, waist, jewellery |
-    | Coin found | 10 to 25% | 50% | Jewellery |
-    | Experience | 5 to 15% | 30% | Foci, the head, jewellery |
+    | Potions restore more | 15 to 30% | 50% | Waist, amulets, trinkets |
+    | Coin found | 10 to 25% | 50% | Rings |
+    | Experience | 5 to 15% | 30% | The head, amulets, trinkets |
 
   - **Magic on hit** is added to each direct hit and not to a blast's edge,
     whatever the stroke: a finisher or a heavy adds the same points as a

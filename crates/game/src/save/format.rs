@@ -2793,10 +2793,22 @@ pub(crate) mod tests {
             )
         );
         assert_eq!(read("weapon bow 3 5", " runed:4").1, [(MagicOnHit, 4)]);
+        for jewel in ["amulet", "ring", "trinket"] {
+            assert_eq!(
+                read(jewel, " gilded:20 scholar:9 mending:25").1,
+                [(Coin, 20), (Learning, 9), (Potions, 25)]
+            );
+        }
         assert_eq!(
-            read("ring", " gilded:20 scholar:9 mending:25").1,
-            [(Coin, 20), (Learning, 9), (Potions, 25)]
+            read("offhand focus 0", " mending:25 scholar:9").1,
+            [(Potions, 25), (Learning, 9)]
         );
+        let worn = |slot: Slot, words| read(&format!("armour {} 3", slot.index()), words).1;
+        assert_eq!(worn(Slot::Head, " scholar:9"), [(Learning, 9)]);
+        assert_eq!(worn(Slot::Waist, " mending:25"), [(Potions, 25)]);
+        for slot in [Slot::Legs, Slot::Feet] {
+            assert_eq!(worn(slot, " muffled:30"), [(Quiet, 30)]);
+        }
         assert_eq!(
             read(&format!("armour {} 3", Slot::Hands.index()), " ironhand:9").1,
             [(BareHands, 9)]
@@ -2833,6 +2845,7 @@ pub(crate) mod tests {
             for kind in [
                 GREATAXE,
                 ItemKind::Trinket,
+                ItemKind::Ring,
                 ItemKind::OffHand {
                     kind: OffHandKind::Focus,
                     armour: 0,
