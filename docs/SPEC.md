@@ -1988,8 +1988,8 @@ once, and leaves the character stronger for some minutes after.
 - **(proposed)** **The merchant's goods.** Made afresh for each visit, for
   the player's class and the first floor of the layer below: three to five
   health potions, two to four mana potions for a class that spends mana,
-  the Mage (now and then one for anyone else), a sight elixir one visit in
-  two, one to three waystones, one to three Fighter's Tonics, one or two
+  the Mage (now and then one for anyone else), a sight elixir, one to three
+  waystones, one to three Fighter's Tonics, one or two
   each of three of the frost flask, the barbed oil, the black candle and the
   floor chart, another three each visit, a torch and a lantern on
   every visit for every class (20 and 150 coin, the same on every layer;

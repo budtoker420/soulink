@@ -61,6 +61,8 @@ figures quoted are the ones in force when that day's work landed; the spec
   three of the other four, the black market has some of two of the five, and
   half of the sight elixirs you would have found are one of them instead. They
   cost 10 to 35 coin on the first floor.
+- **The merchant always has a sight elixir**, up from one visit in two, since
+  fewer are found.
 - **Consumables stack**: up to three of the same share a cell, on the belt and
   in the pack, and a potion stacks with those of the same amount. What you pick
   up or buy joins a stack by itself, dragging moves the whole stack, and using,

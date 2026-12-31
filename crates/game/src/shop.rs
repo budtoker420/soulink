@@ -511,8 +511,8 @@ impl Stock {
     /// and class always give the same goods; each takes its id from `ids`.
     ///
     /// Consumables first: three to five health potions, two to four mana
-    /// potions for a Mage (now and then one for anyone else), a sight elixir
-    /// one visit in two, one to three waystones, one to three Fighter's
+    /// potions for a Mage (now and then one for anyone else), a sight
+    /// elixir, one to three waystones, one to three Fighter's
     /// Tonics, and one or two each of three of the frost flask, the barbed
     /// oil, the black candle and the floor chart. Then a torch and a
     /// lantern, on every visit for every class and at the same price
@@ -580,9 +580,10 @@ impl Stock {
         for _ in 0..mana {
             items.push(smith.mana_potion());
         }
-        if smith.rng.chance(0.5) {
-            items.push(smith.sight_elixir());
-        }
+        // Always one. The roll it once hung on is still drawn, so the rest of
+        // the goods come out as they did.
+        let _ = smith.rng.chance(0.5);
+        items.push(smith.sight_elixir());
         for _ in 0..stones {
             items.push(smith.waystone());
         }
@@ -1226,7 +1227,6 @@ mod tests {
             Consumable::FloorChart,
         ];
         let (mut tonics_seen, mut others_seen) = ([0; 3], [[0; 3]; 4]);
-        let mut elixirs = 0;
         for class in Class::ALL {
             for layer in 1..=5u32 {
                 let depth = (layer - 1) * 5 + 1;
@@ -1247,8 +1247,7 @@ mod tests {
                     } else {
                         assert!(mana <= 1);
                     }
-                    assert!(sight <= 1);
-                    elixirs += sight;
+                    assert_eq!(sight, 1);
                     let stones = stock.waystones();
                     // Tonics always, and one or two of all the others for
                     // anyone but one.
@@ -1339,11 +1338,6 @@ mod tests {
         for [none, one, two] in others_seen {
             assert!(near(none, 0.25) && near(one, 0.375) && near(two, 0.375));
         }
-        // An elixir one visit in two, give or take a twelfth of the visits.
-        assert!(
-            (visits * 5 / 12..visits * 7 / 12).contains(&elixirs),
-            "{elixirs}"
-        );
     }
 
     #[test]
