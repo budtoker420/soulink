@@ -13,7 +13,6 @@ use engine::{
 use crate::{
     allies::{Ally, Bond},
     anim::{self, HURT_TINT},
-    burrow,
     combat::{
         Combat, DEATH_MARK_TIME, Enemy, EnemyKind, Fighter, HURT_TIME, Shot, ShotKind,
         UNBIND_RADIUS,
@@ -696,7 +695,6 @@ pub fn draw(
             );
         }
     }
-    burrow::draw(scene, models, combat, alpha, time);
     for chest in &combat.chests {
         draw_chest(scene, models, chest.pos, chest.yaw, chest.open_amount());
     }

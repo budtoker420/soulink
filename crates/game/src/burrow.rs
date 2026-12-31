@@ -21,6 +21,7 @@ use crate::{
     actors::ModelSet,
     combat::{Combat, Enemy, Feat, Mind},
     models::Model,
+    strata::Stratum,
 };
 
 /// How far apart the pieces lie, how far each may lie from its place among
@@ -30,8 +31,11 @@ const ASTRAY: f32 = 0.045;
 const SIZES: (f32, f32) = (0.8, 1.25);
 /// How far a piece that nothing pushes lies under the floor, out of sight.
 const FLUSH: f32 = 0.012;
-/// What the cave's own floor is lifted by, so that they match it.
-const TINT: Vec3 = Vec3::splat(1.35);
+/// What they are multiplied by to match the floor they break out of: the
+/// Caves' own, whose texture they have, and the dark paving of the rest.
+/// shortcut: one grey for every paving, until one of them stands out.
+const IN_CAVES: Vec3 = Vec3::splat(1.35);
+const IN_PAVING: Vec3 = Vec3::new(0.5, 0.54, 0.62);
 
 /// The hump over one going along: how far out it reaches, how high it is,
 /// and how much it shudders.
@@ -168,15 +172,27 @@ fn round_it(enemy: &Enemy) -> Option<Heave> {
 }
 
 /// Adds to `scene` the floor over and round every grub of `combat`, `alpha`
-/// of the way from its last tick to this.
-pub fn draw(scene: &mut Scene, models: &ModelSet, combat: &Combat, alpha: f32, time: f32) {
+/// of the way from its last tick to this, on a floor of `stratum`.
+pub fn draw(
+    scene: &mut Scene,
+    models: &ModelSet,
+    combat: &Combat,
+    stratum: Stratum,
+    alpha: f32,
+    time: f32,
+) {
+    let tint = if stratum == Stratum::Caves {
+        IN_CAVES
+    } else {
+        IN_PAVING
+    };
     let under = combat.under.iter().map(|e| (e, Some(over_it(e))));
     let up = combat.enemies.iter().map(|e| (e, round_it(e)));
     for (enemy, heave) in under.chain(up) {
         let Some(heave) = heave else { continue };
         let at = enemy.prev_pos.lerp(enemy.pos, alpha.clamp(0.0, 1.0));
         for piece in pieces(at, heave, time) {
-            scene.draw(models.id(Model::FloorPiece), piece, TINT);
+            scene.draw(models.id(Model::FloorPiece), piece, tint);
         }
     }
 }

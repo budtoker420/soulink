@@ -1757,6 +1757,8 @@ impl World {
             moving,
             self.brightness(),
         );
+        let stratum = crate::strata::Stratum::at(self.floor.depth);
+        crate::burrow::draw(scene, models, &self.combat, stratum, alpha, self.time);
         if let Some(age) = shot {
             crate::flintlock::draw(
                 scene,
