@@ -22,7 +22,11 @@ figures quoted are the ones in force when that day's work landed; the spec
   Muffled (quiet), Mending (potions), Gilded (coin) and Scholar (experience).
   Gear you already have keeps its name and its powers.
 - **Two new modifiers**: mana recovery and guard. The one for poison now counts
-  for bleeding too.
+  for bleeding too. Attack speed goes from 3 to 6% a piece, from 2 to 4%, and
+  stamina recovery from 6 to 10%, from 4 to 8%.
+- **Modifiers sit in fewer places**: coin found on rings, experience on the
+  head, amulets and trinkets, and stamina recovery and movement speed no longer
+  on jewellery. What old pieces have of them stays.
 - **Loot looks at your character, not only your class**: your trait, race, the
   Apprentice's weapon and what you have trained. A line that could never do
   anything for you is no longer made.

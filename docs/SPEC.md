@@ -1506,7 +1506,7 @@ once, and leaves the character stronger for some minutes after.
     | Melee damage | 3 to 6% | 35% | Melee weapons, shoulders, jewellery |
     | Ranged damage | 3 to 6% | 35% | Bows, crossbows, quivers, jewellery |
     | Spell power | 3 to 6% | 35% | Staves, wands, foci, the head, jewellery |
-    | Attack speed (melee, bare hands and bows) | 2 to 4% | 10% | Melee and ranged weapons, the hands |
+    | Attack speed (melee, bare hands and bows) | 3 to 6% | 15% | Melee and ranged weapons, the hands |
     | Casting speed | 2 to 4% | 10% | Staves, wands, foci, the hands |
     | Magic on hit | 1 to 2 points, scaled by spell power | none | Melee weapons |
     | Impact against poise | 20 to 40% | 60% | Every weapon, the hands |
@@ -1516,7 +1516,7 @@ once, and leaves the character stronger for some minutes after.
     | Maximum health | 10 to 25 points, before any share | none | Shields, shoulders, chest, waist, legs, jewellery |
     | Maximum mana | 4 to 8% | 30% | Staves, wands, foci, the head, cloaks, jewellery |
     | Mana recovery | 6 to 12% | 40% | Foci, the head |
-    | Stamina recovery | 4 to 8% | 30% | Every weapon but a staff or a wand, shields, quivers, chest, waist, legs, feet |
+    | Stamina recovery | 6 to 10% | 35% | Every weapon but a staff or a wand, shields, quivers, chest, waist, legs, feet |
     | Movement speed | 1 to 3% | 8% | Feet, cloaks |
     | Quiet (enemies see and hear the player from nearer) | 15 to 30% | 50% | Cloaks, legs, feet |
     | Skill cooldown | 2 to 4% shorter | 15% | Weapons, the head, shoulders, amulets, trinkets |
@@ -1553,8 +1553,8 @@ once, and leaves the character stronger for some minutes after.
     before there were modifiers, within about 5%, but for health far down: 7%
     less on the twentieth floor, and 8 to 10% less from the tenth in a
     legendary kit. One hunted for, with every
-    modifier on the wearer's own attack, deals 15 to 25% more than a random
-    one of its rarity, and a legendary one, where the caps are met, 10 to 20%.
+    modifier on the wearer's own attack, deals 16 to 28% more than a random
+    one of its rarity, and a legendary one, where the caps are met, 15 to 23%.
 - **(proposed)** **Enchants.** Where a modifier moves a number, an enchant
   answers something that happens: a blow landing, a kill, a parry, a dodge,
   standing still or going unnoticed. Each is a borrowed piece of a way to
@@ -1630,12 +1630,12 @@ once, and leaves the character stronger for some minutes after.
     | Resolve | A blow blocked takes that share of each skill's whole wait off what is left of it, once a second at most. Not a parry, not a blow that breaks the guard, and not while Iron Body or Second Nature is up, or either would be ready again before it had run out. | 3 to 6% | 10% |
     | Reaver | A kill gives back that much stamina. | 8 to 15 stamina | 30 |
     | Rending | A direct hit on an enemy already staggered leaves a dose of bleeding (section 4.6) of that share of a passive's strength. Not a blast. | 50 to 100% | 100% |
-    | Brittle | That share more impact against the poise of a chilled enemy, on top of what modifiers add. | 50 to 90% | 90% |
-    | Rimed | An enemy whose melee blow lands on the player or is blocked is chilled for that long. Not on a parried or dodged blow, and not from arrows or bolts. | 1 to 3 s | 4 s |
+    | Brittle | That share more impact against the poise of a chilled enemy, on top of what modifiers add. | 90 to 150% | 150% |
+    | Rimed | An enemy whose melee blow lands on the player or is blocked is chilled for that long, one of them every 4 s at most. Not on a parried or dodged blow, and not from arrows or bolts. | 1 to 3 s | 4 s |
     | Practised | Using a skill gives an Edge of that share to the next blow, the skill's own if it has one, once every 4 s at most. | 15 to 30% | 45% |
-    | Bracing | A health or a mana potion drunk gives a Ward of that share of maximum health. | 6 to 12% | 20% |
+    | Bracing | A health or a mana potion drunk gives a Ward of that share of maximum health. | 4 to 8% | 14% |
     | Defiant | That share more damage while a Ward holds. | 15 to 25% | 40% |
-    | Pack | The blows of the raised and of a deckhand deal that share more to a staggered enemy. | 20 to 35% | 60% |
+    | Pack | The blows of the raised and of a deckhand deal that share more to a staggered enemy. | 30 to 50% | 80% |
     | Vigil | Health comes back that share faster while no living enemy on the floor has noticed the player. A floor with no enemy left on it, and so [Town], counts as unnoticed, and a boss that has let the player go (section 4.4) counts as one that has not noticed them. | 100 to 300% | 400% |
 
   - **How they add to a blow.** The damage shares of a blow's enchants

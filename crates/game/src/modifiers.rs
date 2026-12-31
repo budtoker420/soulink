@@ -144,8 +144,8 @@ impl Modifier {
                 name: "Attack speed",
                 key: "attack-speed",
                 unit: Unit::Percent,
-                range: (2, 4),
-                cap: 10,
+                range: (3, 6),
+                cap: 15,
                 grows_with_depth: false,
                 describe: |p| format!("+{p}% attack speed"),
             },
@@ -198,8 +198,8 @@ impl Modifier {
                 name: "Stamina recovery",
                 key: "stamina-regen",
                 unit: Unit::Percent,
-                range: (4, 8),
-                cap: 30,
+                range: (6, 10),
+                cap: 35,
                 grows_with_depth: false,
                 describe: |p| format!("+{p}% stamina recovery"),
             },
@@ -760,7 +760,7 @@ pub(crate) mod balance {
                         came += power(&ch).0;
                         hunted += power(&focused(ch)).0;
                     }
-                    // Measured: 1.18 to 1.28 times as much, and 1.13 to 1.23
+                    // Measured: 1.16 to 1.28 times as much, and 1.15 to 1.23
                     // for a legendary kit, where the caps are met.
                     let more = hunted / came;
                     assert!(

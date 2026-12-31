@@ -41,6 +41,9 @@ pub const RESOLVE_EVERY: f32 = 1.0;
 /// skill comes round sooner, but for Avalanche's Whirl, which with Blood
 /// Price costs nothing either.
 pub const PRACTISED_EVERY: f32 = 4.0;
+/// Seconds after Rimed chilled one attacker before it chills another: long
+/// enough that a crowd is not kept in the frost by its own blows.
+pub const RIMED_EVERY: f32 = 4.0;
 /// How far off the next to catch a Contagion may stand, in tiles (to its
 /// edge).
 pub const CONTAGION_RADIUS: f32 = 3.0;
@@ -420,8 +423,8 @@ impl Enchant {
                 prefix: "Splintering",
                 suffix: "of Splinters",
                 unit: Unit::Percent,
-                range: (50, 90),
-                cap: 90,
+                range: (90, 150),
+                cap: 150,
                 unsuited: &[],
                 describe: |p| format!("Breaks chilled foes' footing {p}% harder"),
             },
@@ -453,8 +456,8 @@ impl Enchant {
                 prefix: "Bracing",
                 suffix: "of Bracing",
                 unit: Unit::Percent,
-                range: (6, 12),
-                cap: 20,
+                range: (4, 8),
+                cap: 14,
                 unsuited: &[],
                 describe: |p| format!("A potion wards you: {p}% of your health"),
             },
@@ -475,8 +478,8 @@ impl Enchant {
                 prefix: "Commanding",
                 suffix: "of the Pack",
                 unit: Unit::Percent,
-                range: (20, 35),
-                cap: 60,
+                range: (30, 50),
+                cap: 80,
                 unsuited: &[],
                 describe: |p| format!("Companions hit staggered {p}% harder"),
             },
@@ -1112,7 +1115,7 @@ mod tests {
                 &[(Enchant::Leeching, power), (Enchant::Cruel, 20)],
             )
         };
-        let ring = |id| item(id, ItemKind::Ring, &[(Enchant::Bracing, 8)]);
+        let ring = |id| item(id, ItemKind::Ring, &[(Enchant::Bracing, 6)]);
 
         let mut c = Character::new("Test", Class::Barbarian);
         assert_eq!(worn(&c.inventory), Worn::NONE);
@@ -1134,7 +1137,7 @@ mod tests {
                 c.inventory.equip(at).unwrap();
             }
         }
-        assert_eq!(worn(&c.inventory).power(Enchant::Bracing), 16);
+        assert_eq!(worn(&c.inventory).power(Enchant::Bracing), 12);
         let many = [ring(5), ring(6), ring(7)];
         assert_eq!(
             Worn::of(&many).power(Enchant::Bracing),

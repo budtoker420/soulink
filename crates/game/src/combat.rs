@@ -13,7 +13,7 @@ use crate::{
     decor::{Prop, PropKind},
     enchants::{
         BERSERK_FLOOR, Enchant, FLURRY_MAX, FLURRY_WINDOW, Gear, LEECH_SHOT_SHARE, PRACTISED_EVERY,
-        RESOLVE_EVERY, RIPOSTE_WINDOW, STEADY_TIME,
+        RESOLVE_EVERY, RIMED_EVERY, RIPOSTE_WINDOW, STEADY_TIME,
     },
     grid::TileGrid,
     interact,
@@ -2024,6 +2024,8 @@ pub struct Fighter {
     pub resolved: f32,
     /// Practised: seconds before another skill gives an Edge.
     pub honed: f32,
+    /// Rimed: seconds before another attacker is chilled.
+    pub frosted: f32,
     /// The active skills the character has trained, one to a slot (a key
     /// each, see [`Controls::skill`]). Set with [`Fighter::learn`].
     pub skills: [Option<Skill>; SLOTS],
@@ -2144,6 +2146,7 @@ impl Default for Fighter {
             slipped: false,
             resolved: 0.0,
             honed: 0.0,
+            frosted: 0.0,
             skills: [None; SLOTS],
             cooldowns: [0.0; SLOTS],
             cooldown_lengths: [0.0; SLOTS],
@@ -2214,6 +2217,7 @@ impl Fighter {
         self.slipped = false;
         self.resolved = 0.0;
         self.honed = 0.0;
+        self.frosted = 0.0;
         self.slain.clear();
         self.iron = 0.0;
         self.pent = 0.0;
@@ -2412,13 +2416,14 @@ impl Fighter {
     }
 
     /// The clocks the worn enchants run on: Riposte's window closing,
-    /// Resolve's second and Practised's wait passing, Flurry's count lapsing,
+    /// Resolve's second, Practised's and Rimed's waits passing, Flurry's count lapsing,
     /// and how long the player has stood still.
     fn tick_gear(&mut self, moving: bool, dt: f32) {
         self.tick_knack(dt);
         self.riposte = (self.riposte - dt).max(0.0);
         self.resolved = (self.resolved - dt).max(0.0);
         self.honed = (self.honed - dt).max(0.0);
+        self.frosted = (self.frosted - dt).max(0.0);
         if self.flurry > 0 {
             self.flurry_left -= dt;
             if self.flurry_left <= 0.0 {
@@ -4156,8 +4161,8 @@ fn strike_as(
 /// unsteadies it for a blow dodged (see [`Enemy::feinted`]), and Thorns
 /// costs it a share of a blow that landed or was taken on the guard. That
 /// does not shove or unsteady it, and can be the death of it. One that such
-/// a blow leaves standing is chilled by Rimed, which is told of when it was
-/// not chilled already.
+/// a blow leaves standing is chilled by Rimed, once in [`RIMED_EVERY`]
+/// seconds.
 fn land_on_player(
     grid: &impl TileGrid,
     enemy: &mut Enemy,
@@ -4206,13 +4211,16 @@ fn land_on_player(
         }
     }
     let rimed = fighter.gear.rimed;
-    if rimed > 0.0 && matches!(outcome, Outcome::Hit | Outcome::Blocked) && enemy.is_alive() {
-        if enemy.chilled <= 0.0 {
-            events.push(Event::Proc {
-                enchant: Enchant::Rimed,
-            });
-        }
-        enemy.chilled = enemy.chilled.max(rimed);
+    if rimed > enemy.chilled
+        && fighter.frosted <= 0.0
+        && matches!(outcome, Outcome::Hit | Outcome::Blocked)
+        && enemy.is_alive()
+    {
+        fighter.frosted = RIMED_EVERY;
+        enemy.chilled = rimed;
+        events.push(Event::Proc {
+            enchant: Enchant::Rimed,
+        });
     }
     outcome
 }
@@ -12349,6 +12357,17 @@ mod tests {
             let (g, offset, mut events) = (open_room(), -NORTH * 0.8, Vec::new());
             let outcome = land_on_player(&g, &mut e, &mut f, 5.0, offset, NORTH, &mut events);
             let told = count(&events, |e| *e == proc(Enchant::Rimed));
+            assert_eq!(f.frosted > 0.0, told > 0);
+            // The next to strike is chilled only once the wait is over.
+            if told > 0 && stance == Stance::Open {
+                for (wait, chilled) in [(0.0, 0.0), (RIMED_EVERY, 2.0)] {
+                    f.tick_gear(false, wait);
+                    let mut next = Enemy::new(kind, false, 1, Vec2::new(5.5, 2.6));
+                    let mut events = Vec::new();
+                    land_on_player(&g, &mut next, &mut f, 5.0, offset, NORTH, &mut events);
+                    assert_eq!(next.chilled, chilled);
+                }
+            }
             (outcome, e.chilled, told)
         };
         let guarding = |t: f32| Stance::Guarding { t };
@@ -12358,8 +12377,8 @@ mod tests {
         assert_eq!(skeleton(guarding(1.0), 0.0), (Outcome::Blocked, 2.0, 1));
         assert_eq!(skeleton(guarding(0.0), 0.0), (Outcome::Parried, 0.0, 0));
         assert_eq!(skeleton(dodging, 0.0), (Outcome::Dodged, 0.0, 0));
-        // One still chilled is told of no more, nor for less long.
-        assert_eq!(skeleton(Stance::Open, 0.5), (Outcome::Hit, 2.0, 0));
+        // One chilled for longer already is left as it is.
+        assert_eq!(skeleton(Stance::Open, 0.5), (Outcome::Hit, 2.0, 1));
         assert_eq!(skeleton(Stance::Open, 4.0), (Outcome::Hit, 4.0, 0));
         // A boss is no exception; the dead are.
         let boss = struck(EnemyKind::Lord, 0.0, Stance::Open, 0.0);
