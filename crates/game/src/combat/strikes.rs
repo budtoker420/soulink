@@ -105,7 +105,9 @@ impl Enemy {
     /// follow, which one that was stopped between the two has not: either is
     /// a plain blow instead.
     pub(super) fn settle_on(&mut self, gap: f32) {
-        let lost = |s: &Strike| s.share == 0.0 || gap < 0.5 * s.carry;
+        // Pressed together the gap is a hair under nothing: that stops a lunge
+        // and no other blow.
+        let lost = |s: &Strike| s.share == 0.0 || (s.carry > 0.0 && gap < 0.5 * s.carry);
         if self.strike_now().is_some_and(lost) {
             self.manner = None;
         }

@@ -154,6 +154,20 @@ fn one_blow_follows_hard_on_another_unless_they_are_clear_away() {
 }
 
 #[test]
+fn one_pressed_up_against_the_player_loses_its_lunge_and_nothing_else() {
+    for kind in EnemyKind::ALL {
+        for s in kind.def().strikes.iter().filter(|s| s.share > 0.0) {
+            let mut e = Enemy::new(kind, false, 1, MIDDLE);
+            e.strikes = kind.def().strikes;
+            e.manner = Some(s.manner);
+            e.settle_on(-0.03);
+            let kept = (s.carry == 0.0).then_some(s.manner);
+            assert_eq!(e.manner, kept, "{kind:?}");
+        }
+    }
+}
+
+#[test]
 fn a_lunge_comes_from_further_off_and_is_stepped_aside_from() {
     let g = hall();
     let kind = EnemyKind::Skeleton;
