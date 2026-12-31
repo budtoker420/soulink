@@ -2931,7 +2931,8 @@ once, and leaves the character stronger for some minutes after.
   spent (`altars = 0`, `altars = 1`, or nothing after the sign with none
   there), and one more once a Second Grave Ring has done its work
   (`grave = spent`). A floor saved before there were altars has no such line
-  and gets no altar, and the version is unchanged. A relic is written as any
+  and gets no altar, then or once it is saved again, and the version is
+  unchanged. A relic is written as any
   other piece is, and known again by its name. Whether a floor is still made
   as it was is judged by its gates, levers, barred doors, traps and altar too.
 - On the command line, asking for a class, a place to start or something

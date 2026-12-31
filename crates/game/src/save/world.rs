@@ -363,7 +363,9 @@ impl World {
         let same = state.fingerprint == self.made.fingerprint
             && state.chests_open.len() == self.combat.chests.len()
             && state.props.len() == self.combat.props.len()
-            && (state.altars_spent.as_ref()).is_none_or(|a| a.len() == self.combat.altars.len())
+            // A floor from before there were altars goes on without one.
+            && (state.altars_spent.as_ref())
+                .is_none_or(|a| a.is_empty() || a.len() == self.combat.altars.len())
             && state.enemies.iter().all(|e| kind_of(e.loot_seed).is_some())
             && state.kinds.iter().all(|(loot_seed, kind)| {
                 kind_of(*loot_seed).is_some_and(|k| word(k.def().name) == *kind)
@@ -444,12 +446,12 @@ impl World {
             }
         }
         match &state.altars_spent {
-            Some(spent) => {
+            Some(spent) if !spent.is_empty() => {
                 for (altar, &spent) in self.combat.altars.iter_mut().zip(spent) {
                     altar.spent = spent;
                 }
             }
-            None => self.combat.altars.clear(),
+            _ => self.combat.altars.clear(),
         }
         self.combat.fighter.grave_spent = state.grave_spent;
         for (prop, &blows) in self.combat.props.iter_mut().zip(&state.props) {
@@ -521,6 +523,11 @@ mod tests {
         assert_eq!(world.combat.altars, [altar(true)]);
         state.altars_spent = None;
         assert!(world.restore_floor(&state));
+        assert!(world.combat.altars.is_empty());
+        // Nor when it has been saved again, and is made with one again.
+        let state = world.floor_state();
+        world.combat.altars = vec![altar(false)];
+        assert!(world.restore_floor(&state), "the floor is as it was");
         assert!(world.combat.altars.is_empty());
     }
 
