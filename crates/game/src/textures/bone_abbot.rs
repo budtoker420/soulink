@@ -109,7 +109,7 @@ fn gilt(a: &At, seed: u32) -> [f32; 3] {
 /// Rotted cloth hanging in folds about `period` apart: threadbare on their
 /// crests, damp in their hollows, mould and old stains over both, and the
 /// weave showing.
-fn cloth(a: &At, base: [f32; 3], period: f32, seed: u32) -> [f32; 3] {
+pub(super) fn cloth(a: &At, base: [f32; 3], period: f32, seed: u32) -> [f32; 3] {
     let (wx, wy) = warp(a.nx, a.ny, 5.0, seed);
     let uneven = 1.6 * (fbm2(a.u * 3.0, a.ny * 0.6, 3, 2, 2, seed.wrapping_add(1)) - 0.5);
     let phase = a.u / (period * (0.7 + 0.3 * a.t())) + uneven;
@@ -135,7 +135,7 @@ fn cloth(a: &At, base: [f32; 3], period: f32, seed: u32) -> [f32; 3] {
 
 /// How much cloth is gone at a frayed edge `d` in from it: threads hanging
 /// apart, dark between them.
-fn frayed(a: &At, d: f32, reach: f32, seed: u32) -> f32 {
+pub(super) fn frayed(a: &At, d: f32, reach: f32, seed: u32) -> f32 {
     let threads = noise2(a.nx, a.ny, 72, 6, seed);
     let long = reach * (0.4 + 0.9 * noise2(a.nx, a.ny, 14, 2, seed.wrapping_add(1)));
     smoothstep(long, 0.0, d) * smoothstep(0.4, 0.62, threads)

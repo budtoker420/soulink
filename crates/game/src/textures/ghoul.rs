@@ -91,7 +91,7 @@ const RAW: [f32; 3] = [0.46, 0.2, 0.17];
 
 /// Dead skin at (`x`, `y`): pale grey-green, sallow in places, bruised,
 /// mouldy and stained, veined, with fine pores.
-fn dead_skin(x: f32, y: f32, seed: u32) -> [f32; 3] {
+pub(super) fn dead_skin(x: f32, y: f32, seed: u32) -> [f32; 3] {
     let (wx, wy) = warp(x, y, 12.0, seed);
     let pale = [0.56, 0.58, 0.49];
     let sallow = [0.53, 0.52, 0.39];

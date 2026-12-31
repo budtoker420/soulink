@@ -732,6 +732,9 @@ impl Limb {
     }
 }
 
+/// The most parts a creature has hinged on it besides its head and limbs.
+pub const HINGES: usize = part::COUNT - part::hinged(0);
+
 /// A creature's whole stance. Angles are radians; distances are tiles.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pose {
@@ -759,6 +762,10 @@ pub struct Pose {
     /// its arms, and its hind ones (see [`Joints::middle`]): each pair right
     /// and then left. They hang from the torso and bend as arms do.
     pub middle: [[Limb; 2]; 2],
+    /// How far each of the parts a creature has hinged on it besides (see
+    /// [`Joints::hinges`]) is tipped down in front, as a nodding head is,
+    /// and turned to its left.
+    pub hinges: [[f32; 2]; HINGES],
     /// Height as a share of its full height: the dead sink.
     pub squash: f32,
     /// 0 whole, 1 fallen apart in a heap.
@@ -781,6 +788,7 @@ impl Pose {
         arms: [limb(0.0, 0.0, 0.0); 2],
         legs: [limb(0.0, 0.0, 0.0); 2],
         middle: [[limb(0.0, 0.0, 0.0); 2]; 2],
+        hinges: [[0.0; 2]; HINGES],
         squash: 1.0,
         crumble: 0.0,
         swell: 0.0,
@@ -801,6 +809,7 @@ impl Pose {
             arms: [0, 1].map(|i| self.arms[i].mix(to.arms[i], t)),
             legs: [0, 1].map(|i| self.legs[i].mix(to.legs[i], t)),
             middle: [0, 1].map(|p| [0, 1].map(|i| self.middle[p][i].mix(to.middle[p][i], t))),
+            hinges: std::array::from_fn(|i| [0, 1].map(|k| f(self.hinges[i][k], to.hinges[i][k]))),
             squash: f(self.squash, to.squash),
             crumble: f(self.crumble, to.crumble),
             swell: f(self.swell, to.swell),
@@ -2872,6 +2881,9 @@ fn performing(who: impl Into<Figure>, from: Pose, feat: Feat, p: f32, clock: f32
     if feat == Feat::Blink {
         return vanishing(who, from, p, clock);
     }
+    if feat == Feat::Keen {
+        return mourner::keening(from, p, clock);
+    }
     let up = smooth(p / FEAT_UP);
     let mut pose = if feat == Feat::Lob {
         // Down for the fire first, and then back with it.
@@ -4182,6 +4194,14 @@ pub fn part_transforms(joints: &Joints, pose: &Pose) -> [Mat4; part::COUNT] {
             hinge[at] = leg[0];
             hinge[at + 1] = leg[1];
         }
+    }
+
+    for (i, h) in joints.hinges().iter().enumerate() {
+        let [tip, turn] = pose.hinges[i];
+        let on = h.on.map_or(Mat4::IDENTITY, |part| out[part]);
+        let q = Quat::from_rotation_y(turn) * Quat::from_rotation_x(-tip);
+        out[part::hinged(i)] = on * about(h.at, q);
+        hinge[part::hinged(i)] = h.at;
     }
 
     let root = tipped(pose, ride);

@@ -1305,6 +1305,13 @@ pub mod part {
         10 + 4 * pair + 2 * side
     }
 
+    /// The `i`th of what a creature has hinged on it besides (see
+    /// [`Joints::hinges`](super::Joints::hinges)), in the places a spider's
+    /// middle legs take: nothing has both.
+    pub const fn hinged(i: usize) -> usize {
+        10 + i
+    }
+
     pub const COUNT: usize = 18;
 }
 
@@ -1336,6 +1343,28 @@ impl Joints {
             _ => None,
         }
     }
+
+    /// What else of it moves by itself, in the order of
+    /// [`part::hinged`] and of the angles a pose gives them: empty for
+    /// everything that is a trunk, a head and limbs.
+    pub fn hinges(&self) -> &'static [Hinge] {
+        if *self == MOURNER {
+            &MOURNER_HINGES
+        } else {
+            &[]
+        }
+    }
+}
+
+/// A part of a creature hinged on another: a jaw, a skirt, a length of a
+/// worm.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hinge {
+    /// The part it hangs from, listed before it if that is hinged too.
+    /// `None` hangs it from the whole body, whatever the trunk does.
+    pub on: Option<usize>,
+    /// Where it turns.
+    pub at: Vec3,
 }
 
 /// A creature as it is modelled, so that it can be posed: which model it

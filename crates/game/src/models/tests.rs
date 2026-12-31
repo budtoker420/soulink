@@ -359,6 +359,7 @@ fn models_are_distinct_and_roughly_their_size() {
         (Model::SlagGolem, 1.3, 1.45),
         // Gaping, as it is modelled.
         (Model::Mimic, 0.6, 0.78),
+        (Model::Mourner, 1.0, 1.12),
         (Model::Chest, 0.25, 0.27),
         (Model::ChestLid, 0.38, 0.42),
     ] {
@@ -401,6 +402,7 @@ fn elites_wear_more_than_the_ordinary_model() {
     assert!(build_elite(Model::Imp).is_some());
     assert!(build_elite(Model::Gaoler).is_some());
     assert!(build_elite(Model::Mimic).is_some());
+    assert!(build_elite(Model::Mourner).is_some());
     assert!(build_elite(Model::Sword).is_none());
 }
 
@@ -423,6 +425,7 @@ fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
         Model::Gaoler,
         Model::SlagGolem,
         Model::Mimic,
+        Model::Mourner,
     ] {
         let j = joints(m).unwrap();
         for elite in [false, true] {
@@ -439,7 +442,7 @@ fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
             for (i, p) in parts.iter().enumerate() {
                 assert!(p.indices.iter().all(|&v| (v as usize) < p.vertices.len()));
                 let legless = if i >= part::middle(0, part::RIGHT) {
-                    j.middle().is_none()
+                    j.middle().is_none() && i >= part::hinged(j.hinges().len())
                 } else {
                     j.legs.is_none() && i >= part::thigh(part::RIGHT)
                 };
@@ -487,6 +490,7 @@ fn creatures_face_minus_z() {
         Model::Lord,
         Model::Wight,
         Model::Gaoler,
+        Model::Mourner,
     ] {
         let mesh = build(m);
         let min_z = mesh
