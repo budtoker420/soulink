@@ -18,7 +18,7 @@ figures quoted are the ones in force when that day's work landed; the spec
 - **Three new enemies.** The Mimic passes for a shut chest until you come for
   what is in it, and has always swallowed something. The Mourner hangs back and
   keens, which mends and quickens the pack in front of her. The Grub goes under
-  the floor and comes up beneath you.
+  the floor and comes up at your feet.
 - **Every enemy has more ways to strike**: two to four more each, out of a jab, a
   lunge, a sweep, a crush and a second blow on the heels of the first. Each is
   drawn back in a way of its own. They are harder to read, and not stronger: the

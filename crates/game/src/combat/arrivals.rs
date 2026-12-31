@@ -41,7 +41,7 @@ pub struct Keen {
     pub sound: Call,
 }
 
-/// Going under the floor and coming up beneath the player. It sinks for
+/// Going under the floor and coming up at the player's feet. It sinks for
 /// [`Burrow::windup`] seconds, in which it can still be struck, and is then
 /// out of the fight (see [`Combat::under`]): nothing reaches it while it
 /// makes for the player, and only the stone working over it shows where it
@@ -156,9 +156,10 @@ impl Enemy {
 /// before she backs off, and how near she comes to them herself, in tiles.
 pub(super) const KEENS_FROM: (f32, f32) = (3.2, 5.0);
 
-/// How near the player's middle one under the floor has to be to come up
-/// beneath them, in tiles.
-const BENEATH: f32 = 0.15;
+/// How much room one under the floor leaves between its side and the
+/// player's when it comes up at their feet, in tiles: any nearer and they
+/// would be inside it, and not see what bit them.
+const AT_THEIR_FEET: f32 = 0.08;
 
 /// Where one that passes for a chest stands, which the floor put at `at`:
 /// where a chest would, in the nearest corner or else against the nearest
@@ -395,7 +396,7 @@ impl Combat {
             let (kind, pos, radius) = (e.kind, e.pos, e.stats.radius);
             if let Mind::Tunnelling { t } = e.mind {
                 let t = t + dt;
-                if dist <= BENEATH || t >= burrow.longest {
+                if dist <= radius + player::RADIUS + AT_THEIR_FEET || t >= burrow.longest {
                     let feat = Feat::Erupt;
                     e.mind = Mind::Performing { feat, t: 0.0 };
                     events.push(Event::EnemyFeat { kind, feat, pos });

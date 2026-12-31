@@ -1219,7 +1219,7 @@ once, and leaves the character stronger for some minutes after.
     under the floor, over 0.6 s in which it can be struck and staggered out
     of it. Under it nothing reaches it, and only the stone heaving over it
     shows where it is. It makes for the player at 3.4 tiles a second, round
-    walls and whatever is solid; beneath them, or after 2.5 s, it stops, the
+    walls and whatever is solid; at their feet, or after 2.5 s, it stops, the
     floor over it works for 0.7 s, and it breaks out for 1.25 times its blow
     to every body of the player's side within 0.8 tiles, which is dodged,
     blocked or parried as any blow is. Whoever stands on it is lifted by it

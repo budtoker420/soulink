@@ -61,7 +61,7 @@ pub enum EnemyKind {
     Mimic,
     /// Keens for the rest of the pack, which mends and quickens them.
     Mourner,
-    /// Goes under the floor and comes up beneath the player.
+    /// Goes under the floor and comes up at the player's feet.
     Grub,
     /// The Burning Deep's sub-boss: throws slag, and leaves the floor
     /// burning where it slams it.

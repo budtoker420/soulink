@@ -333,7 +333,7 @@ fn under(g: &AsciiGrid, off: Vec2) -> Combat {
 }
 
 #[test]
-fn a_grub_goes_under_out_of_the_fight_and_comes_up_beneath_the_player() {
+fn a_grub_goes_under_out_of_the_fight_and_comes_up_at_the_player_s_feet() {
     let g = hall();
     let burrow = EnemyKind::Grub.burrow().unwrap();
     let mut c = under(&g, WEST * 5.0);
@@ -345,7 +345,10 @@ fn a_grub_goes_under_out_of_the_fight_and_comes_up_beneath_the_player() {
     let events = until(&mut c, &g, &mut player, EAST, burrow.longest, |e| {
         began(e, Feat::Erupt)
     });
-    assert!(c.under[0].pos.distance(player) <= BENEATH);
+    // Close enough to hit them, and not so close that they are inside it.
+    let touching = c.under[0].stats.radius + player::RADIUS;
+    let off = c.under[0].pos.distance(player);
+    assert!(off >= touching && off - player::RADIUS < burrow.radius, "{off}");
     assert_eq!(count(&events, |e| done(e, Feat::Erupt)), 0);
     // The floor works for as long as it says, over the one spot, and then
     // it is up, and spent.
