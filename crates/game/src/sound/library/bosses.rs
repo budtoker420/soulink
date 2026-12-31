@@ -981,7 +981,7 @@ mod tests {
         sound::dsp::{SR, band4, highpass4},
     };
 
-    const BOSSES: [SoundId; 26] = [
+    const BOSSES: [SoundId; 40] = [
         SoundId::NoticeGuardian,
         SoundId::TellGuardian,
         SoundId::HeaveGuardian,
@@ -1008,6 +1008,20 @@ mod tests {
         SoundId::IdleBroodmother,
         SoundId::TellTroll,
         SoundId::IdleTroll,
+        SoundId::NoticeGolem,
+        SoundId::TellGolem,
+        SoundId::DeathGolem,
+        SoundId::IdleGolem,
+        SoundId::HeaveGolem,
+        SoundId::StokeGolem,
+        SoundId::NoticeDrake,
+        SoundId::TellDrake,
+        SoundId::DeathDrake,
+        SoundId::IdleDrake,
+        SoundId::BraceDrake,
+        SoundId::InhaleDrake,
+        SoundId::BreathDrake,
+        SoundId::CallDrake,
     ];
 
     fn energy(xs: &[f32]) -> f32 {
@@ -1065,6 +1079,8 @@ mod tests {
                 NoticeAbbot,
                 NoticeBroodmother,
                 NoticeTroll,
+                NoticeGolem,
+                NoticeDrake,
             ],
             &[
                 DeathBrute,
@@ -1073,6 +1089,8 @@ mod tests {
                 DeathAbbot,
                 DeathBroodmother,
                 DeathTroll,
+                DeathGolem,
+                DeathDrake,
             ],
             // What each does before something worse than a blow.
             &[
@@ -1084,6 +1102,11 @@ mod tests {
                 BraceBroodmother,
                 CallBrood,
                 BraceTroll,
+                HeaveGolem,
+                StokeGolem,
+                BraceDrake,
+                InhaleDrake,
+                CallDrake,
             ],
             // What each does before a plain blow.
             &[
@@ -1093,6 +1116,8 @@ mod tests {
                 TellAbbot,
                 TellBroodmother,
                 TellTroll,
+                TellGolem,
+                TellDrake,
             ],
         ];
         for role in roles {

@@ -13,10 +13,10 @@ use crate::sound::dsp::*;
 fn drake_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
-            (d.vary(330.0, 0.05), 90.0, 1.0),
-            (d.vary(710.0, 0.05), 130.0, 0.9),
-            (d.vary(1280.0, 0.05), 190.0, 0.5),
-            (d.vary(2350.0, 0.05), 320.0, 0.25),
+            (d.vary(235.0, 0.05), 80.0, 1.0),
+            (d.vary(530.0, 0.05), 120.0, 0.7),
+            (d.vary(1050.0, 0.05), 190.0, 0.35),
+            (d.vary(2350.0, 0.05), 320.0, 0.2),
         ],
         open: d.range(0.34, 0.42),
         breath: d.range(0.15, 0.22),
@@ -30,9 +30,9 @@ fn drake_throat(d: &mut Dice) -> Throat {
 fn torn_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
-            (d.vary(760.0, 0.05), 130.0, 1.0),
-            (d.vary(1420.0, 0.05), 190.0, 0.9),
-            (d.vary(2300.0, 0.05), 300.0, 0.45),
+            (d.vary(880.0, 0.05), 130.0, 0.8),
+            (d.vary(1580.0, 0.05), 190.0, 1.0),
+            (d.vary(2300.0, 0.05), 300.0, 0.55),
             (d.vary(3200.0, 0.05), 420.0, 0.2),
         ],
         open: d.range(0.3, 0.38),
@@ -43,15 +43,16 @@ fn torn_throat(d: &mut Dice) -> Throat {
     }
 }
 
-/// Its voice along `keys`, with as much of the scream over the bellow as
-/// `torn`: about two octaves up, and never in tune with it.
+/// Its voice along `keys`, too big for the one neck (see [`great`]), with as
+/// much of the scream over the bellow as `torn`: about two octaves up, and
+/// never in tune with it. Each flutters at a pace of its own.
 fn roar(d: &mut Dice, keys: &[Key], torn: f32) -> Vec<f32> {
     let (low, high) = (drake_throat(d), torn_throat(d));
     let up = d.range(3.6, 3.9);
     let over: Vec<Key> = keys.iter().map(|k| k.raised(up)).collect();
     let mut l = Layers::new();
-    l.add(&voice(d, &low, keys), 0.0, 1.0);
-    l.add(&voice(d, &high, &over), 0.0, torn);
+    l.add(&great(d, &low, keys, (0.6, 0.55), 0.85), 0.0, 1.0);
+    l.add(&great(d, &high, &over, (0.5, 0.0), 0.6), 0.0, torn);
     l.buf
 }
 
@@ -80,8 +81,9 @@ fn wing(d: &mut Dice) -> Vec<f32> {
     l.buf
 }
 
-/// A cinder drake's roar: a rattle, and then all of it at once, climbing,
-/// held until it breaks up, and let fall back into the rattle.
+/// A cinder drake's roar: a breath dragged in over the rattle, and then its
+/// jaws opened wide on all of it, held there, and let fall back into the
+/// rattle.
 pub(super) fn notice_drake(d: &mut Dice) -> Vec<f32> {
     let p = d.vary(1.0, 0.06);
     let s = d.vary(1.0, 0.05);
@@ -89,22 +91,23 @@ pub(super) fn notice_drake(d: &mut Dice) -> Vec<f32> {
         key(at * s, hz * p, loud, voiced, mouth)
     };
     let keys = [
-        k(0.0, 46.0, 0.0, 0.8, 0.8),
-        k(0.25, 50.0, 0.3, 0.95, 0.85),
-        k(0.45, 70.0, 0.9, 1.0, 1.35),
-        k(0.8, 92.0, 1.0, 1.0, 1.6),
-        k(1.35, 88.0, 1.0, 1.0, 1.55),
-        k(1.8, 62.0, 0.7, 0.95, 1.2),
-        k(2.3, 42.0, 0.0, 0.7, 0.8),
+        k(0.0, 46.0, 0.0, 0.0, 0.9),
+        k(0.28, 46.0, 0.35, 0.05, 1.2),
+        k(0.4, 50.0, 0.2, 0.6, 0.85),
+        k(0.65, 68.0, 0.7, 1.0, 1.2),
+        k(1.0, 90.0, 1.0, 1.0, 1.6),
+        k(1.85, 88.0, 1.0, 1.0, 1.6),
+        k(2.3, 62.0, 0.7, 0.95, 1.2),
+        k(2.85, 42.0, 0.0, 0.7, 0.8),
     ];
     let mut l = Layers::new();
-    l.add(&roar(d, &keys, 0.55), 0.0, 1.0);
-    l.add(&chest(d, 2.2 * s, 0.8 * s), 0.0, 0.35);
-    let throat = rattle(d, 2.5, 34.0, |t| {
-        bump(t, 0.0, 0.2, 0.55) + 0.8 * bump(t, 1.7, 2.1, 2.5)
+    l.add(&roar(d, &keys, 0.75), 0.0, 1.0);
+    l.add(&chest(d, 2.3 * s, 0.8 * s), 0.4 * s, 0.3);
+    let throat = rattle(d, 3.0, 34.0, |t| {
+        bump(t, 0.0, 0.3, 0.75) + 0.8 * bump(t, 2.1, 2.6, 3.0)
     });
     l.add(&throat, 0.0, 0.4);
-    crackle(d, &mut l, 0.5, 2.3, |_| 9.0, 0.12);
+    crackle(d, &mut l, 0.7, 2.8, |_| 9.0, 0.12);
     thick(l, 2.0, 3800.0)
 }
 
@@ -116,13 +119,13 @@ pub(super) fn tell_drake(d: &mut Dice) -> Vec<f32> {
         |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
     let keys = [
         k(0.0, 44.0, 0.0, 0.7, 0.8),
-        k(0.1, 47.0, 0.6, 0.95, 0.85),
-        k(0.4, 58.0, 1.0, 1.0, 1.1),
-        k(0.56, 64.0, 0.7, 1.0, 1.25),
-        k(0.68, 60.0, 0.0, 0.8, 1.1),
+        k(0.12, 47.0, 0.4, 0.95, 0.85),
+        k(0.4, 58.0, 0.8, 1.0, 1.1),
+        k(0.6, 74.0, 1.0, 1.0, 1.45),
+        k(0.69, 70.0, 0.0, 0.8, 1.3),
     ];
     let mut l = Layers::new();
-    l.add(&roar(d, &keys, 0.16), 0.0, 1.0);
+    l.add(&roar(d, &keys, 0.45), 0.0, 1.0);
     let throat = rattle(d, 0.6, 46.0, |t| bump(t, 0.0, 0.42, 0.6));
     l.add(&throat, 0.02, 0.7);
     let jaw = d.vary(330.0, 0.1);
@@ -150,7 +153,7 @@ pub(super) fn death_drake(d: &mut Dice) -> Vec<f32> {
         k(1.75, 32.0, 0.0, 0.3, 0.8),
     ];
     let mut l = Layers::new();
-    l.add(&roar(d, &keys, 0.6), 0.0, 1.0);
+    l.add(&roar(d, &keys, 0.8), 0.0, 1.0);
     let drowned = rattle(d, 1.5, 30.0, |t| bump(t, 0.0, 0.7, 1.5));
     l.add(&drowned, 0.5, 0.4);
     // Its chest, and then its neck, and its skull at the end of that.
@@ -190,7 +193,7 @@ pub(super) fn idle_drake(d: &mut Dice) -> Vec<f32> {
         k(2.6, 33.0, 0.0, 0.4, 0.7),
     ];
     let mut l = Layers::new();
-    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    l.add(&great(d, &throat, &keys, (0.75, 0.5), 0.5), 0.0, 1.0);
     let clack = rattle(d, 1.3, 17.0, |t| bump(t, 0.0, 0.5, 1.3));
     l.add(&clack, 1.2 * s, 0.6);
     let embers = blaze(d, 1.4, 50.0, 260.0, |t| bump(t, 0.0, 0.6, 1.4));
@@ -293,12 +296,12 @@ pub(super) fn breath_drake(d: &mut Dice) -> Vec<f32> {
     let ripped = wander(d, 1.8, 0.012);
     let mut deep = blaze(d, 1.8, 42.0, 210.0, pouring);
     for (x, r) in deep.iter_mut().zip(&ripped) {
-        *x *= 0.6 + 0.7 * r.abs();
+        *x *= 0.4 + r.abs();
     }
     l.add(&deep, 0.0, 1.0);
     let mut body = blaze(d, 1.8, 180.0, 900.0, pouring);
     for (x, r) in body.iter_mut().zip(&ripped) {
-        *x *= 0.3 + 1.15 * r.abs();
+        *x *= 0.2 + 1.3 * r.abs();
     }
     l.add(&body, 0.0, 1.05);
     let mut edge = blaze(d, 1.8, 900.0, 2300.0, pouring);
@@ -315,7 +318,7 @@ pub(super) fn breath_drake(d: &mut Dice) -> Vec<f32> {
         k(1.4, 50.0, 0.6, 1.4),
         k(1.65, 42.0, 0.0, 1.1),
     ];
-    l.add(&roar(d, &keys, 0.3), 0.0, 0.5);
+    l.add(&roar(d, &keys, 0.3), 0.0, 0.32);
     crackle(d, &mut l, 0.1, 1.9, |_| 24.0, 0.3);
     thick(l, 1.9, 3400.0)
 }
