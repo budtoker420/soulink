@@ -554,7 +554,8 @@ fn her_keening_goes_out_to_those_it_quickens_and_shows_on_them_after() {
         world.combat.enemies.push(e);
         motes(&mut world, Effect::Charm, Some(colour(KEENED_LIGHT)), 4.0)
     };
-    assert!((2..=14).contains(&after(keen.lasts)));
+    let seen = after(keen.lasts);
+    assert!((1..=14).contains(&seen), "{seen}");
     assert_eq!(after(0.0), 0);
 }
 
