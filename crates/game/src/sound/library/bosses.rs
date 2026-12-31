@@ -1123,6 +1123,8 @@ mod tests {
             (BoneAbbot, Feat::Summons),
             (Broodmother, Feat::Summons),
             (CaveTroll, Feat::Slam),
+            (CinderDrake, Feat::Summons),
+            (CinderDrake, Feat::Breath),
             (Imp, Feat::Lob),
             (Imp, Feat::Blink),
             (SlagGolem, Feat::Slam),

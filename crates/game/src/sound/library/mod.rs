@@ -1247,11 +1247,12 @@ impl SoundId {
             SoundId::FindCoin | SoundId::FindPair | SoundId::FindFew => 6,
             SoundId::NoticeLord | SoundId::DeathLord | SoundId::PlayerDeath => 4,
             // The same: long, and heard once in a layer.
-            SoundId::NoticeAbbot | SoundId::NoticeTroll => 4,
+            SoundId::NoticeAbbot | SoundId::NoticeTroll | SoundId::NoticeDrake => 4,
             SoundId::DeathGuardian
             | SoundId::DeathAbbot
             | SoundId::DeathBroodmother
-            | SoundId::DeathTroll => 4,
+            | SoundId::DeathTroll
+            | SoundId::DeathDrake => 4,
             SoundId::DropLegendary => 3,
             SoundId::PackOpen
             | SoundId::PackClose
