@@ -25,9 +25,10 @@ use crate::{
     inventory_icons::{self as icons, Style},
     inventory_ui::{
         self, BAD, BLOOD_BRIGHT, BONE, BRONZE_DK, DESIGN_H, DESIGN_W, DIM, DIM_TEXT, ENCHANT,
-        Entry, FAINT, GHOST, GOLD, GOOD, GiftText, LEATHER, Layout, ROW_MARK, Rect, SELECT, best,
-        board_panel, capital, close_button, draw_glint, gift_entry, gifts, leather_plate, middle,
-        mix, perk_entry, rarity_color, row_words, word, word_right, wrap_text,
+        Entry, FAINT, GHOST, GOLD, GOOD, GiftText, LEATHER, Layout, RELIC, ROW_MARK, Rect, SELECT,
+        best, board_panel, capital, close_button, draw_glint, gift_entry, gifts, item_color,
+        leather_plate, middle, mix, perk_entry, rarity_color, row_words, word, word_right,
+        wrap_text,
     },
     items::{Character, Item, PerkState},
     sheet::{Bonus, Gift, Group, Line, Origin, Part, Reach, Sheet, Tone},
@@ -495,12 +496,10 @@ fn origin_color(origin: Origin) -> Color {
     match origin {
         Origin::Rule => DIM_TEXT,
         Origin::Class | Origin::Level | Origin::Perk => BONE,
-        Origin::Attribute(_)
-        | Origin::Passive
-        | Origin::Race
-        | Origin::Trait
-        | Origin::Relic
-        | Origin::Bargain => GOLD,
+        Origin::Attribute(_) | Origin::Passive | Origin::Race | Origin::Trait | Origin::Bargain => {
+            GOLD
+        }
+        Origin::Relic => RELIC,
         Origin::Gear(rarity) => rarity_color(rarity),
         // As an item's card writes one.
         Origin::Modifier => GOOD,
@@ -1302,7 +1301,7 @@ fn draw_mark(ui: &mut Ui, k: f32, r: Rect, ch: &Character, bonus: &Bonus) {
         return;
     }
     if let Some(item) = worn_piece(ch, bonus) {
-        let accent = rarity_color(item.rarity);
+        let accent = item_color(item);
         let u = r.w / icons::GRID;
         icons::draw(ui, icons::item_icon(item), r.x, r.y, u, accent, style);
         return;

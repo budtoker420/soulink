@@ -248,11 +248,80 @@ fn the_lines_are_all_there_in_order_and_point_at_real_bonuses() {
             assert!(!bonus.name.is_empty() && !bonus.from.is_empty());
             assert!(!bonus.gives.is_empty(), "{} gives nothing", bonus.name);
             // One that is idle has nothing live to show for itself.
+            // (But for a relic's price, which is asked all the same.)
             if bonus.idle.is_some() {
-                assert!(bonus.gives.iter().all(|g| !g.live), "{}", bonus.name);
+                let price = |g: &Gift| bonus.origin == Origin::Relic && g.tone == Tone::Bad;
+                let still = |g: &Gift| g.live == price(g);
+                assert!(bonus.gives.iter().all(still), "{}", bonus.name);
             }
         }
     }
+}
+
+#[test]
+fn a_relic_that_can_do_nothing_says_why() {
+    let idle = |ch: &Character, relic| {
+        let mut ch = ch.clone();
+        let (mut rng, mut ids) = (Rng::new(5), ItemIds::starting_at(9000));
+        let item = crate::loot::relic(relic, ch.class, 4, &mut rng, &mut ids);
+        let at = ch.inventory.add(item).unwrap();
+        ch.inventory.equip(at).unwrap();
+        let sheet = Sheet::of(&ch, 1);
+        let mut all = sheet.bonuses.iter();
+        let found = all.find(|b| b.from == "Relic").unwrap();
+        assert_eq!(found.name, relic.def().name);
+        assert_eq!(found.gives[0].live, found.idle.is_none());
+        assert!(found.gives[1].live, "the price is paid all the same");
+        found.idle.clone()
+    };
+    let of = |class| bare(Character::new("Test", class));
+    let fighter = of(Class::Barbarian);
+    let mut rich = fighter.clone();
+    rich.currency = 1;
+    let mage = of(Class::Mage);
+    let cases = [
+        (
+            &fighter,
+            Relic::Tollkeeper,
+            Some("Needs coin in your purse"),
+        ),
+        (&rich, Relic::Tollkeeper, None),
+        (
+            &fighter,
+            Relic::UnburiedCrown,
+            Some("Nobody fights beside you"),
+        ),
+        (&of(Class::Necromancer), Relic::UnburiedCrown, None),
+        (&fighter, Relic::Mirrorwall, None),
+        (
+            &holding(mage.clone(), WeaponKind::Wand),
+            Relic::Mirrorwall,
+            Some("Needs a melee weapon or bare hands to block with"),
+        ),
+        (&fighter, Relic::RedTithe, Some("Nothing you do takes mana")),
+        (
+            &holding(mage.clone(), WeaponKind::Staff),
+            Relic::RedTithe,
+            None,
+        ),
+        (&learned(mage), Relic::RedTithe, None),
+        (&fighter, Relic::Winterhem, None),
+    ];
+    for (ch, relic, why) in cases {
+        assert_eq!(idle(ch, relic).as_deref(), why, "{relic:?}");
+    }
+    // The Tollkeeper's figure is told as the coin stands.
+    rich.currency = 375;
+    let item = crate::loot::relic(
+        Relic::Tollkeeper,
+        rich.class,
+        4,
+        &mut Rng::new(5),
+        &mut ItemIds::starting_at(9000),
+    );
+    let sheet = Sheet::of(&wearing(rich, Slot::MainHand, item), 1);
+    let told = |b: &Bonus| b.gives.iter().any(|g| g.text == "Now +7.5% damage");
+    assert!(sheet.bonuses.iter().any(told));
 }
 
 #[test]

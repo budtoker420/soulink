@@ -408,6 +408,21 @@ mod tests {
     }
 
     #[test]
+    fn one_sold_can_be_bought_back() {
+        use crate::shop::{Keeper, Stock};
+        let mut ch = Character::new("Test", Class::Barbarian);
+        let relic = made(Relic::SecondGrave, 5);
+        let at = ch.inventory.add(relic.clone()).unwrap();
+        ch.inventory.equip(at).unwrap();
+        let worn = Place::Equipped(Slot::RingLeft);
+        let mut stock = Stock::default();
+        let paid = Keeper::Merchant.sell(&mut ch, &mut stock, worn).unwrap();
+        assert!(paid > 0 && Relic::worn(&ch.inventory).is_none());
+        let back = Keeper::Merchant.buy_back(&mut ch, &mut stock, 0).unwrap();
+        assert_eq!(ch.inventory.get(back), Some(&relic));
+    }
+
+    #[test]
     fn one_is_worn_at_a_time_whichever_way_it_is_tried() {
         let mut ids = ItemIds::starting_at(50);
         let mut rng = Rng::new(3);

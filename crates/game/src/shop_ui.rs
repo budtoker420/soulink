@@ -1448,7 +1448,7 @@ fn draw_goods_row(
         ui,
         x,
         line1,
-        inv::rarity_color(item.rarity),
+        inv::item_color(item),
         &body.fit(&item.name, room),
     );
     let summary = small.fit(says, room);
@@ -1559,7 +1559,7 @@ fn status_for(keeper: Keeper, ch: &Character, stock: &Stock, focus: ShopFocus) -
             }
         },
     };
-    let color = inv::rarity_color(item.rarity);
+    let color = inv::item_color(&item);
     let detail = barter_note(keeper, ch, stock, &item, focus);
     (item.name.clone(), color, detail, vec![price])
 }
@@ -1641,6 +1641,7 @@ mod tests {
     use crate::{
         items::{Attributes, ItemId, ItemIds, ItemKind, Rarity, WeaponKind},
         loot::Smith,
+        relics::Relic,
         rng::Rng,
     };
 
@@ -1964,6 +1965,32 @@ mod tests {
                 let card = card_for(&l.frame, &ch, &stock, ShopFocus::Goods(i), 30, row).unwrap();
                 assert!(l.frame.panel.encloses(&card.rect), "{size:?}: {i}");
                 assert!(!card.rect.overlaps(&l.frame.status), "{size:?}: {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_relic_bought_back_shows_its_card_whole_in_any_window() {
+        let ch = shopper(0);
+        let (mut rng, mut ids) = (Rng::new(9), ItemIds::starting_at(500));
+        let mut stock = Stock::default();
+        for relic in Relic::ALL {
+            let item = crate::loot::relic(relic, Class::Ranger, 30, &mut rng, &mut ids);
+            stock.sold.push(item);
+        }
+        for size in SMALL.into_iter().chain(SIZES) {
+            let ((w, h), _) = laid_out(size);
+            let l = ShopLayout::new(w, h);
+            for (i, relic) in Relic::ALL.into_iter().enumerate() {
+                let row = l.list.rows[i % l.list.visible()];
+                let card = card_for(&l.frame, &ch, &stock, ShopFocus::Sold(i), 30, row).unwrap();
+                assert!(l.frame.panel.encloses(&card.rect), "{size:?}: {relic:?}");
+                assert!(!card.rect.overlaps(&l.frame.status), "{size:?}: {relic:?}");
+                let texts: Vec<&str> = card.texts.iter().map(|t| t.text.as_str()).collect();
+                let said = texts.join(" ");
+                assert!(said.contains(relic.def().rule) && said.contains(relic.def().catch));
+                let (name, color, ..) = status(&ch, &stock, ShopFocus::Sold(i));
+                assert_eq!((name.as_str(), color), (relic.def().name, inv::RELIC));
             }
         }
     }

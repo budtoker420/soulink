@@ -41,6 +41,7 @@ use crate::{
         Place, Rarity, Slot, WeaponKind,
     },
     modifiers::{self, Modification, Modifier},
+    relics::Relic,
     sigils::{self, Sigil},
     skills::KEY_NAMES,
     sound::{Cue, Handling, SoundId, handle_cue, refused_cue},
@@ -123,6 +124,20 @@ pub(crate) const SHEEN: Color = Color::rgb8(214, 204, 178);
 pub fn rarity_color(r: Rarity) -> Color {
     let [red, green, blue] = r.def().colour;
     Color::rgb8(red, green, blue)
+}
+
+/// A relic's own colour ([`crate::relics`]), in place of its rarity's: a
+/// garnet's, told at a glance from any of the five and from what is lost
+/// ([`BAD`]).
+pub(crate) const RELIC: Color = Color::rgb8(230, 82, 146);
+
+/// The colour of `item`'s name, border and glint: a relic's own, or its
+/// rarity's.
+pub fn item_color(item: &Item) -> Color {
+    match Relic::of_item(item) {
+        Some(_) => RELIC,
+        None => rarity_color(item.rarity),
+    }
 }
 
 /// Linear blend of two colours, `t` of the way from `a` to `b`.
@@ -2275,21 +2290,14 @@ fn draw_cell_labels(ui: &mut Ui, l: &Layout, ch: &Character) {
 
 /// An item's icon centred in `r`.
 pub(crate) fn draw_item_icon(ui: &mut Ui, l: &Layout, r: Rect, item: &Item, style: Style) {
-    draw_icon_in(
-        ui,
-        l,
-        r,
-        icons::item_icon(item),
-        rarity_color(item.rarity),
-        style,
-    );
+    draw_icon_in(ui, l, r, icons::item_icon(item), item_color(item), style);
 }
 
 /// `item` in a sunken well filling `r`, rimmed in its rarity's colour with
 /// a faint pool of the same behind it.
 pub(crate) fn draw_item_well(ui: &mut Ui, l: &Layout, r: Rect, item: &Item) {
     let k = l.k();
-    let rc = rarity_color(item.rarity);
+    let rc = item_color(item);
     trim::well(ui, r, k);
     trim::pool(ui, r, rc.with_alpha(0.13));
     draw_item_icon(ui, l, r, item, Style::Full);
@@ -2388,6 +2396,8 @@ const CARD_RUN_GAP: f32 = 12.0;
 /// The most lines a fact, or what an enchant does, is given on the card
 /// before it is cut short.
 const CARD_MAX_LINES: usize = 2;
+/// The most lines a relic's rule, or its catch, is given.
+const CARD_RULE_LINES: usize = 3;
 /// The most lines an item's name is given: enough that the longest name the
 /// smith gives ([`crate::loot::NAME_MAX`]) is never cut.
 const CARD_NAME_LINES: usize = 3;
@@ -2530,7 +2540,8 @@ fn tone_color(tone: Tone) -> Color {
 
 /// The card for `item` in the cell `cell`, laid out in `l`'s lettering and
 /// kept inside `bounds`. It holds all there is to know of the item: its name
-/// in its rarity's colour, what it is, and its facts; under a rule each
+/// in its own colour ([`item_color`]), what it is, a relic's rule and its
+/// catch, and its facts; under a rule each
 /// enchant, its name in verdigris and what it does; and under another
 /// `standing`, how it stands to what is worn ([`worn_standing`]), if that is
 /// for the card to say. A Thief (`thief`) sells to other people.
@@ -2545,10 +2556,15 @@ pub(crate) fn item_card(
     let k = l.k();
     let (body, small) = (l.body(), l.small());
     let mut card = CardDraft::new(CARD_W * k, k);
-    let rarity = rarity_color(item.rarity);
-    card.text(body, rarity, 0.0, &item.name, CARD_NAME_LINES);
+    card.text(body, item_color(item), 0.0, &item.name, CARD_NAME_LINES);
     let kind = item_facts::kind_line(item);
     card.text(small, DIM_TEXT, CARD_GAP, &kind, CARD_MAX_LINES);
+    if let Some(relic) = Relic::of_item(item) {
+        let def = relic.def();
+        card.text(small, RELIC, CARD_RULE_GAP, "Relic", 1);
+        card.text(small, GOOD, CARD_GAP, def.rule, CARD_RULE_LINES);
+        card.text(small, BAD, CARD_GAP, def.catch, CARD_RULE_LINES);
+    }
     for (i, fact) in item_facts::facts_for(item, thief).iter().enumerate() {
         let gap = if i == 0 { CARD_RULE_GAP } else { CARD_GAP };
         let color = tone_color(fact.tone);
@@ -2566,7 +2582,12 @@ pub(crate) fn item_card(
     if !standing.is_empty() {
         card.rule();
         for (i, line) in standing.iter().enumerate() {
-            card.runs(small, if i == 0 { 0.0 } else { CARD_GAP }, line);
+            let gap = if i == 0 { 0.0 } else { CARD_GAP };
+            match &line[..] {
+                // Alone on its line, it may be longer than one.
+                [(text, color)] => card.text(small, *color, gap, text, CARD_RULE_LINES),
+                runs => card.runs(small, gap, runs),
+            }
         }
     }
     card.place(cell, bounds)
@@ -2640,7 +2661,8 @@ pub(crate) fn place_card(
 /// line: that it is worn, or why it cannot be, or what it would take the
 /// place of and what wearing it would change, first of the damage dealt,
 /// then of the attributes, of the share of a blow turned on the floor at
-/// `depth` and the light carried, of the modifiers, and of the enchants.
+/// `depth` and the light carried, of the modifiers, of the enchants, and of
+/// the relic's rule.
 /// Nothing for what is never worn.
 pub(crate) fn worn_standing(ch: &Character, place: Place, depth: u32) -> Vec<Vec<(String, Color)>> {
     let Some(item) = ch.inventory.get(place) else {
@@ -2652,22 +2674,24 @@ pub(crate) fn worn_standing(ch: &Character, place: Place, depth: u32) -> Vec<Vec
     if let Some(why) = traits::refuses(ch, item) {
         return vec![vec![(why, BAD)]];
     }
-    let Some(tried) = tried_on(ch, place) else {
-        return Vec::new();
+    let tried = match tried_on(ch, place) {
+        Ok(tried) => tried,
+        Err(why @ InvError::OneRelic) => return vec![vec![(why.message().to_string(), BAD)]],
+        Err(_) => return Vec::new(),
     };
     let on = |id| tried.inventory.worn().any(|it| it.id == id);
     let off: Vec<Vec<_>> = ch
         .inventory
         .worn()
         .filter(|it| !on(it.id))
-        .map(|it| vec![(it.name.clone(), rarity_color(it.rarity))])
+        .map(|it| vec![(it.name.clone(), item_color(it))])
         .collect();
     let heading = if off.is_empty() {
         "If worn"
     } else {
         "If worn, in place of"
     };
-    let changes: Vec<Vec<_>> = [
+    let mut changes: Vec<Vec<_>> = [
         damage_change(ch, &tried).into_iter().collect(),
         attribute_changes(ch, place),
         guard_changes(ch, place, depth),
@@ -2677,6 +2701,7 @@ pub(crate) fn worn_standing(ch: &Character, place: Place, depth: u32) -> Vec<Vec
     .into_iter()
     .filter(|line: &Vec<_>| !line.is_empty())
     .collect();
+    changes.extend(relic_changes(ch, &tried));
     let mut lines = vec![vec![(heading.to_string(), GOLD)]];
     lines.extend(off);
     if changes.is_empty() {
@@ -2686,12 +2711,27 @@ pub(crate) fn worn_standing(ch: &Character, place: Place, depth: u32) -> Vec<Vec
     lines
 }
 
+/// What wearing something else gives and takes of what a relic does, a line
+/// each. What it gives, the relic's own card has said already.
+fn relic_changes(ch: &Character, tried: &Character) -> Vec<Vec<(String, Color)>> {
+    let (from, to) = (Relic::worn(&ch.inventory), Relic::worn(&tried.inventory));
+    if from == to {
+        return Vec::new();
+    }
+    let gained = to.map(|_| ("Gains its relic rule".to_string(), GOOD));
+    let lost = from.map(|relic| (format!("Loses: {}", relic.def().rule), BAD));
+    gained
+        .into_iter()
+        .chain(lost)
+        .map(|line| vec![line])
+        .collect()
+}
+
 /// `ch` with the item at `place` in the pack equipped, with the rest of the
-/// pack out of the way of what comes off. None for what cannot be worn or is
-/// worn already.
-fn tried_on(ch: &Character, place: Place) -> Option<Character> {
+/// pack out of the way of what comes off, or why it cannot be.
+fn tried_on(ch: &Character, place: Place) -> Result<Character, InvError> {
     if !matches!(place, Place::Backpack(_)) {
-        return None;
+        return Err(InvError::WrongSlot);
     }
     let mut trial = ch.clone();
     for i in 0..BACKPACK_SIZE {
@@ -2699,8 +2739,8 @@ fn tried_on(ch: &Character, place: Place) -> Option<Character> {
             trial.inventory.clear(Place::Backpack(i));
         }
     }
-    trial.inventory.equip(place).ok()?;
-    Some(trial)
+    trial.inventory.equip(place)?;
+    Ok(trial)
 }
 
 /// What wearing the item at `place` would change of the attributes.
@@ -5699,6 +5739,80 @@ mod tests {
                 .rules
                 .is_empty()
         );
+    }
+
+    fn a_relic(relic: Relic, id: u32) -> Item {
+        let mut ids = crate::items::ItemIds::starting_at(id);
+        let mut rng = crate::rng::Rng::new(u64::from(id));
+        crate::loot::relic(relic, Class::Mage, 9, &mut rng, &mut ids)
+    }
+
+    #[test]
+    fn a_relic_s_card_tells_its_rule_and_its_catch_in_a_colour_of_its_own() {
+        for rarity in Rarity::ALL {
+            let c = rarity_color(rarity);
+            let apart = (c.r - RELIC.r).abs() + (c.g - RELIC.g).abs() + (c.b - RELIC.b).abs();
+            assert!(apart > 0.4, "{rarity:?}: {apart}");
+        }
+        for (i, relic) in Relic::ALL.into_iter().enumerate() {
+            let def = relic.def();
+            let mut ch = Character::new("Test", Class::Mage);
+            // Worth the most to say: another relic coming off for it, or a
+            // piece of every other kind.
+            let other = Relic::ALL[if i == 0 { 2 } else { 0 }];
+            let slot = |r| a_relic(r, 1).slots()[0];
+            if slot(other) == slot(relic) {
+                let at = ch.inventory.add(a_relic(other, 80)).unwrap();
+                ch.inventory.equip(at).unwrap();
+            }
+            let at = ch.inventory.add(a_relic(relic, 90)).unwrap();
+            for (w, h) in SIZES {
+                let l = Layout::new(w, h);
+                let bounds = card_bounds(&l);
+                let card = cell_card(&l, &ch, at, 9).unwrap();
+                assert!(bounds.encloses(&card.rect), "{relic:?} at {w}x{h}");
+                assert_eq!(card.texts[0].color, RELIC);
+                assert!(said(&card, RELIC).starts_with(&format!("{} Relic", def.name)));
+                assert!(said(&card, GOOD).starts_with(def.rule), "{relic:?}");
+                assert!(said(&card, BAD).starts_with(def.catch), "{relic:?}");
+                for t in &card.texts {
+                    assert!(card.rect.encloses(&t.rect), "{relic:?}: {:?}", t.text);
+                    assert!(!t.text.ends_with(".."), "{relic:?}: {:?} cut", t.text);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_card_says_what_relic_rule_comes_and_goes_and_refuses_a_second() {
+        let (home, vein, ring) = (Relic::Homeward, Relic::OpenVein, Relic::SecondGrave);
+        let mut ch = Character::new("Test", Class::Rogue);
+        let at = ch.inventory.add(a_relic(home, 80)).unwrap();
+        let gains = ("Gains its relic rule".to_string(), GOOD);
+        let loses = |relic: Relic| (format!("Loses: {}", relic.def().rule), BAD);
+        assert_eq!(standing(&ch, at).last(), Some(&gains));
+        ch.inventory.equip(at).unwrap();
+        // One for another in the same hand.
+        let next = ch.inventory.add(a_relic(vein, 90)).unwrap();
+        assert!(standing(&ch, next).ends_with(&[gains, loses(home)]));
+        // For something that is none.
+        let plain = item(95, "Dirk", a_relic(vein, 1).kind, [0; 6]);
+        let plain = ch.inventory.add(plain).unwrap();
+        assert_eq!(standing(&ch, plain).last(), Some(&loses(home)));
+        // On a finger, beside it: refused, on the card and by either way.
+        let second = ch.inventory.add(a_relic(ring, 99)).unwrap();
+        let why = InvError::OneRelic.message();
+        assert_eq!(standing(&ch, second), [(why.to_string(), BAD)]);
+        let before = ch.clone();
+        let mut s = InventoryScreen::new();
+        s.selected = second;
+        s.update(&mut ch, &press(|i| i.activate = true), 0.016);
+        assert_eq!((s.message(), &ch), (Some(why), &before));
+        let mut s = InventoryScreen::new();
+        s.held = Some(second);
+        let finger = Place::Equipped(Slot::RingLeft);
+        s.pick(&mut ch, finger, &mut ScreenOutcome::default());
+        assert_eq!((s.message(), &ch), (Some(why), &before));
     }
 
     #[test]

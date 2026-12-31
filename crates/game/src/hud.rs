@@ -30,7 +30,7 @@ use crate::{
     grid::TileGrid,
     growth::{LEVEL_UP_TIME, XpFeed},
     inventory_icons::{self as icons, Style},
-    inventory_ui::{Rect, rarity_color},
+    inventory_ui::{Rect, item_color},
     items::{BELT_SIZE, Character, Consumable, Inventory, Item, Place, Slot},
     potions, rest,
     sigils::{self, Sigil},
@@ -580,7 +580,7 @@ pub fn draw_vitals(ui: &mut Ui, fighter: &Fighter, alarms: Alarms, weapon: Optio
     );
     match weapon {
         Some(item) => {
-            let rc = rarity_color(item.rarity);
+            let rc = item_color(item);
             icons::draw(ui, icons::item_icon(item), ix, iy, u, rc, Style::Full);
             // A hairline of the rarity colour along the bottom of the well.
             ui.rect(
@@ -1571,7 +1571,7 @@ pub fn draw_belt(ui: &mut Ui, inventory: &Inventory, sight_left: f32) {
                 (well.x + (well.w - icon) / 2.0).round(),
                 (well.y + (well.h - icon) / 2.0).round(),
             );
-            let rc = rarity_color(item.rarity);
+            let rc = item_color(item);
             icons::draw(ui, icons::item_icon(item), x, y, u, rc, Style::Full);
         }
         // How many, over the picture's lower corner, where there is a stack.

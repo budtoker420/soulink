@@ -360,7 +360,7 @@ pub fn draw_portal(
 mod tests {
     use super::*;
     use crate::{
-        inventory_ui::rarity_color,
+        inventory_ui::{RELIC, rarity_color},
         items::Rarity,
         player::EYE_HEIGHT,
         torches::{TORCH_INTENSITY, TORCH_LIGHT, TORCH_RADIUS},
@@ -758,6 +758,7 @@ mod tests {
         ] {
             others.push(("rarity", rgb(rarity_color(r))));
         }
+        others.push(("relic", rgb(RELIC)));
         for (name, c) in others {
             let d = (hue(c) - mine).rem_euclid(360.0);
             let d = d.min(360.0 - d);

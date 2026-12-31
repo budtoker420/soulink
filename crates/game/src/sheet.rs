@@ -38,7 +38,7 @@ use crate::{
     mastery,
     modifiers::{self, Modifier},
     player::{RUN_SPEED, WALK_SPEED},
-    poison,
+    poison, purse,
     relics::Relic,
     rest,
     sigils::Sigil,
@@ -69,7 +69,7 @@ pub enum Origin {
     Race,
     /// The run's trait.
     Trait,
-    /// The rule of the relic worn.
+    /// The relic worn: its rule, and the piece itself.
     Relic,
     /// A bargain struck at an altar.
     Bargain,
@@ -434,7 +434,8 @@ impl Sheet {
             }
             if bonus.idle.is_some() {
                 for gift in &mut bonus.gives {
-                    gift.live = false;
+                    // A relic asks its price whether or not its rule helps.
+                    gift.live = *key == Key::Relic && gift.tone == Tone::Bad;
                 }
             }
         }
@@ -618,6 +619,14 @@ fn skills(ch: &Character) -> Vec<(Skill, &'static str)> {
         .zip(KEY_NAMES)
         .filter_map(|(skill, key)| Some((skill?, key)))
         .collect()
+}
+
+/// What a piece worn counts as: a relic is told from any other.
+fn worn_origin(item: &Item) -> Origin {
+    match Relic::of_item(item) {
+        Some(_) => Origin::Relic,
+        None => Origin::Gear(item.rarity),
+    }
 }
 
 /// Where a piece worn in `slot` is, in a few words.
@@ -942,6 +951,14 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
     // The relic worn, and the bargains struck.
     if let Some(relic) = Relic::worn(&ch.inventory) {
         let def = relic.def();
+        let mut gives = vec![
+            gift(def.rule.to_string(), Tone::Good),
+            gift(def.catch.to_string(), Tone::Bad),
+        ];
+        if relic == Relic::Tollkeeper && ch.currency > 0 {
+            let now = share(1.0 + purse::toll(ch));
+            gives.push(gift(format!("Now {now} damage"), Tone::Plain));
+        }
         keys.push(Key::Relic);
         out.push(Bonus {
             origin: Origin::Relic,
@@ -949,13 +966,10 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
             sigil: Some(Sigil::Relic),
             slot: None,
             from: "Relic".to_string(),
-            gives: vec![
-                gift(def.rule.to_string(), Tone::Good),
-                gift(def.catch.to_string(), Tone::Bad),
-            ],
+            gives,
             stats: Vec::new(),
             reaches: Vec::new(),
-            idle: None,
+            idle: relic_idle(ch, relic).map(str::to_string),
         });
     }
     for &bargain in &ch.bargains {
@@ -1215,7 +1229,7 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
         }
         keys.push(Key::Item(slot));
         out.push(Bonus {
-            origin: Origin::Gear(item.rarity),
+            origin: worn_origin(item),
             name: item.name.clone(),
             sigil: None,
             slot: Some(slot),
@@ -1294,6 +1308,30 @@ fn leaves(ch: &Character, what: impl Fn(Does) -> bool) -> bool {
         }
         _ => false,
     })
+}
+
+/// Whether anyone fights beside `ch`: the raised, or a deckhand.
+fn accompanied(ch: &Character) -> bool {
+    traits::raising(ch).is_some() || traits::has_deckhand(ch)
+}
+
+/// Why the rule of `relic` can do nothing as `ch` stands, where that is
+/// plain.
+fn relic_idle(ch: &Character, relic: Relic) -> Option<&'static str> {
+    let attack = derived::base_weapon(ch).attack;
+    match relic {
+        Relic::Tollkeeper if ch.currency == 0 => Some("Needs coin in your purse"),
+        Relic::UnburiedCrown if !accompanied(ch) => Some("Nobody fights beside you"),
+        Relic::Mirrorwall if attack != Attack::Melee => {
+            Some("Needs a melee weapon or bare hands to block with")
+        }
+        Relic::RedTithe => {
+            let skill = |(s, _): (Skill, _)| matches!(s.def().cost, Cost::Mana(_));
+            let spends = attack == Attack::Magic || skills(ch).into_iter().any(skill);
+            (!spends).then_some("Nothing you do takes mana")
+        }
+        _ => None,
+    }
 }
 
 /// Whether anything gives `ch` a Ward as they stand: Bracing worn, or a
@@ -1378,7 +1416,7 @@ fn enchant_kit(
             }
         }
         Enchant::Pack => {
-            if traits::raising(ch).is_some() || traits::has_deckhand(ch) {
+            if accompanied(ch) {
                 reaches.push(Reach {
                     what: "Companions' damage to the staggered".to_string(),
                     effect: percent(traits::boons(ch).companions * (1.0 + worn.share(kind))),
@@ -1978,7 +2016,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             if let Some(item) = ch.inventory.equipped(slot) {
                 let n = item.bonuses.get(a) as f32;
                 t.add(
-                    Origin::Gear(item.rarity),
+                    worn_origin(item),
                     item.name.as_str(),
                     n,
                     Some(Key::Item(slot)),
@@ -2240,7 +2278,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         let middle = (low + high) as f32 / 2.0;
         match weapon_item {
             Some(item) => t.base(
-                Origin::Gear(item.rarity),
+                worn_origin(item),
                 item.name.as_str(),
                 middle,
                 format!("{low}-{high}"),
@@ -2590,7 +2628,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         for slot in Slot::ALL {
             if let Some(item) = ch.inventory.equipped(slot) {
                 t.add(
-                    Origin::Gear(item.rarity),
+                    worn_origin(item),
                     item.name.as_str(),
                     item.armour() as f32,
                     Some(Key::Item(slot)),
@@ -2637,7 +2675,7 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         let through = combat::block_share(bare, derived::shielded(ch));
         match off.filter(|_| derived::shielded(ch)) {
             Some(shield) => t.base(
-                Origin::Gear(shield.rarity),
+                worn_origin(shield),
                 shield.name.as_str(),
                 through,
                 stopped(through),
