@@ -26,9 +26,118 @@ pub(super) fn stand() -> Pose {
 }
 
 /// Its blows beside its plain one, each drawn back, landed and carried
-/// through. STAND-IN: every one of them is its plain blow yet.
-pub(super) fn blow(_who: Figure, _manner: Manner) -> Option<[Pose; 3]> {
-    None
+/// through.
+pub(super) fn blow(_who: Figure, manner: Manner) -> Option<[Pose; 3]> {
+    let ready = stand();
+    Some(match manner {
+        // The boulder hung out level at the end of its arm, the whole boiler turned
+        // away after it, and swung right round the front.
+        Manner::Sweep => [
+            Pose {
+                roll: 0.08,
+                bow: 0.14,
+                twist: -1.1,
+                nod: 0.0,
+                look: 0.85,
+                arms: [limb(1.3, 0.6, 0.1), limb(0.9, 0.1, 0.8)],
+                legs: [limb(0.05, 0.24, 0.45), limb(0.66, 0.24, 0.9)],
+                ..ready
+            },
+            Pose {
+                advance: 0.1,
+                roll: -0.04,
+                bow: 0.26,
+                twist: 0.45,
+                nod: -0.1,
+                look: -0.3,
+                arms: [limb(1.5, 0.15, 0.05), limb(-0.2, 0.8, 0.4)],
+                legs: [limb(0.1, 0.2, 0.52), limb(0.7, 0.2, 0.95)],
+                ..ready
+            },
+            Pose {
+                advance: 0.1,
+                roll: -0.09,
+                bow: 0.28,
+                twist: 1.05,
+                nod: -0.1,
+                look: -0.7,
+                arms: [limb(1.35, -0.25, 0.2), limb(-0.35, 0.8, 0.4)],
+                legs: [limb(0.1, 0.2, 0.52), limb(0.7, 0.2, 0.95)],
+                ..ready
+            },
+        ],
+        // The rake pulled back to its side and thrust straight out, tines first,
+        // the boulder kept low behind.
+        Manner::Jab => [
+            Pose {
+                bow: 0.02,
+                twist: 0.5,
+                nod: 0.05,
+                look: -0.4,
+                arms: [limb(0.6, 0.12, 0.4), limb(-0.15, 0.35, 1.75)],
+                legs: [limb(0.55, 0.16, 0.75), limb(0.15, 0.16, 0.5)],
+                ..ready
+            },
+            Pose {
+                advance: 0.12,
+                bow: 0.24,
+                twist: -0.5,
+                nod: -0.1,
+                look: 0.4,
+                arms: [limb(-0.2, 0.35, 0.5), limb(1.45, 0.0, 0.05)],
+                legs: [limb(0.1, 0.16, 0.5), limb(0.7, 0.16, 0.95)],
+                ..ready
+            },
+            Pose {
+                advance: 0.12,
+                bow: 0.26,
+                twist: -0.58,
+                nod: -0.1,
+                look: 0.45,
+                arms: [limb(-0.25, 0.35, 0.5), limb(1.35, 0.0, 0.15)],
+                legs: [limb(0.1, 0.16, 0.5), limb(0.7, 0.16, 0.95)],
+                ..ready
+            },
+        ],
+        // The rake still out where it was thrust, the boulder heaved straight up
+        // over its head on the other arm; then down in front, bent double over it.
+        // (One fist, where its slam is both.)
+        Manner::Crush => [
+            Pose {
+                advance: 0.04,
+                pitch: 0.05,
+                roll: -0.1,
+                bow: -0.2,
+                twist: -0.3,
+                nod: 0.1,
+                look: 0.25,
+                arms: [limb(3.0, 0.12, 0.15), limb(1.1, 0.25, 0.3)],
+                legs: [limb(0.2, 0.2, 0.4), limb(0.5, 0.2, 0.6)],
+                ..ready
+            },
+            Pose {
+                advance: 0.14,
+                bow: 0.72,
+                twist: 0.22,
+                nod: -0.4,
+                look: -0.1,
+                arms: [limb(1.12, 0.0, 0.1), limb(0.1, 0.7, 0.5)],
+                legs: [limb(0.4, 0.24, 0.85), limb(0.6, 0.24, 0.95)],
+                ..ready
+            },
+            Pose {
+                advance: 0.14,
+                bow: 0.78,
+                twist: 0.26,
+                nod: -0.38,
+                look: -0.1,
+                arms: [limb(1.06, -0.02, 0.1), limb(0.05, 0.7, 0.5)],
+                legs: [limb(0.44, 0.24, 0.92), limb(0.64, 0.24, 1.02)],
+                ..ready
+            },
+        ],
+        Manner::Lunge | Manner::Double => return None,
+    })
 }
 
 /// Wound right round behind the boulder of its fist, out wide and up, the
@@ -292,4 +401,21 @@ pub(super) fn dying(from: Pose, p: f32) -> Pose {
     // It stands a moment as the light goes, and then nothing stops it.
     let fall = ((p - 0.3) / 0.6).clamp(0.0, 1.0);
     from.mix(sagged, smooth(p / 0.42)).mix(down, fall * fall)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn its_blows_are_told_apart_and_land_ahead_of_it() {
+        blows::checks::well_struck(
+            EnemyKind::SlagGolem,
+            &[
+                (Manner::Sweep, part::forearm(part::RIGHT)),
+                (Manner::Jab, part::forearm(part::LEFT)),
+                (Manner::Crush, part::forearm(part::RIGHT)),
+            ],
+        );
+    }
 }
