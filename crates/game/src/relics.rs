@@ -260,7 +260,7 @@ mod tests {
     use super::*;
     use crate::{
         derived::{self, Derived},
-        items::{Character, Class, Consumable, ItemIds, Place, Rarity, Slot},
+        items::{Character, Class, Consumable, ItemIds, PerkState, Place, Rarity, Slot},
         loot,
         potions::{self, Effects},
         run::Run,
@@ -303,6 +303,106 @@ mod tests {
                 let inventory = &world.character.inventory;
                 assert_eq!(Relic::worn(inventory), Some(relic));
                 assert_eq!(inventory.items().count(), carried + 1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_lesson_or_a_piece_of_gear_changes_no_deal() {
+        for class in Class::ALL {
+            let mut ch = loot::starting_character(class, 3, &mut ItemIds::new());
+            let deal = |ch: &Character| -> Vec<Relic> {
+                let who = Wearer::of(ch);
+                (0..).map_while(|n| dealt(3, who, n)).collect()
+            };
+            let before = deal(&ch);
+            (ch.level, ch.currency) = (30, 0);
+            crate::training::refresh(&mut ch);
+            for perk in &mut ch.perks {
+                perk.state = PerkState::Trained;
+            }
+            let mut ids = ItemIds::starting_at(900);
+            for item in loot::enchanted_kit(class, 9, 3, &mut ids) {
+                let at = ch.inventory.add(item).unwrap();
+                ch.inventory.equip(at).unwrap();
+            }
+            ch.bargains = crate::altars::Bargain::ALL.to_vec();
+            assert_eq!(deal(&ch), before, "{class:?}");
+        }
+    }
+
+    /// What the boss of `depth` leaves someone of `class` in the run of
+    /// `seed`, all of it: what it rolls as anything does, and then a relic
+    /// if there is one.
+    fn left(seed: u64, depth: u32, class: Class) -> Vec<Item> {
+        let mut world = World::with_class(Run::at_depth(seed, depth), class);
+        world.combat.enemies.retain(|e| e.kind.is_boss());
+        assert_eq!(world.combat.enemies.len(), 1, "one boss at {depth}");
+        world.combat.chests.clear();
+        let boss = &world.combat.enemies[0];
+        let (kind, elite) = (boss.kind, boss.elite);
+        let mut rng = Rng::for_floor(seed, depth, boss.loot_seed);
+        let source = loot::Source::Enemy { kind, elite };
+        let who = Wearer::of(&world.character);
+        let rolled = loot::roll(source, depth, who, &mut rng, &mut ItemIds::new());
+        world.loot_everything();
+        let lying = world.ground.items().iter();
+        let left: Vec<Item> = lying.map(|g| g.item.clone()).collect();
+        let sort = |it: &Item| (it.name.clone(), it.bonuses, it.enchants.clone());
+        let mine: Vec<_> = left.iter().map(sort).take(rolled.len()).collect();
+        assert_eq!(mine, rolled.iter().map(sort).collect::<Vec<_>>());
+        assert!(
+            left[rolled.len()..]
+                .iter()
+                .all(|it| Relic::of_item(it).is_some())
+        );
+        left
+    }
+
+    #[test]
+    fn a_layer_s_boss_leaves_the_relic_dealt_to_it_half_the_time() {
+        let class = Class::Barbarian;
+        let (mut found, runs) = (0, 40);
+        for seed in 0..runs {
+            for layer in [1, 2] {
+                let items = left(seed, layer * 5, class);
+                let relics: Vec<Relic> = items.iter().filter_map(Relic::of_item).collect();
+                let due = dealt(seed, class.into(), layer as usize);
+                assert!(relics.is_empty() || relics == [due.unwrap()], "{relics:?}");
+                found += relics.len();
+            }
+        }
+        let share = found as f32 / (2 * runs) as f32;
+        assert!((0.35..0.65).contains(&share), "{share}");
+        // Past the end of the deal there is none.
+        for seed in 0..8 {
+            let layers = (0..).map_while(|n| dealt(seed, class.into(), n)).count();
+            let items = left(seed, 5 * layers as u32, class);
+            assert!(items.iter().all(|it| Relic::of_item(it).is_none()));
+        }
+    }
+
+    #[test]
+    fn no_other_loot_and_no_keeper_has_one() {
+        let mut ids = ItemIds::new();
+        let none = |items: &[Item]| {
+            for item in items {
+                assert_eq!(Relic::of_item(item), None, "{}", item.name);
+            }
+        };
+        for class in Class::ALL {
+            let mut rng = Rng::new(class as u64);
+            for depth in [1, 5, 40] {
+                let mut smith = loot::Smith::new(&mut rng, &mut ids, class, depth);
+                for _ in 0..1500 {
+                    none(&[smith.gear(Rarity::Legendary), smith.gear(Rarity::Epic)]);
+                }
+                for seed in 0..12 {
+                    none(&loot::enchanted_kit(class, depth, seed, &mut ids));
+                    for keeper in crate::shop::Keeper::ALL {
+                        none(&keeper.for_visit(seed, depth, class, &mut ids).items);
+                    }
+                }
             }
         }
     }

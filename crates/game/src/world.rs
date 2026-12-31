@@ -25,7 +25,7 @@ use crate::{
     particles::Particles,
     player::{EYE_HEIGHT, MoveIntent, Player},
     races::Race,
-    relics::Relic,
+    relics::{self, Relic},
     rng::Rng,
     run::{FLOORS_PER_LAYER, Run},
     sheet::Sheet,
@@ -51,6 +51,8 @@ pub const BANNER_TIME: f32 = 3.0;
 pub const DEATH_PAUSE: f32 = 1.0;
 /// Tells the relic a boss leaves from everything else it does.
 const RELIC_SALT: u64 = 0x5EE4_1C0B;
+/// How often a layer's boss leaves one.
+const RELIC_CHANCE: f32 = 0.5;
 /// Keys that attack, besides the left mouse button.
 pub const ATTACK_KEYS: [KeyCode; 1] = [KeyCode::KeyF];
 /// Keys that guard, besides the right mouse button.
@@ -2309,10 +2311,32 @@ impl World {
                     &mut self.ids,
                 ));
             }
+            if let loot::Source::Enemy { kind, .. } = source {
+                items.extend(self.boss_relic(kind, loot_seed));
+            }
             let toward = self.player.pos - pos;
             best = finer(best, self.lay_find(pos, toward, items));
         }
         self.hear_drop(best);
+    }
+
+    /// The relic an enemy of `kind`, slain, leaves (spec 4.5): a layer's
+    /// boss on its own floor leaves the one dealt to that layer
+    /// ([`relics::dealt`]) half of the time. From a stream of its own, so
+    /// the rest of what it leaves is as it would be without. A layer past
+    /// the end of the deal has none.
+    fn boss_relic(&mut self, kind: combat::EnemyKind, loot_seed: u64) -> Option<Item> {
+        let mut rng = self.loot_rng(loot_seed ^ RELIC_SALT);
+        if !kind.is_boss()
+            || self.run.floor_in_layer() != FLOORS_PER_LAYER
+            || !rng.chance(RELIC_CHANCE)
+        {
+            return None;
+        }
+        let who = crate::classes::Wearer::of(&self.character);
+        let relic = relics::dealt(self.run.seed, who, self.run.layer() as usize)?;
+        let depth = self.run.depth;
+        Some(loot::relic(relic, who, depth, &mut rng, &mut self.ids))
     }
 
     /// [`World::lay`], for what the dungeon gives and not what the player
