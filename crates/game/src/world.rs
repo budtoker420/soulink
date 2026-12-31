@@ -459,9 +459,26 @@ impl World {
         drink
     }
 
-    /// STAND-IN: the frost flask's.
-    fn throw_frost(&mut self, _place: items::Place) -> crate::potions::Drink {
-        crate::potions::Drink::Refused("It does nothing yet")
+    /// Throws the frost flask at `place` at whoever is looked at, or as far
+    /// ahead as it goes (see [`crate::frost`]).
+    fn throw_frost(&mut self, place: items::Place) -> crate::potions::Drink {
+        use crate::potions::Drink;
+        if self.combat.fighter.is_dead() {
+            return Drink::Refused("You are dead");
+        }
+        let Ok(flask) = self.character.inventory.take(place) else {
+            return Drink::Nothing;
+        };
+        let (from, forward) = (self.player.pos, self.player.forward());
+        let at = crate::frost::lands(&self.combat, &self.floor, from, forward);
+        let enemies = &mut self.combat.enemies;
+        Drink::Drank(
+            match crate::frost::burst(enemies, &self.floor, at, &mut self.thrown) {
+                0 => flask.name,
+                1 => format!("{}  1 enemy is chilled", flask.name),
+                n => format!("{}  {n} enemies are chilled", flask.name),
+            },
+        )
     }
 
     /// STAND-IN: the black candle's.
