@@ -1706,7 +1706,7 @@ pub(super) fn idle_wight(d: &mut Dice) -> Vec<f32> {
 
 /// Planks bound together and struck: the board's own knock, short and dull,
 /// with the hand behind it damping it.
-fn planks(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
+pub(super) fn planks(d: &mut Dice, freq: f32, t60: f32) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&knock(d, freq, t60, 0.0025, 2600.0), 0.0, 1.0);
     l.add(&thwack(d, 1900.0), 0.0, 0.45);
