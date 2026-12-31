@@ -307,7 +307,7 @@ mod tests {
         bestiary::{Rank, reigning},
         derived::{Derived, NEUTRAL},
         items::{Attributes, BackKind, Class, ItemId, ItemIds, Rarity, Slot},
-        loot::{Smith, Source, Trove, lantern, roll, torch, trophy},
+        loot::{FOR_ANYONE, Smith, Source, Trove, lantern, roll, torch, trophy},
         modifiers::Modification,
         rng::Rng,
         valuables::Valuable,
@@ -688,6 +688,9 @@ mod tests {
                 out.push(smith.health_potion());
                 out.push(smith.mana_potion());
                 out.push(smith.sight_elixir());
+                out.push(smith.smoke_bomb());
+                out.push(smith.venom_vial());
+                out.extend(FOR_ANYONE.map(|make| make(&mut smith)));
                 for rarity in Rarity::ALL {
                     out.extend(WeaponKind::ALL.map(|k| smith.weapon(k, rarity)));
                     out.extend(OffHandKind::ALL.map(|k| smith.off_hand(k, rarity)));

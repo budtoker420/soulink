@@ -53,7 +53,8 @@
 //!   instead. Health potions are the
 //!   only healing, sized to restore about a quarter to a third of a starting
 //!   character's health on the first floor; mana potions turn up mostly for
-//!   the Mage; sight elixirs are uncommon; a waystone, which opens a
+//!   the Mage; sight elixirs are uncommon, and as often as one there is
+//!   one of the [`FOR_ANYONE`] in its place; a waystone, which opens a
 //!   portal to town and back, turns up about once every two or three
 //!   floors, from chests and enemies but never from a breakable.
 //! - **Lights.** A torch turns up now and then in a chest or a smashed
@@ -208,7 +209,7 @@ pub fn roll(
                 1 => smith.waystone(),
                 2 => smith.health_potion(),
                 3 => smith.mana_potion(),
-                4 => smith.sight_elixir(),
+                4 => smith.elixir_find(),
                 _ => {
                     let rarity = smith.rarity(luck);
                     smith.gear(rarity)
@@ -514,6 +515,8 @@ const WAYSTONE_SECRET: f32 = 6.0;
 const DEPTH_SCALING: f32 = 0.10;
 /// Tells an item's modifiers from everything else rolled for it.
 const MODIFIER_SALT: u64 = 0x30D1_F1E5;
+/// Tells what is found in a sight elixir's place from everything else.
+const ELIXIR_SALT: u64 = 0xE11C_514E;
 /// Bonuses grow by this much per floor.
 const BONUS_SCALING: f32 = 0.12;
 /// Rarity luck grows by this much per floor...
@@ -693,6 +696,17 @@ fn tool(id: crate::items::ItemId, name: &str, kind: ItemKind) -> Item {
         modifiers: Vec::new(),
     }
 }
+
+/// The consumables anyone can use that are found where a sight elixir might
+/// have been, and sold in turns. The first is the only one the merchant
+/// always has.
+pub(crate) const FOR_ANYONE: [fn(&mut Smith<'_>) -> Item; 5] = [
+    |smith| smith.fighters_tonic(),
+    |smith| smith.frost_flask(),
+    |smith| smith.barbed_oil(),
+    |smith| smith.black_candle(),
+    |smith| smith.floor_chart(),
+];
 
 /// Makes items for one character's class at one depth: names, rarities,
 /// damage, armour and bonuses. Every item takes the next id from `ids`.
@@ -1010,6 +1024,43 @@ impl<'a> Smith<'a> {
     /// An elixir that shows secret doors for a while.
     pub(crate) fn sight_elixir(&mut self) -> Item {
         self.consumable(Consumable::SightElixir)
+    }
+
+    /// What is found where a sight elixir might be: one half the time, else
+    /// one of the [`FOR_ANYONE`]. Drawn apart, so everything else a seed
+    /// gives comes out as it did when it was always the elixir.
+    fn elixir_find(&mut self) -> Item {
+        let mut apart = Rng::for_floor(self.rng.clone().next_u64(), self.depth, ELIXIR_SALT);
+        if apart.chance(0.5) {
+            self.sight_elixir()
+        } else {
+            apart.pick(&FOR_ANYONE)(self)
+        }
+    }
+
+    /// A tonic that refills stamina.
+    pub(crate) fn fighters_tonic(&mut self) -> Item {
+        self.consumable(Consumable::FightersTonic)
+    }
+
+    /// A flask to throw, that chills where it bursts.
+    pub(crate) fn frost_flask(&mut self) -> Item {
+        self.consumable(Consumable::FrostFlask)
+    }
+
+    /// Oil for any weapon, that makes its hits bleed.
+    pub(crate) fn barbed_oil(&mut self) -> Item {
+        self.consumable(Consumable::BarbedOil)
+    }
+
+    /// A candle that puts a Death Mark on an enemy.
+    pub(crate) fn black_candle(&mut self) -> Item {
+        self.consumable(Consumable::BlackCandle)
+    }
+
+    /// A chart of the floor it is read on.
+    pub(crate) fn floor_chart(&mut self) -> Item {
+        self.consumable(Consumable::FloorChart)
     }
 
     /// A smoke bomb, for a Rogue to vanish in.
@@ -1502,7 +1553,7 @@ mod tests {
         traits::Trait,
     };
     use dungeon::{GenParams, SpawnKind};
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
 
     const ORDINARY: [EnemyKind; 5] = [
         EnemyKind::Skeleton,
@@ -1915,8 +1966,9 @@ mod tests {
 
     // ---- valuables and troves -------------------------------------------------
 
-    /// What a floor's troves are rolled as, in the order they stand.
-    fn floor_troves(seed: u64, depth: u32) -> Vec<Source> {
+    /// What a floor's breakables and troves are rolled as, in the order they
+    /// stand.
+    fn floor_props(seed: u64, depth: u32) -> Vec<Source> {
         let floor = dungeon::generate(
             seed,
             &GenParams {
@@ -1929,8 +1981,14 @@ mod tests {
             .props
             .iter()
             .filter_map(|p| p.kind.holds())
-            .filter(|s| matches!(s, Source::Trove(_)))
             .collect()
+    }
+
+    /// The troves among them.
+    fn floor_troves(seed: u64, depth: u32) -> Vec<Source> {
+        let mut props = floor_props(seed, depth);
+        props.retain(|s| matches!(s, Source::Trove(_)));
+        props
     }
 
     #[test]
@@ -3061,6 +3119,53 @@ mod tests {
         }
     }
 
+    /// Whether `item` is one of the [`FOR_ANYONE`].
+    fn for_anyone(item: &Item) -> bool {
+        use Consumable::*;
+        matches!(
+            item.kind,
+            ItemKind::Consumable(FightersTonic | FrostFlask | BarbedOil | BlackCandle | FloorChart)
+        )
+    }
+
+    #[test]
+    fn half_the_sight_elixirs_found_are_one_of_five_others_evenly() {
+        let mut sight = 0.0;
+        let mut each: HashMap<ItemKind, f32> = HashMap::new();
+        for (source, depth) in [(CHEST, 1), (SECRET, 3), (ELITE, 8), (ENEMY, 12)] {
+            for it in many(source, depth, Class::Ranger, 60_000, 17) {
+                if it.kind == ItemKind::Consumable(Consumable::SightElixir) {
+                    sight += 1.0;
+                } else if for_anyone(&it) {
+                    assert_sane(&it, depth);
+                    *each.entry(it.kind).or_default() += 1.0;
+                }
+            }
+        }
+        let others: f32 = each.values().sum();
+        let share = sight / (sight + others);
+        assert!((0.48..0.52).contains(&share), "{share}");
+        assert_eq!(each.len(), FOR_ANYONE.len());
+        for (kind, n) in each {
+            assert!((0.18..0.22).contains(&(n / others)), "{kind:?}: {n}");
+        }
+    }
+
+    #[test]
+    fn what_is_for_anyone_draws_nothing_from_the_stream() {
+        // So whatever is found or laid out beside it is the same as ever.
+        let mut ids = ItemIds::new();
+        for seed in 0..50 {
+            let mut rng = Rng::new(seed);
+            let before = rng.clone();
+            let mut smith = Smith::new(&mut rng, &mut ids, Class::Mage, 4);
+            let found = smith.elixir_find();
+            assert!(for_anyone(&found) || found.name == "Sight Elixir");
+            assert!(FOR_ANYONE.iter().all(|make| for_anyone(&make(&mut smith))));
+            assert_eq!(rng, before);
+        }
+    }
+
     // ---- a whole floor's pay-out -------------------------------------------------
 
     /// What pays out on the floor at `depth` generated from `seed`: its
@@ -3204,6 +3309,42 @@ mod tests {
             }
         }
         (all as f32 / floors as f32, chests as f32 / floors as f32)
+    }
+
+    #[test]
+    fn a_layer_holds_a_couple_of_sight_elixirs_and_as_many_of_the_others() {
+        // Measured: about two of each over the first layer, and three and a
+        // half over the third.
+        for class in [Class::Barbarian, Class::Mage] {
+            for layer in [1, 3] {
+                let (mut sight, mut others) = (0usize, 0usize);
+                let runs = 60;
+                let mut ids = ItemIds::new();
+                for seed in 0..runs {
+                    for depth in layer * 5 - 4..=layer * 5 {
+                        let mut rng = Rng::for_floor(seed, depth, 0x300);
+                        let mut sources = floor_sources(seed, depth);
+                        sources.extend(floor_props(seed, depth));
+                        for source in sources {
+                            for it in roll(source, depth, class, &mut rng, &mut ids) {
+                                others += usize::from(for_anyone(&it));
+                                sight += usize::from(
+                                    it.kind == ItemKind::Consumable(Consumable::SightElixir),
+                                );
+                            }
+                        }
+                    }
+                }
+                let per = |n: usize| n as f32 / runs as f32;
+                println!(
+                    "layer {layer} {class:?}: {:.2} sight elixirs, {:.2} others",
+                    per(sight),
+                    per(others)
+                );
+                assert!((1.3..4.5).contains(&per(sight)), "{class:?} {layer}");
+                assert!((0.75..1.33).contains(&(others as f32 / sight as f32)));
+            }
+        }
     }
 
     #[test]
