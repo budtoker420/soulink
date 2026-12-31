@@ -35,6 +35,8 @@ mod flintlock;
 mod floor_mesh;
 mod forms;
 mod gear;
+#[cfg(test)]
+mod gear_bench;
 mod gobs;
 mod grid;
 mod ground;

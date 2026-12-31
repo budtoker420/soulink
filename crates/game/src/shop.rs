@@ -2539,7 +2539,7 @@ pub(crate) mod in_the_world {
 
         /// The kinds of weapon measured for `who`: their own, or their
         /// class's [`kinds`].
-        fn wields(who: Wearer) -> Vec<WeaponKind> {
+        pub(crate) fn wields(who: Wearer) -> Vec<WeaponKind> {
             match who.specialty {
                 Some(kind) => vec![kind],
                 None => kinds(who.class).to_vec(),
@@ -2800,7 +2800,12 @@ pub(crate) mod in_the_world {
 
         /// As [`kept_up_character`], with their weapon made into a `kind`
         /// as good ([`Keeper::weapon_as`]).
-        fn kept_up_with(who: Wearer, kind: WeaponKind, seed: u64, depth: u32) -> Character {
+        pub(crate) fn kept_up_with(
+            who: Wearer,
+            kind: WeaponKind,
+            seed: u64,
+            depth: u32,
+        ) -> Character {
             let keeper = keeper_at(who, seed, depth);
             keeper.dressed(Some(keeper.weapon_as(kind)))
         }

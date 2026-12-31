@@ -661,7 +661,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod balance {
+pub(crate) mod balance {
     use super::*;
     use crate::{
         derived,
@@ -673,7 +673,7 @@ mod balance {
     };
 
     /// `class` in a full random kit of `rarity` made for `depth`.
-    pub(super) fn kitted(class: Class, rarity: Rarity, depth: u32, seed: u64) -> Character {
+    pub(crate) fn kitted(class: Class, rarity: Rarity, depth: u32, seed: u64) -> Character {
         let mut rng = Rng::new(seed);
         let mut ids = ItemIds::new();
         let mut smith = Smith::new(&mut rng, &mut ids, class, depth);
@@ -706,7 +706,7 @@ mod balance {
     }
 
     /// Damage a second with light blows, magic on hit included, and health.
-    pub(super) fn power(ch: &Character) -> (f32, f32) {
+    pub(crate) fn power(ch: &Character) -> (f32, f32) {
         let w = derived::weapon(ch);
         let each = w.damage + Gear::of(ch).runed;
         (each / (w.windup + w.recover), ch.max_health() as f32)
