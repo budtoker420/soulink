@@ -97,9 +97,8 @@ pub struct Embers {
 /// no guard meets it, armour turns its share and a dodge passes through.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Breath {
-    /// It breathes with the player at least this far off, in tiles...
-    pub nearest: f32,
-    /// ...and no further than this, in sight.
+    /// It breathes with the player no further off than this, in tiles, in
+    /// sight.
     pub furthest: f32,
     /// Seconds it draws breath first: the warning.
     pub windup: f32,

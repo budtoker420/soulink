@@ -6033,7 +6033,7 @@ impl Combat {
                         in_sight
                             && !out
                             && e.breath_wait <= 0.0
-                            && (b.nearest..=b.furthest).contains(&dist)
+                            && dist <= b.furthest
                     }) {
                         Some(Feat::Breath)
                     } else if e.kind.burrow().is_some_and(|b| {

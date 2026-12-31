@@ -2171,7 +2171,6 @@ const CINDER_DRAKE: EnemyDef = EnemyDef {
     keen: None,
     burrow: None,
     breath: Some(Breath {
-        nearest: 0.9,
         furthest: 4.0,
         windup: 0.9,
         lasts: 1.6,

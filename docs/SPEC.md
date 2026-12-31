@@ -999,7 +999,7 @@ once, and leaves the character stronger for some minutes after.
     imp lobs: 1 s to gather, 0.9 s in the air, 0.8 times its blow within 0.8
     tiles, then 4 s of fire at a quarter, 4.5 s between throws. It does not
     keep its distance between them, as an imp does.
-  - *The Cinder Drake* breathes fire at a player 0.9 to 4 tiles off in
+  - *The Cinder Drake* breathes fire at a player within 4 tiles in
     plain sight, and only while they are in its room. It draws breath for
     0.9 s, following them for the first 85% of it, the fire climbing its
     throat; then for 1.6 s it pours out, 4.4 tiles, over 22 degrees to
