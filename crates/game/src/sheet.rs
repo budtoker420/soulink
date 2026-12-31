@@ -963,7 +963,7 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
             from: format!("Bargain, {lasts}"),
             gives: vec![
                 gift(def.gift.to_string(), Tone::Good),
-                gift(def.price.to_string(), Tone::Bad),
+                gift(format!("Price: {}", def.price), Tone::Bad),
             ],
             stats: Vec::new(),
             reaches: Vec::new(),
