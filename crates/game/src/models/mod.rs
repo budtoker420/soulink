@@ -100,6 +100,7 @@ pub use self::regalia::Lit;
 pub use self::slag_golem::RAKE_PALM;
 pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
+pub use self::treasure::ALTAR_FIRE;
 #[cfg(test)]
 pub use self::wight::{SHIELD_AT, SHIELD_HALF};
 use self::{
@@ -412,6 +413,10 @@ pub enum Model {
     SlagGolem,
     /// The Burning Deep's boss: a wyvern.
     CinderDrake,
+    /// A worn stone altar with a shallow bowl in its top, stained, without
+    /// its fire: its back to +Z. Its coals are [`Model::Embers`], let down
+    /// to [`ALTAR_FIRE`].
+    Altar,
 }
 
 /// How a thing is shown: what glows on it and how it is turned to have its
@@ -580,7 +585,7 @@ impl Model {
         }
     }
 
-    pub const ALL: [Model; 110] = [
+    pub const ALL: [Model; 111] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -691,6 +696,7 @@ impl Model {
         Model::Grub,
         Model::SlagGolem,
         Model::CinderDrake,
+        Model::Altar,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -836,6 +842,7 @@ impl Model {
             Model::Grub => "grub",
             Model::SlagGolem => "slag-golem",
             Model::CinderDrake => "cinder-drake",
+            Model::Altar => "altar",
             Model::Arm(..)
             | Model::Gear(..)
             | Model::ArmGlow(..)
@@ -895,6 +902,7 @@ impl Model {
                     | Model::PressurePlate
                     | Model::DartSlit
                     | Model::FloorPiece
+                    | Model::Altar
             )
     }
 
@@ -1247,6 +1255,7 @@ pub fn build(model: Model) -> MeshData {
         Model::Grub => grub(&mut art),
         Model::SlagGolem => slag_golem(&mut art),
         Model::CinderDrake => cinder_drake(&mut art),
+        Model::Altar => altar(&mut art),
         Model::Arm(form, _) | Model::ArmGlow(form, _) => arsenal::build(form, &mut art),
         Model::Gear(base, _) | Model::GearGlow(base, _) => match base.def().piece {
             Piece::Armour(_) => wardrobe::build(base, &mut art),

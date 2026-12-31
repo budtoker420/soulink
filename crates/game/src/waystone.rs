@@ -468,6 +468,7 @@ mod tests {
         made: AsMade,
         enemies: Vec<combat::Enemy>,
         chests: Vec<combat::Chest>,
+        altars: Vec<crate::altars::Altar>,
         props: Vec<crate::decor::Prop>,
         shots: Vec<combat::Shot>,
         fixed: Vec<(Vec2, f32)>,
@@ -495,6 +496,7 @@ mod tests {
             made: world.made.clone(),
             enemies,
             chests: world.combat.chests.clone(),
+            altars: world.combat.altars.clone(),
             props: world.combat.props.clone(),
             shots: world.combat.shots.clone(),
             fixed: world.combat.fixed.clone(),
@@ -624,7 +626,8 @@ mod tests {
                 let mut combat = Combat::new();
                 combat.populate(&floor, seed);
                 let torches = crate::torches::place(&floor, seed);
-                combat.props = crate::decor::place(&floor, &torches, seed).props;
+                let decor = crate::decor::place(&floor, &torches, seed);
+                (combat.props, combat.altars) = (decor.props, decor.altars);
                 let solids: Vec<_> = combat.solids().collect();
                 let stairs = Vec2::new(floor.stairs.0 as f32 + 0.5, floor.stairs.1 as f32 + 0.5);
                 // From the middle of every walkable tile, looking each way.
@@ -840,7 +843,7 @@ mod tests {
         assert_eq!(roll(&a.enemies), roll(&b.enemies));
         assert!(a.enemies.iter().any(|e| e.mind == Mind::Chasing));
         assert_eq!(a.fixed, b.fixed);
-        assert_eq!(a.props, b.props);
+        assert_eq!((a.altars, a.props), (b.altars, b.props));
         assert_eq!(a.ground, b.ground);
         assert_eq!(a.explored, b.explored);
         assert_eq!(

@@ -399,7 +399,10 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
         world.open_every_door();
     }
     if opts.map {
-        print!("{}", decor::map_text(&world.floor, &world.combat.props));
+        print!(
+            "{}",
+            decor::map_text(&world.floor, &world.combat.props, &world.combat.altars)
+        );
         if world.town.is_some() {
             println!("the town");
         } else {

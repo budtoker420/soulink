@@ -522,6 +522,21 @@ mod tests {
         assert!(world.combat.altars.is_empty());
     }
 
+    #[test]
+    fn a_spent_altar_is_spent_in_the_game_read_back_and_a_whole_one_whole() {
+        let mut world = (1..100)
+            .map(|seed| World::new(Run::at_depth(seed, 3)))
+            .find(|w| !w.combat.altars.is_empty())
+            .expect("some floor has an altar");
+        let whole = world.combat.altars.clone();
+        assert!(!whole[0].spent);
+        assert_eq!(through_a_file(&world).combat.altars, whole);
+        world.combat.altars[0].spent = true;
+        let back = through_a_file(&world);
+        assert_eq!(back.combat.altars, world.combat.altars);
+        assert_eq!(back.litter, world.litter);
+    }
+
     /// A run on a floor of the dungeon with a secret door on it.
     fn on_a_floor_with_a_secret(depth: u32) -> World {
         (1..200)

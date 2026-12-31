@@ -218,7 +218,7 @@ pub fn stage(
         Model::GaolerHook | Model::GaolerChain => (0.6, true),
         Model::Embers => (0.8, false),
         Model::Portal | Model::PortalVeil | Model::Stall => (2.2, false),
-        Model::Coffer | Model::Reliquary => (1.1, false),
+        Model::Coffer | Model::Reliquary | Model::Altar => (1.1, false),
         Model::Showcase => (1.5, false),
         _ => (1.8, false),
     };

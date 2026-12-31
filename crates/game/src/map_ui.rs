@@ -19,7 +19,8 @@ use dungeon::Tile;
 use engine::{Color, KeyCode, Ui, glam::Vec2, ui::GLYPH_HEIGHT};
 
 use crate::{
-    combat::Chest,
+    altars::Altar,
+    combat::{self, Chest},
     explored::Explored,
     grid::TileGrid,
     hud::{self, BORDER, GROOVE, LABEL_SPACING, MARGIN, WELL},
@@ -72,6 +73,10 @@ const STAIRS: Color = Color::rgb8(190, 108, 46);
 const CHEST: Color = Color::rgb8(204, 168, 92);
 /// A chest already opened: dull, dark bronze, spent.
 const CHEST_OPENED: Color = Color::rgb8(84, 62, 34);
+/// An altar: the purple of old blood, like nothing else on the map. One
+/// that is spent: the same gone cold.
+const ALTAR: Color = Color::rgb8(164, 92, 142);
+const ALTAR_SPENT: Color = Color::rgb8(90, 56, 82);
 /// A lever: worn iron. One already pulled: iron gone dull.
 const LEVER: Color = Color::rgb8(150, 150, 142);
 const LEVER_PULLED: Color = Color::rgb8(70, 74, 72);
@@ -156,13 +161,14 @@ pub struct LeverMark {
 
 /// Everything a map shows: the floor, what has been seen of it, where the
 /// player stands and faces (in tiles, x east and y south, as the floor's
-/// grid), and the floor's chests.
+/// grid), and the floor's chests and altars.
 pub struct MapView<'a, G: TileGrid> {
     pub grid: &'a G,
     pub explored: &'a Explored,
     pub pos: Vec2,
     pub forward: Vec2,
     pub chests: &'a [Chest],
+    pub altars: &'a [Altar],
     /// Where something only passes for a chest, and is marked as a shut one.
     pub mimics: Vec<(i32, i32)>,
     /// Where an open portal stands on this floor, if one does.
@@ -465,8 +471,9 @@ fn draw_chests<G: TileGrid>(
     }
 }
 
-/// Draws the levers, the traps the player knows of, the portal and the
-/// townsfolk on seen tiles inside `area`: a lever a dot against its wall,
+/// Draws the altars, the levers, the traps the player knows of, the portal
+/// and the townsfolk on seen tiles inside `area`: an altar as its slab on its
+/// foot seen from the front, a lever a dot against its wall,
 /// each trap's plate a small cross where its slab lies, so that the side it
 /// leaves clear shows, the portal a ring the size of a tile, each of the
 /// townsfolk a dot. All are as solid as `alpha`.
@@ -488,6 +495,25 @@ fn draw_marks<G: TileGrid>(
         let at = (origin + p * tile - Vec2::splat(size / 2.0)).round();
         Rect::new(at.x, at.y, size, size)
     };
+    for altar in view.altars.iter().filter(|a| seen(a.pos)) {
+        // Square on its tile, not where it stands against its wall.
+        let (x, y) = combat::tile_of(altar.pos);
+        let r = square(
+            Vec2::new(x as f32, y as f32) + 0.5,
+            (tile * 0.9).round().max(3.0),
+        );
+        let (slab, foot) = ((r.h * 0.4).round(), (r.w * 0.5).round());
+        let aside = ((r.w - foot) / 2.0).round();
+        let color = if altar.spent { ALTAR_SPENT } else { ALTAR };
+        for part in [
+            Rect::new(r.x, r.y, r.w, slab),
+            Rect::new(r.x + aside, r.y + slab, foot, r.h - slab),
+        ] {
+            if let Some(r) = clip(part, area).filter(|r| r.w > 0.0 && r.h > 0.0) {
+                ui.rect(r.x, r.y, r.w, r.h, color.with_alpha(alpha));
+            }
+        }
+    }
     for lever in &view.levers {
         let middle = Vec2::new(lever.at.0 as f32 + 0.5, lever.at.1 as f32 + 0.5);
         if !seen(middle) {
@@ -733,6 +759,7 @@ mod tests {
             pos,
             forward: Vec2::new(0.0, -1.0),
             chests,
+            altars: &[],
             mimics: Vec::new(),
             portal: None,
             levers: Vec::new(),
@@ -810,6 +837,47 @@ mod tests {
         };
         assert!(inked(false, LEVER) && !inked(false, LEVER_PULLED));
         assert!(inked(true, LEVER_PULLED) && !inked(true, LEVER));
+    }
+
+    #[test]
+    fn an_altar_shows_on_every_map_once_seen_and_dims_when_spent() {
+        let grid = AsciiGrid::new(&ROOMS);
+        let me = Vec2::new(3.5, 2.5);
+        let altar = |spent| Altar {
+            pos: Vec2::new(2.5, 1.2),
+            yaw: std::f32::consts::PI,
+            seed: 1,
+            spent,
+        };
+        let drawn = |explored: &Explored, altars: &[Altar], map: MapUp| {
+            let mut ui = Ui::new(1280, 720);
+            let v = MapView {
+                altars,
+                ..view(&grid, explored, me, &[])
+            };
+            draw_any(&mut ui, &v, map);
+            (ui.quad_count(), format!("{ui:?}"))
+        };
+        let dark = Explored::for_grid(&grid);
+        let mut seen = dark.clone();
+        seen.mark(2, 1);
+        for map in MAPS {
+            let none = drawn(&dark, &[], map);
+            assert_eq!(drawn(&dark, &[altar(false)], map), none);
+            let without = drawn(&seen, &[], map).0;
+            let alpha = if map == MapUp::Side {
+                SIDE_MARK_ALPHA
+            } else {
+                1.0
+            };
+            for (spent, own, other) in [(false, ALTAR, ALTAR_SPENT), (true, ALTAR_SPENT, ALTAR)] {
+                // A slab on a foot.
+                let (quads, ink) = drawn(&seen, &[altar(spent)], map);
+                assert_eq!(quads, without + 2, "{map:?}");
+                let inked = |c: Color| ink.contains(&format!("{:?}", [c.r, c.g, c.b, alpha]));
+                assert!(inked(own) && !inked(other), "{map:?} spent: {spent}");
+            }
+        }
     }
 
     fn minimap_quads<G: TileGrid>(v: &MapView<G>, (w, h): (u32, u32)) -> usize {
@@ -955,7 +1023,15 @@ mod tests {
             Mark::Shut,
         ];
         let colors: Vec<Color> = marks.iter().map(|m| m.color()).collect();
-        let things = vec![CHEST, CHEST_OPENED, LEVER, LEVER_PULLED, PLAYER];
+        let things = vec![
+            CHEST,
+            CHEST_OPENED,
+            ALTAR,
+            ALTAR_SPENT,
+            LEVER,
+            LEVER_PULLED,
+            PLAYER,
+        ];
         let all = [colors.clone(), things].concat();
         for (i, a) in all.iter().enumerate() {
             for b in &all[i + 1..] {
@@ -1577,6 +1653,7 @@ mod tests {
             pos: world.player.pos,
             forward: world.player.forward(),
             chests: &world.combat.chests,
+            altars: &[],
             mimics: Vec::new(),
             portal: None,
             levers: Vec::new(),

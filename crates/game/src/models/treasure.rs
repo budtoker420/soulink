@@ -1,6 +1,7 @@
 //! Treasure and the people who deal in it: the coffer somebody hid and the
 //! reliquary of a saint, which stand in the dungeon to be smashed open for
-//! what is in them, and the Town's jeweller and the counter he sells from.
+//! what is in them, the altar that has something to offer and will not be
+//! smashed, and the Town's jeweller and the counter he sells from.
 //!
 //! The coffer and the reliquary stand on y = 0 about the origin, as the
 //! dungeon's furniture does, and each is told apart from the crate and the
@@ -359,6 +360,243 @@ fn arcade(art: &mut Art, depth: f32, centres: &[f32], columns: bool) {
                 TARNISH,
             );
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The altar.
+
+/// Where the altar's fire burns: on the coals in its bowl.
+pub const ALTAR_FIRE: Vec3 = Vec3::new(0.0, 0.535, 0.0);
+/// The underside and the top of its slab, and half its width and depth.
+const SLAB_FOOT: f32 = 0.4;
+const SLAB_TOP: f32 = 0.475;
+const SLAB_HALF: Vec2 = Vec2::new(0.3, 0.17);
+/// Half the width and depth of the block it lies on.
+const ALTAR_HALF: Vec2 = Vec2::new(0.225, 0.115);
+
+/// An altar nobody has tended in an age: a step, a block of worn courses
+/// between squat corner posts with a skull walled into a niche in its front,
+/// and a heavy slab with one corner broken off. A shallow bowl stands in the
+/// middle of the slab, blackened inside, and what was poured out in it has
+/// run over the slab's edge and down the front. About 0.6 by 0.35 and 0.56
+/// tall.
+pub(super) fn altar(art: &mut Art) {
+    let stone = |shade: f32| Mat::new(layer::CRYPT_WALL, shade, shade * 0.93, shade * 0.82);
+    let blood = |shade: f32| Mat::new(layer::CRYPT_WALL, shade, shade * 0.22, shade * 0.16);
+    let (hx, hz) = (ALTAR_HALF.x, ALTAR_HALF.y);
+    // The step, and three stones each laid a little out of true.
+    hewn(art, 0.03, |a| {
+        a.taper(
+            Affine3A::IDENTITY,
+            0.0,
+            Vec2::new(0.295, 0.17),
+            0.055,
+            Vec2::new(0.282, 0.158),
+            stone(0.46),
+        );
+    });
+    for (y0, y1, aside, turn, shade) in [
+        (0.055, 0.165, 0.006, 0.012, 0.52),
+        (0.165, 0.29, -0.005, -0.015, 0.62),
+        (0.29, 0.37, 0.004, 0.01, 0.55),
+    ] {
+        hewn(art, (y0 + y1) / 2.0, |a| {
+            a.taper(
+                Affine3A::from_translation(Vec3::X * aside) * Affine3A::from_rotation_y(turn),
+                y0,
+                Vec2::new(hx, hz),
+                y1 - 0.004,
+                Vec2::new(hx - 0.004, hz - 0.003),
+                stone(shade),
+            );
+        });
+    }
+    hewn(art, 0.38, |a| {
+        a.taper(
+            Affine3A::IDENTITY,
+            0.366,
+            Vec2::new(hx - 0.01, hz - 0.01),
+            SLAB_FOOT,
+            Vec2::new(0.275, 0.152),
+            stone(0.42),
+        );
+    });
+    // The posts at its front corners.
+    for s in [1.0f32, -1.0] {
+        hewn(art, 0.2, |a| {
+            a.smooth(50.0, |a| {
+                a.revolve(
+                    Affine3A::from_translation(Vec3::new(s * (hx - 0.004), 0.0, -hz + 0.004)),
+                    &[
+                        (0.05, 0.043),
+                        (0.085, 0.04),
+                        (0.1, 0.028),
+                        (0.33, 0.026),
+                        (0.35, 0.04),
+                        (0.385, 0.044),
+                    ],
+                    6,
+                    0.0,
+                    false,
+                    stone(0.66),
+                );
+            });
+        });
+    }
+    // The slab, its near right corner broken away.
+    let (sx, sz) = (SLAB_HALF.x, SLAB_HALF.y);
+    let (cut, chip) = (0.075, 0.05);
+    let outline = [
+        (sx, sz),
+        (sx, -sz + chip),
+        (sx - cut, -sz),
+        (-sx, -sz),
+        (-sx, sz),
+    ];
+    hewn(art, SLAB_TOP, |a| {
+        a.prism(&outline, SLAB_FOOT, SLAB_TOP, stone(0.7), stone(0.7));
+    });
+    // The bowl.
+    let rim = 0.553;
+    hewn(art, rim, |a| {
+        a.smooth(60.0, |a| {
+            a.revolve(
+                Affine3A::IDENTITY,
+                &[
+                    (SLAB_TOP - 0.004, 0.085),
+                    (0.5, 0.108),
+                    (0.535, 0.137),
+                    (rim, 0.139),
+                    (rim + 0.004, 0.128),
+                ],
+                10,
+                PI / 10.0,
+                false,
+                stone(0.6),
+            );
+            a.revolve(
+                Affine3A::IDENTITY,
+                &[(rim + 0.004, 0.128), (0.535, 0.112), (0.515, 0.0)],
+                10,
+                PI / 10.0,
+                false,
+                stone(0.16),
+            );
+        });
+    });
+    // What ran out of it: over the slab, down its edge and down the block.
+    let wet = SLAB_TOP + 0.0012;
+    let lip = -sz - 0.0012;
+    hewn(art, SLAB_TOP, |a| {
+        a.quad(
+            [
+                Vec3::new(-0.06, wet, -0.07),
+                Vec3::new(0.05, wet, -0.07),
+                Vec3::new(0.062, wet, -sz),
+                Vec3::new(-0.088, wet, -sz),
+            ],
+            blood(0.3),
+        );
+        for (x, half, foot) in [
+            (-0.066, 0.023, 0.43),
+            (-0.013, 0.031, 0.401),
+            (0.039, 0.022, 0.449),
+        ] {
+            run(a, lip, x, half, (wet, foot), blood(0.26));
+        }
+    });
+    hewn(art, 0.2, |a| {
+        for (x, half, foot, shade) in [
+            (-0.012, 0.034, 0.075, 0.24),
+            (0.092, 0.012, 0.262, 0.21),
+            (-0.106, 0.016, 0.135, 0.23),
+        ] {
+            run(a, -hz - 0.0045, x, half, (0.37, foot), blood(shade));
+        }
+    });
+    // The niche and its skull.
+    let (sill, spring, r) = (0.13, 0.235, 0.068);
+    let mut arch = vec![(-r, sill), (r, sill)];
+    arch.extend((0..=5).map(|k| {
+        let a = PI * k as f32 / 5.0;
+        (r * a.cos(), spring + r * a.sin())
+    }));
+    front_poly(
+        art,
+        -hz - 0.0055,
+        &arch,
+        Mat::new(layer::PLAIN, 0.022, 0.018, 0.016),
+    );
+    let bone = Mat::new(layer::BONE, 0.62, 0.54, 0.4);
+    art.smooth(70.0, |a| {
+        a.ball(
+            Vec3::new(0.0, 0.215, -hz + 0.002),
+            Vec3::new(0.041, 0.044, 0.04),
+            8,
+            5,
+            bone,
+        );
+    });
+    art.taper(
+        Affine3A::from_translation(Vec3::new(0.0, 0.0, -hz - 0.012)),
+        0.148,
+        Vec2::new(0.02, 0.016),
+        0.195,
+        Vec2::new(0.028, 0.02),
+        bone,
+    );
+    for x in [-0.0165f32, 0.0165] {
+        art.ball(
+            Vec3::new(x, 0.208, -hz - 0.0315),
+            Vec3::new(0.0115, 0.0125, 0.008),
+            5,
+            3,
+            SOCKET,
+        );
+    }
+}
+
+/// Builds `f` and cuts all of it from the middle of one of the Crypt's big
+/// dressed blocks, about the height `mid`, so that no joint of the masonry
+/// runs across a stone.
+fn hewn(art: &mut Art, mid: f32, f: impl FnOnce(&mut Art)) {
+    /// The middle of that block in the wall's picture, and how much of the
+    /// picture goes by in a tile.
+    const BLOCK: Vec2 = Vec2::new(0.63, 0.857);
+    const ACROSS: f32 = 0.7;
+    const DOWN: f32 = 0.45;
+    let first = art.mesh.vertices.len();
+    f(art);
+    for v in &mut art.mesh.vertices[first..] {
+        let [x, y, z] = v.position;
+        v.uv = [
+            BLOCK.x - (x + 0.4 * z) * ACROSS,
+            BLOCK.y - (y - mid - z) * DOWN,
+        ];
+    }
+}
+
+/// A run of something dried on a face at depth `z`, `half` its width either
+/// side of `x`, from the first of `(top, foot)` down to the other: it thins
+/// as it goes and ends in a drop.
+fn run(art: &mut Art, z: f32, x: f32, half: f32, (top, foot): (f32, f32), m: Mat) {
+    const RUN: [(f32, f32); 6] = [
+        (0.0, 1.0),
+        (0.14, 0.62),
+        (0.5, 0.36),
+        (0.86, 0.4),
+        (0.95, 0.32),
+        (1.0, 0.1),
+    ];
+    let at = |(down, wide): (f32, f32), side: f32| {
+        // Never quite straight down.
+        let x = x + 0.15 * half * (7.0 * down).sin() + side * wide * half;
+        (x, top + (foot - top) * down)
+    };
+    for w in RUN.windows(2) {
+        let corners = [at(w[1], -1.0), at(w[1], 1.0), at(w[0], 1.0), at(w[0], -1.0)];
+        front_poly(art, z, &corners, m);
     }
 }
 
@@ -846,6 +1084,24 @@ mod tests {
                 m.name()
             );
         }
+    }
+
+    #[test]
+    fn the_altar_stands_by_its_wall_with_a_bowl_for_the_coals_in_its_top() {
+        let (lo, hi) = bounds(Model::Altar);
+        assert!(lo.y.abs() < 1e-4, "it stands at {}", lo.y);
+        // Waist high, as long as it is solid, and out of the wall behind it.
+        assert!(hi.y > 0.5 && hi.y < 0.62, "{} tall", hi.y);
+        let radius = crate::combat::ALTAR_RADIUS;
+        assert!((hi.x - radius).abs() < 0.01 && (lo.x + radius).abs() < 0.01);
+        assert!(hi.z < 0.2 && lo.z > -radius, "{lo} {hi}");
+        // The fire is in the bowl and not under its floor or over its rim.
+        assert!(ALTAR_FIRE.y < hi.y && ALTAR_FIRE.y > SLAB_TOP);
+        // Stained, for all its stone is cut from one pale picture.
+        let mesh = build(Model::Altar);
+        let bloody =
+            |v: &&engine::Vertex| v.tint[0] > 3.0 * v.tint[1] && v.layer == layer::CRYPT_WALL;
+        assert!(mesh.vertices.iter().filter(bloody).count() > 20);
     }
 
     #[test]

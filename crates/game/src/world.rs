@@ -104,6 +104,8 @@ pub enum Used {
     PackFull,
     /// Opened the chest at this index into [`Combat::chests`].
     OpenedChest(usize),
+    /// Turned to the altar at this index into [`Combat::altars`].
+    Altar(usize),
     /// Reached for a chest that was none (see [`crate::combat::Ambush`]).
     Sprung,
     /// Started down the stairs.
@@ -329,6 +331,7 @@ impl World {
         let torches = torches::place(&floor, run.seed);
         let furnishing = decor::place(&floor, &torches, run.seed);
         combat.props = furnishing.props;
+        combat.altars = furnishing.altars;
         let places = crate::sound::ambience::Places::of(&floor, &torches, run.seed);
         let explored = Explored::for_grid(&floor);
         let mut world = Self {
@@ -982,16 +985,23 @@ impl World {
     }
 
     /// The use key, first that applies: take the item on the floor in reach,
-    /// open the chest in reach, step into the portal in reach, deal with
-    /// whoever of the townsfolk is in reach, take the stairs if standing on
-    /// them, pull the lever or take the bar off the door in reach, search
-    /// the wall the player is facing for a secret door.
+    /// open the chest in reach, turn to the altar in reach, step into the
+    /// portal in reach, deal with whoever of the townsfolk is in reach, take
+    /// the stairs if standing on them, pull the lever or take the bar off the
+    /// door in reach, search the wall the player is facing for a secret door.
     pub fn use_key(&mut self) -> Used {
         if self.phase != Phase::Playing {
             return Used::Nothing;
         }
         if let Some(used) = self.use_on_loot() {
             return used;
+        }
+        // One that is spent leaves the key to whatever else is here.
+        if let Some(i) = self.altar_in_reach()
+            && !self.combat.altars[i].spent
+        {
+            self.approach_altar(i);
+            return Used::Altar(i);
         }
         if let Some(used) = self.use_in_town() {
             return used;
@@ -1068,6 +1078,7 @@ impl World {
             decor::place(&self.floor, &self.torches, seed)
         };
         self.combat.props = furnishing.props;
+        self.combat.altars = furnishing.altars;
         self.litter = furnishing.litter;
         self.ground.clear();
         self.particles.clear();
@@ -1301,7 +1312,10 @@ impl World {
         self.sfx.hear(&self.events, hand, me, &body, dt, |p| {
             !combat::line_of_sight(floor, me.pos, p)
         });
-        let fires: Vec<Vec2> = self.combat.blazes.iter().map(|b| b.pos).collect();
+        let burning = self.combat.altars.iter().filter(|a| !a.spent);
+        let fires: Vec<Vec2> = (self.combat.blazes.iter().map(|b| b.pos))
+            .chain(burning.map(|a| a.pos))
+            .collect();
         let around = crate::sound::ambience::Around {
             listener: me,
             depth: self.run.depth,
@@ -1646,8 +1660,8 @@ impl World {
     }
 
     /// What the map shows of this floor: what has been seen, the player,
-    /// the chests, the levers, the traps they know of, an open portal, and in
-    /// [Town] its people.
+    /// the chests, the altars, the levers, the traps they know of, an open
+    /// portal, and in [Town] its people.
     fn map_view(&self) -> map_ui::MapView<'_, Floor> {
         map_ui::MapView {
             grid: &self.floor,
@@ -1655,6 +1669,7 @@ impl World {
             pos: self.player.pos,
             forward: self.player.forward(),
             chests: &self.combat.chests,
+            altars: &self.combat.altars,
             mimics: self.mimics().map(|e| combat::tile_of(e.pos)).collect(),
             portal: self.portal.as_ref().map(|p| p.pos),
             levers: self.doors.marks(&self.floor),
@@ -1672,11 +1687,16 @@ impl World {
         if let Some(prompt) = self.loot_prompt() {
             return Some(prompt);
         }
+        let altar = self.altar_in_reach().map(|i| self.combat.altars[i].spent);
+        if altar == Some(false) {
+            return Some("E  Altar".to_string());
+        }
         if let Some(prompt) = self.town_prompt() {
             return Some(prompt);
         }
         if !self.on_stairs() {
-            return self.door_prompt();
+            let spent = altar.map(|_| "The altar is spent".to_string());
+            return self.door_prompt().or(spent);
         }
         Some(if self.combat.boss_alive() {
             "The way down is sealed".to_string()
@@ -1734,9 +1754,9 @@ impl World {
     }
 
     /// Adds everything that is not the floor itself to `scene`: enemies,
-    /// chests, props, traps, the held weapon, the wall torches with their light,
-    /// a portal if one is open, in [Town] its people and fixtures, and what
-    /// particles fly.
+    /// chests, altars, props, traps, the held weapon, the wall torches with
+    /// their light, a portal if one is open, in [Town] its people and
+    /// fixtures, and what particles fly.
     pub fn draw_scene(&self, scene: &mut Scene, alpha: f32) {
         let Some(models) = &self.models else { return };
         let p = self.player.interpolated_pos(alpha);
@@ -1810,6 +1830,8 @@ impl World {
             );
         }
         decor::draw(scene, models, &self.combat.props, p);
+        let altars = &self.combat.altars;
+        decor::draw_altars(scene, models, altars, eye, self.time, self.brightness());
         crate::doors::draw(scene, models, &self.floor, &self.doors, p);
         let stratum = crate::strata::Stratum::at(self.floor.depth);
         crate::traps::draw(scene, models, &self.combat.traps, stratum, p);
@@ -2201,8 +2223,8 @@ impl World {
         Rng::for_floor(self.run.seed, self.run.depth, loot_seed)
     }
 
-    /// This floor's chests and standing props, each a centre and a radius,
-    /// which nothing may land in.
+    /// This floor's chests, altars and standing props, each a centre and a
+    /// radius, which nothing may land in.
     fn solids(&self) -> Vec<(Vec2, f32)> {
         self.combat.solids().collect()
     }
@@ -2317,6 +2339,22 @@ impl World {
         )
         .map(|k| shut[k])
     }
+
+    /// The altar the player is reaching for, spent or not, as an index into
+    /// [`Combat::altars`].
+    pub fn altar_in_reach(&self) -> Option<usize> {
+        let altars = self.combat.altars.iter();
+        interact::reaching_for(
+            &self.floor,
+            self.player.pos,
+            self.player.forward(),
+            interact::REACH,
+            altars.map(|a| (a.pos, combat::ALTAR_RADIUS)),
+        )
+    }
+
+    // STAND-IN: the bargain screen's.
+    fn approach_altar(&mut self, _i: usize) {}
 
     /// Everything on the floor that is passing for a chest.
     fn mimics(&self) -> impl Iterator<Item = &combat::Enemy> {
@@ -3934,6 +3972,43 @@ mod tests {
             assert_eq!(world.ground.items().len(), places.len() * loot::MAX_DROP);
             assert_on_open_ground(&world);
         }
+    }
+
+    #[test]
+    fn an_altar_is_used_from_before_it_until_it_is_spent() {
+        let mut stood = 0;
+        for seed in 1..=24 {
+            let mut world = calm_at(Run::at_depth(seed, 3));
+            world.ground.clear();
+            let Some(altar) = world.combat.altars.first().copied() else {
+                assert_eq!(world.altar_in_reach(), None);
+                continue;
+            };
+            stood += 1;
+            let (s, c) = altar.yaw.sin_cos();
+            let facing = Vec2::new(s, -c);
+            let toward = (-facing.x).atan2(facing.y);
+            world.player = world.player.moved_to(altar.pos + facing, toward);
+            assert_eq!(world.altar_in_reach(), Some(0), "seed {seed}");
+            assert_eq!(world.prompt().as_deref(), Some("E  Altar"));
+            assert_eq!(world.use_key(), Used::Altar(0));
+            // What lies before it comes first.
+            clear_belt(&mut world);
+            let thing = potion(&mut world.ids);
+            put_in_front(&mut world, thing);
+            assert_eq!(world.prompt().as_deref(), Some("E  Take Health Potion"));
+            assert!(matches!(world.use_key(), Used::Took(_)));
+            world.combat.altars[0].spent = true;
+            assert_eq!(world.prompt().as_deref(), Some("The altar is spent"));
+            assert_eq!(world.use_key(), Used::Nothing);
+            // Not with a back turned to it, nor from across the room.
+            world.player = world.player.moved_to(altar.pos + facing, altar.yaw);
+            assert_eq!(world.altar_in_reach(), None);
+            assert_eq!(world.prompt(), None);
+            world.player = world.player.moved_to(altar.pos + facing * 1.8, toward);
+            assert_eq!(world.altar_in_reach(), None);
+        }
+        assert!(stood > 5, "{stood}");
     }
 
     #[test]

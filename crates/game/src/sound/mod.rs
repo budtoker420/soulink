@@ -1820,6 +1820,8 @@ pub fn use_cue(used: Used, chests: &[Chest]) -> Option<Cue> {
             let cue = Cue::new(SoundId::ChestOpen);
             Some(chests.get(i).map_or(cue, |c| cue.at(c.pos)))
         }
+        // A dull toll out of the stone: it knows who is there.
+        Used::Altar(_) => Some(Cue::new(SoundId::MarkSettles)),
         Used::Stairs => Some(Cue::new(SoundId::Stairs)),
         // The portal and the townsfolk speak for themselves (see
         // `portal_cue`, `greet_cue` and `turned_away_cue`).
@@ -5662,6 +5664,7 @@ mod tests {
             PackFull: [Used::PackFull],
             // One that is there, and one that is not.
             OpenedChest: [0, 9].map(Used::OpenedChest),
+            Altar: [Used::Altar(0)],
             Sprung: [Used::Sprung],
             Stairs: [Used::Stairs],
             SecretDoor: [Used::SecretDoor(2, 2)],
@@ -6565,6 +6568,7 @@ mod tests {
         assert_eq!(id(Used::PackFull), Some(SoundId::Deny));
         assert_eq!(id(Used::Sealed), Some(SoundId::Deny));
         assert_eq!(id(Used::Stairs), Some(SoundId::Stairs));
+        assert_eq!(id(Used::Altar(0)), Some(SoundId::MarkSettles));
         assert_eq!(id(Used::SecretDoor(2, 2)), Some(SoundId::SecretDoor));
         // A lever and a door unbarred are heard from where they are, a door
         // that will not open by whoever tries it.

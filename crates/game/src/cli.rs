@@ -20,7 +20,8 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --yaw <degrees>       facing: 0 north (towards row 0), 90 east, 180 south;
                         default: the most open direction from the start
   --map                 print the floor as text and exit (o barrel, x crate,
-                        u urn, T table, h chair, H bookshelf)
+                        u urn, T table, h chair, H bookshelf, $ coffer,
+                        % reliquary, A altar)
   --reveal              start with every secret door already found
   --open-doors          start with every gate and barred door already open
   --name <name>         begin a new run at once as a character of this name:

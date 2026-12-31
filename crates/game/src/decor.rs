@@ -23,10 +23,14 @@
 //! - a secret door counts as plain wall throughout, so the furnishing says
 //!   nothing about where one is. (Whatever ends up in front of one can be
 //!   smashed.)
+//!
+//! Last of all, some floors have an altar ([`Altar`]), solid for good. It is
+//! no [`Prop`]: nothing smashes it, and the fight keeps it by itself
+//! ([`crate::combat::Combat::altars`]).
 
 use std::collections::{HashMap, HashSet};
 
-use dungeon::{Floor, Room, SpawnKind, Tile};
+use dungeon::{Floor, FloorKind, Room, SpawnKind, Tile};
 use engine::{
     MeshData, Scene,
     glam::{Mat4, Vec2, Vec3},
@@ -34,6 +38,8 @@ use engine::{
 
 use crate::{
     actors::{self, ModelSet},
+    altars::Altar,
+    fire::{Flame, Seen},
     loot::{Source, Trove},
     models::{self, Model},
     rng::Rng,
@@ -364,6 +370,19 @@ impl Litter {
             * actors::standing(self.pos, self.yaw)
             * Mat4::from_scale(Vec3::splat(self.scale))
     }
+
+    /// The north-west corner of the tile it lies on or hangs over: for what
+    /// is fitted to a wall, the one on the room's side of it.
+    fn over(&self) -> Vec2 {
+        let (s, c) = self.yaw.sin_cos();
+        let (out, along) = (Vec2::new(s, -c), Vec2::new(c, s));
+        let inwards = match self.model {
+            Model::CobwebCorner => out + along,
+            Model::CobwebSpan | Model::Dust => out,
+            _ => Vec2::ZERO,
+        };
+        (self.pos + inwards * 0.25).floor()
+    }
 }
 
 /// Everything [`place`] puts on one floor.
@@ -371,6 +390,8 @@ impl Litter {
 pub struct Decor {
     pub props: Vec<Prop>,
     pub litter: Vec<Litter>,
+    /// The floor's altar, if it has one.
+    pub altars: Vec<Altar>,
 }
 
 /// Names this purpose's random streams.
@@ -380,6 +401,16 @@ const LOOT_SALT: u64 = 0x0000_6465_636f_724c;
 /// from the rest, so a floor is furnished as it was before there were any.
 const TROVE_SALT: u64 = 0x0000_7472_6f76_6500;
 const TROVE_LOOT_SALT: u64 = 0x0000_7472_6f76_654c;
+/// The altars' own stream, for the same reason.
+const ALTAR_SALT: u64 = 0x0000_616c_7461_7200;
+
+/// The first floor an altar may stand on, and the share of the floors from
+/// there down, but for the bosses', that have one.
+const ALTARS_FROM: u32 = 2;
+const ALTAR_CHANCE: f32 = 0.45;
+/// How far an altar's middle is from the wall behind it: its step's half
+/// depth and a finger.
+const ALTAR_OUT: f32 = 0.2;
 
 /// The four ways from a tile to a tile beside it.
 const STEPS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
@@ -514,10 +545,20 @@ pub fn place(floor: &Floor, torches: &[Torch], seed: u64) -> Decor {
     }
     p.troves(&themes);
     p.gather(&themes);
+    let altar = p.altar(seed);
+    if let Some(altar) = &altar {
+        clear_litter(&mut p.litter, altar.pos);
+    }
     Decor {
         props: p.props,
         litter: p.litter,
+        altars: altar.into_iter().collect(),
     }
+}
+
+/// Takes away whatever `litter` lies or hangs on the tile `pos` is on.
+pub fn clear_litter(litter: &mut Vec<Litter>, pos: Vec2) {
+    litter.retain(|l| l.over() != pos.floor());
 }
 
 /// What each room of `floor` was, in the order of its rooms, for the run
@@ -820,6 +861,58 @@ impl<'a> Placer<'a> {
         self.stand(kind, pos, facing.x.atan2(-facing.y));
     }
 
+    /// The floor's altar, if it is to have one: its back to a bare stretch
+    /// of wall and open floor before it, in a room anyone can walk into,
+    /// with neither the way in nor the way down nor a sub-boss in it.
+    fn altar(&self, seed: u64) -> Option<Altar> {
+        let f = self.f;
+        if f.depth < ALTARS_FROM || f.kind == FloorKind::Boss {
+            return None;
+        }
+        let mut rng = Rng::for_floor(seed, f.depth, ALTAR_SALT);
+        if !rng.chance(ALTAR_CHANCE) {
+            return None;
+        }
+        let kept: Vec<Option<usize>> = [f.entrance, f.stairs]
+            .map(|(x, y)| f.room_index_at(x, y))
+            .into_iter()
+            .chain([f.sub_boss_room])
+            .chain(f.gates.iter().map(|g| g.vault))
+            .collect();
+        // It would stop the darts that fly from a slit to its plate.
+        let in_a_lane = |(x, y): (i32, i32)| {
+            let between = |a: u32, b: u32, n: i32| (a.min(b)..=a.max(b)).contains(&(n as u32));
+            (f.traps.iter())
+                .any(|t| between(t.slit.0, t.plate.0, x) && between(t.slit.1, t.plate.1, y))
+        };
+        let spots: Vec<((i32, i32), (i32, i32))> = (f.rooms.iter().enumerate())
+            .filter(|(i, room)| !room.secret && !kept.contains(&Some(*i)))
+            .flat_map(|(_, room)| self.wall_spots(room))
+            .filter(|&tile| !in_a_lane(tile))
+            .filter_map(|(x, y)| {
+                let &[wall] = self.walls(x, y).as_slice() else {
+                    return None;
+                };
+                let before = (x - wall.0, y - wall.1);
+                let clear = !self.torches.contains(&((x, y), wall))
+                    && f.tile(before.0, before.1) == Tile::Floor
+                    && !self.solid[self.idx(before.0, before.1)];
+                clear.then_some(((x, y), wall))
+            })
+            .collect();
+        if spots.is_empty() {
+            return None;
+        }
+        let &((x, y), wall) = rng.pick(&spots);
+        let to_wall = Vec2::new(wall.0 as f32, wall.1 as f32);
+        Some(Altar {
+            pos: Vec2::new(x as f32 + 0.5, y as f32 + 0.5) + to_wall * (0.5 - ALTAR_OUT),
+            yaw: (-to_wall.x).atan2(to_wall.y),
+            seed: rng.next_u64(),
+            spent: false,
+        })
+    }
+
     /// The tiles of `room` against a wall where a prop may stand.
     fn wall_spots(&self, room: &Room) -> Vec<(i32, i32)> {
         tiles_of(room)
@@ -1119,24 +1212,83 @@ pub fn draw(scene: &mut Scene, models: &ModelSet, props: &[Prop], camera: Vec2) 
     }
 }
 
+/// An altar's light: a low fire's, redder and weaker than a torch's, a pool
+/// some two tiles across. Linear RGB, how strong, where it fades to
+/// nothing, and how far out from its wall and how high it sits.
+const ALTAR_LIGHT: Vec3 = Vec3::new(1.0, 0.46, 0.2);
+const ALTAR_INTENSITY: f32 = 2.6;
+const ALTAR_LIT: f32 = 4.4;
+const ALTAR_LIGHT_OUT: f32 = 0.12;
+const ALTAR_LIGHT_HEIGHT: f32 = 0.78;
+/// How bright its coals glow, how big they lie in its bowl against a
+/// brazier's, and its fire against a torch's.
+const ALTAR_GLOW: Vec3 = Vec3::new(1.1, 0.85, 0.75);
+const ALTAR_COALS: f32 = 0.62;
+const ALTAR_FLAME: f32 = 0.65;
+
+/// Adds the altars near `eye` to `scene`: burning low, or cold and dark once
+/// spent. `brightness` (0 to 1) scales their light, for fades.
+pub fn draw_altars(
+    scene: &mut Scene,
+    models: &ModelSet,
+    altars: &[Altar],
+    eye: Vec3,
+    time: f32,
+    brightness: f32,
+) {
+    for altar in altars {
+        if altar.pos.distance(Vec2::new(eye.x, eye.z)) > DRAW_DISTANCE {
+            continue;
+        }
+        let at = actors::standing(altar.pos, altar.yaw);
+        scene.draw(models.id(Model::Altar), at, Vec3::ONE);
+        if altar.spent {
+            continue;
+        }
+        let flicker = crate::town_art::brazier_flicker(altar.pos, time) * brightness;
+        let fire = at.transform_point3(models::ALTAR_FIRE);
+        // The brazier's coals, let down into the bowl.
+        let coals = at
+            * Mat4::from_translation(models::ALTAR_FIRE)
+            * Mat4::from_scale(Vec3::splat(ALTAR_COALS))
+            * Mat4::from_translation(-models::BRAZIER_FIRE);
+        scene.draw_glow(models.id(Model::Embers), coals, ALTAR_GLOW * flicker);
+        let flame = Flame {
+            foot: fire,
+            up: Vec3::Y,
+            size: ALTAR_FLAME,
+            phase: altar.pos.x + altar.pos.y,
+        };
+        flame.draw(scene, models, Seen::From(eye), time, flicker);
+        let facing = at.transform_vector3(Vec3::NEG_Z);
+        scene.wall_light(
+            Vec3::new(fire.x, ALTAR_LIGHT_HEIGHT, fire.z) + facing * ALTAR_LIGHT_OUT,
+            ALTAR_LIGHT * ALTAR_INTENSITY * flicker,
+            ALTAR_LIT,
+            facing,
+        );
+    }
+}
+
 /// `floor` as text with what stands on it drawn over its tiles, for
 /// `--map`: spawns as [`Floor::to_ascii_with_spawns`] draws them, then `o`
 /// barrel, `x` crate, `u` urn, `T` table, `h` chair, `H` bookshelf, `$`
-/// coffer, `%` reliquary.
-pub fn map_text(floor: &Floor, props: &[Prop]) -> String {
+/// coffer, `%` reliquary, `A` altar.
+pub fn map_text(floor: &Floor, props: &[Prop], altars: &[Altar]) -> String {
     let mut grid: Vec<Vec<char>> = floor
         .to_ascii_with_spawns()
         .lines()
         .map(|l| l.chars().collect())
         .collect();
-    for prop in props {
-        let (x, y) = prop.tile;
+    let props = props.iter().map(|p| (p.tile, p.kind.to_char()));
+    let altars = altars.iter().map(|a| (crate::combat::tile_of(a.pos), 'A'));
+    for ((x, y), glyph) in props.chain(altars) {
         if let Some(c) = usize::try_from(y)
             .ok()
             .and_then(|y| grid.get_mut(y))
             .and_then(|row| usize::try_from(x).ok().and_then(|x| row.get_mut(x)))
         {
-            *c = prop.kind.to_char();
+            *c = glyph;
         }
     }
     let mut out = String::new();
@@ -1303,6 +1455,122 @@ mod tests {
                 floor.depth
             );
         }
+    }
+
+    /// Every altar on a spread of floors, and its floor.
+    fn altars() -> impl Iterator<Item = (Floor, Altar)> {
+        (1..=40u64)
+            .flat_map(|seed| [2, 3, 6, 8, 11, 13, 17].map(|depth| furnished(seed, depth)))
+            .filter_map(|(floor, _, decor)| Some((floor, *decor.altars.first()?)))
+    }
+
+    #[test]
+    fn some_floors_have_one_altar_and_none_before_the_second_or_with_a_boss() {
+        let (mut stood, mut floors) = (0, 0);
+        for seed in 0..60u64 {
+            for depth in 1..=20 {
+                let (floor, _, decor) = furnished(seed, depth);
+                if depth == 1 || floor.kind == FloorKind::Boss {
+                    assert!(decor.altars.is_empty(), "seed {seed} depth {depth}");
+                    continue;
+                }
+                assert!(decor.altars.len() <= 1);
+                floors += 1;
+                stood += decor.altars.len();
+            }
+        }
+        let share = stood as f32 / floors as f32;
+        println!("{stood} of {floors} floors have an altar: {share:.3}");
+        assert!((0.41..=0.49).contains(&share), "{share}");
+    }
+
+    #[test]
+    fn an_altar_leaves_everything_else_on_its_floor_as_it_was() {
+        let mut stood = 0;
+        for seed in 1..=60u64 {
+            for depth in [1, 2, 3, 5, 7, 8, 12, 16] {
+                let (floor, torches, with) = furnished(seed, depth);
+                // As `place` furnishes, stopping short of the altar.
+                let mut p = Placer::new(&floor, &torches, seed);
+                let themes = p.themes();
+                for (i, &theme) in themes.iter().enumerate() {
+                    p.furnish(&floor.rooms[i], theme);
+                }
+                p.troves(&themes);
+                p.gather(&themes);
+                assert_eq!(with.props, p.props, "seed {seed} depth {depth}");
+                // But for what lay where it stands.
+                if let Some(altar) = with.altars.first() {
+                    stood += 1;
+                    p.litter.retain(|l| l.over() != altar.pos.floor());
+                }
+                assert_eq!(with.litter, p.litter, "seed {seed} depth {depth}");
+            }
+        }
+        assert!(stood > 100, "{stood}");
+    }
+
+    #[test]
+    fn an_altar_stands_where_anyone_can_walk_up_to_it_and_in_nobodys_way() {
+        let mut stood = 0;
+        for seed in 1..=60u64 {
+            for depth in [2, 3, 4, 6, 8, 11, 13, 17] {
+                let (floor, torches, decor) = furnished(seed, depth);
+                let Some(altar) = decor.altars.first() else {
+                    continue;
+                };
+                stood += 1;
+                let at = format!("seed {seed} depth {depth}: {altar:?}");
+                let (x, y) = crate::combat::tile_of(altar.pos);
+                assert_eq!(floor.tile(x, y), Tile::Floor, "{at}");
+                let room = floor.room_index_at(x as u32, y as u32);
+                assert!(room.is_some_and(|i| !floor.rooms[i].secret), "{at}");
+                for (x, y) in [floor.entrance, floor.stairs] {
+                    assert_ne!(room, floor.room_index_at(x, y), "{at}");
+                }
+                assert_ne!(room, floor.sub_boss_room, "{at}");
+                assert!(floor.gates.iter().all(|g| g.vault != room), "{at}");
+                // Its back to a wall with nothing on it, open floor before it.
+                let (s, c) = altar.yaw.sin_cos();
+                let facing = (s.round() as i32, -c.round() as i32);
+                let wall = (-facing.0, -facing.1);
+                let behind = floor.tile(x + wall.0, y + wall.1);
+                assert!(matches!(behind, Tile::Wall), "{at}");
+                let front = (x + facing.0, y + facing.1);
+                assert_eq!(floor.tile(front.0, front.1), Tile::Floor, "{at}");
+                let me = (x as u32, y as u32);
+                assert!(torches.iter().all(|t| (t.tile, t.wall) != (me, wall)));
+                // Clear of all there is to use, and of whatever starts there.
+                let chests = chest_tiles(&floor);
+                for (dx, dy) in STEPS {
+                    let n = (x + dx, y + dy);
+                    assert!(!floor.tile(n.0, n.1).is_doorway(), "{at}");
+                    assert!(!chests.contains(&n), "{at}");
+                }
+                assert!(floor.gates.iter().all(|g| g.lever.at != me), "{at}");
+                assert!(floor.barred.iter().all(|b| b.from != me), "{at}");
+                assert!(floor.traps.iter().all(|t| t.plate != me), "{at}");
+                let starts = crate::combat::Combat::starts(&floor, seed);
+                assert!(!starts.contains(&(x, y)), "{at}");
+                assert!(decor.props.iter().all(|p| p.tile != (x, y)), "{at}");
+                assert!(decor.litter.iter().all(|l| l.over() != altar.pos.floor()));
+                // Nor between a trap's slit and its plate.
+                for t in &floor.traps {
+                    let mut lane = (t.slit.0 as i32, t.slit.1 as i32);
+                    while lane != (t.plate.0 as i32, t.plate.1 as i32) {
+                        lane = (lane.0 + t.dir.0, lane.1 + t.dir.1);
+                        assert_ne!(lane, (x, y), "{at}");
+                    }
+                }
+                // And it cuts nothing off, with all else that is solid.
+                let mut shut = chests;
+                shut.extend(decor.props.iter().map(|p| p.tile));
+                let before = reachable(&floor, &shut);
+                shut.insert((x, y));
+                assert_eq!(reachable(&floor, &shut), before - 1, "{at}");
+            }
+        }
+        assert!(stood > 100, "{stood}");
     }
 
     #[test]
@@ -1629,7 +1897,7 @@ mod tests {
     #[test]
     fn the_map_text_shows_what_stands_where() {
         let (floor, _, decor) = furnished(1, 1);
-        let text = map_text(&floor, &decor.props);
+        let text = map_text(&floor, &decor.props, &[]);
         let rows: Vec<&str> = text.lines().collect();
         assert_eq!(rows.len(), floor.height as usize);
         for prop in &decor.props {
@@ -1640,6 +1908,12 @@ mod tests {
             // Two that share a tile show as the later one.
             assert!(PropKind::ALL.iter().any(|k| k.to_char() == c), "{c:?}");
         }
-        assert_eq!(map_text(&floor, &[]), floor.to_ascii_with_spawns());
+        assert_eq!(map_text(&floor, &[], &[]), floor.to_ascii_with_spawns());
+        let (floor, altar) = altars().next().expect("some floor has an altar");
+        let (x, y) = crate::combat::tile_of(altar.pos);
+        let text = map_text(&floor, &[], &[altar]);
+        let row = text.lines().nth(y as usize).unwrap();
+        assert_eq!(row.chars().nth(x as usize), Some('A'));
+        assert_eq!(text.matches('A').count(), 1);
     }
 }

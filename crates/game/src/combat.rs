@@ -82,6 +82,8 @@ pub const DEATH_TIME: f32 = 0.6;
 pub const HURT_TIME: f32 = 0.25;
 /// Collision radius of a chest, in tiles.
 pub const CHEST_RADIUS: f32 = 0.3;
+/// The same of an altar.
+pub const ALTAR_RADIUS: f32 = 0.3;
 /// Seconds a chest's lid takes to swing right back once opened.
 pub const CHEST_OPEN_TIME: f32 = 0.4;
 /// Names the stream [`Combat::populate`] rolls loot seeds from, apart from
@@ -4377,7 +4379,8 @@ pub struct Combat {
     pub enemies: Vec<Enemy>,
     /// Chests on this floor, open or shut: solid either way.
     pub chests: Vec<Chest>,
-    /// The altars on this floor (see [`crate::altars`]).
+    /// The altars on this floor (see [`crate::altars`]), spent or not:
+    /// solid either way. Put here with the props.
     pub altars: Vec<crate::altars::Altar>,
     /// Barrels, furniture and the like on this floor (see [`crate::decor`]):
     /// solid while they stand, and smashed by the player's blows. Put here
@@ -4807,7 +4810,7 @@ impl Combat {
         }
     }
 
-    /// The tiles that chests, standing props and whatever is
+    /// The tiles that chests, altars, standing props and whatever is
     /// [`Combat::fixed`] close to whoever walks.
     pub(crate) fn blocked(&self) -> Vec<(i32, i32)> {
         // A portal opens anywhere, not on the middle of a tile: it closes
@@ -4821,6 +4824,7 @@ impl Combat {
         self.chests
             .iter()
             .map(|c| c.tile)
+            .chain(self.altars.iter().map(|a| tile_of(a.pos)))
             .chain(self.props.iter().filter(|p| p.stands()).map(|p| p.tile))
             .chain(fixed)
             .collect()
@@ -4847,12 +4851,13 @@ impl Combat {
     }
 
     /// Everything that stands on the floor and is solid, as a centre and a
-    /// radius: the chests, the props not yet smashed, and whatever is
-    /// [`Combat::fixed`].
+    /// radius: the chests, the altars, the props not yet smashed, and
+    /// whatever is [`Combat::fixed`].
     pub fn solids(&self) -> impl Iterator<Item = (Vec2, f32)> + '_ {
         self.chests
             .iter()
             .map(|c| (c.pos, CHEST_RADIUS))
+            .chain(self.altars.iter().map(|a| (a.pos, ALTAR_RADIUS)))
             .chain(
                 self.props
                     .iter()
@@ -5452,10 +5457,10 @@ impl Combat {
 
     /// Flies every shot forward, landing those that meet what they can hit
     /// (an enemy or a standing prop for the player's shots, the player for
-    /// an enemy's, whoever is first in its way for a trap's), a wall or a
-    /// chest, or run out of range. An enemy's shot, or a trap's, reaches the
-    /// player as a blow does (see [`Fighter::receive`]): it can be dodged
-    /// through, blocked or parried.
+    /// an enemy's, whoever is first in its way for a trap's), a wall, a
+    /// chest or an altar, or run out of range. An enemy's shot, or a trap's,
+    /// reaches the player as a blow does (see [`Fighter::receive`]): it can be
+    /// dodged through, blocked or parried.
     fn tick_shots(
         &mut self,
         grid: &impl TileGrid,
@@ -5485,7 +5490,11 @@ impl Combat {
                     || self
                         .chests
                         .iter()
-                        .any(|c| c.pos.distance(next) <= CHEST_RADIUS + SHOT_RADIUS);
+                        .any(|c| c.pos.distance(next) <= CHEST_RADIUS + SHOT_RADIUS)
+                    || self
+                        .altars
+                        .iter()
+                        .any(|a| a.pos.distance(next) <= ALTAR_RADIUS + SHOT_RADIUS);
                 // The player's shot smashes the prop it meets. An enemy's or
                 // a trap's flies over them: none stands as high as a shot
                 // flies.
@@ -7951,6 +7960,29 @@ mod tests {
         assert!(player.distance(Vec2::new(5.5, 3.5)) >= CHEST_RADIUS + player::RADIUS - 1e-3);
     }
 
+    fn altar(pos: Vec2, spent: bool) -> crate::altars::Altar {
+        crate::altars::Altar {
+            pos,
+            yaw: 0.0,
+            seed: 1,
+            spent,
+        }
+    }
+
+    #[test]
+    fn altars_are_solid_spent_or_not() {
+        let g = open_room();
+        for spent in [false, true] {
+            let mut c = Combat::new();
+            c.altars.push(altar(Vec2::new(5.5, 3.2), spent));
+            assert_eq!(c.blocked(), [(5, 3)], "enemies walk round it");
+            let mut player = Vec2::new(5.6, 3.4);
+            run(&mut c, &g, &mut player, NORTH, false, 0.1);
+            let clear = ALTAR_RADIUS + player::RADIUS - 1e-3;
+            assert!(player.distance(c.altars[0].pos) >= clear, "{player}");
+        }
+    }
+
     #[test]
     fn a_chest_opens_once_and_its_lid_swings_back() {
         let g = open_room();
@@ -9249,6 +9281,18 @@ mod tests {
         let g = long_hall();
         let mut c = armed(WeaponKind::Bow, 9.0);
         c.chests.push(Chest::new((2, 6), 0));
+        c.enemies.push(dummy(Vec2::new(2.5, 3.0)));
+        let mut player = Vec2::new(2.5, 10.0);
+        let events = one_attack(&mut c, &g, &mut player, NORTH, 1.5);
+        assert_eq!(count(&events, |e| matches!(e, Event::ShotSpent { .. })), 1);
+        assert_eq!(c.enemies[0].health, 1000.0);
+    }
+
+    #[test]
+    fn an_altar_stops_a_shot() {
+        let g = long_hall();
+        let mut c = armed(WeaponKind::Bow, 9.0);
+        c.altars.push(altar(Vec2::new(2.5, 6.5), false));
         c.enemies.push(dummy(Vec2::new(2.5, 3.0)));
         let mut player = Vec2::new(2.5, 10.0);
         let events = one_attack(&mut c, &g, &mut player, NORTH, 1.5);

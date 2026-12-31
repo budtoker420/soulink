@@ -28,6 +28,8 @@ const NEARBY: f32 = 8.0;
 /// Embers let fall by one torch a second, and by a brazier: a few a minute.
 const EMBERS: f32 = 0.2;
 const BRAZIER_EMBERS: f32 = 0.6;
+/// And by an altar's fire, a good few more for its size: something is in it.
+const ALTAR_EMBERS: f32 = 1.5;
 /// And by a floor on fire, and by a gob of it in the air, which is gone in
 /// under a second.
 const FLOOR_EMBERS: f32 = 4.0;
@@ -659,7 +661,7 @@ impl World {
     }
 
     /// What goes on by itself: embers and hanging dust at the torches near
-    /// the player, motes off fine loot and an open portal, what the bolts in
+    /// the player and at an altar not yet spent, motes off fine loot and an open portal, what the bolts in
     /// the air leave behind them, and magic at its work.
     fn stir(&mut self, dt: f32) {
         let me = self.player.pos;
@@ -696,6 +698,12 @@ impl World {
             let fire = fixture.kind == FixtureKind::Brazier;
             if fire && near(fixture.pos) && out.due(BRAZIER_EMBERS, dt) {
                 let at = over(fixture.pos, models::BRAZIER_FIRE.y);
+                out.burst(Effect::Ember, at, Vec3::Y, 1.0);
+            }
+        }
+        for altar in self.combat.altars.iter().filter(|a| !a.spent) {
+            if near(altar.pos) && out.due(ALTAR_EMBERS, dt) {
+                let at = over(altar.pos, models::ALTAR_FIRE.y);
                 out.burst(Effect::Ember, at, Vec3::Y, 1.0);
             }
         }
