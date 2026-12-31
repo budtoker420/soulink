@@ -182,7 +182,8 @@ pub fn not_for(what: Consumable, character: &Character) -> Option<Drink> {
 /// What drinking `what` (called `name`) does: health and mana potions
 /// restore their amount at once, and `mending` (the share that is worn) more
 /// of it (health, as much of that as their race is mended by), never past
-/// the maximum, and are refused at full or when dead; a sight elixir starts
+/// the maximum, and are refused at full or when dead; a tonic fills stamina
+/// up in the same way, whatever is worn; a sight elixir starts
 /// (or restarts) its time, which nothing worn touches. With Bracing worn
 /// one that restores wards the drinker too ([`braces`]). Returns what to
 /// tell the player, or why it was refused, in which case nothing changed.
@@ -235,8 +236,12 @@ pub fn drink(
                 "{name}  your next {COATED_HITS} hits poison harder"
             ))
         }
-        // STAND-IN: the tonic's.
-        Consumable::FightersTonic => Err("It does nothing yet"),
+        Consumable::FightersTonic => {
+            let all = fighter.max_stamina.ceil() as u32;
+            let gain = restore(&mut fighter.stamina, fighter.max_stamina, all)
+                .ok_or("Your stamina is full")?;
+            Ok(format!("{name}  +{gain} stamina"))
+        }
         // STAND-IN: the oil's.
         Consumable::BarbedOil => Err("It does nothing yet"),
         // As for the smoke bomb: each is the world's to see to.
@@ -462,6 +467,27 @@ mod tests {
         (f.knack.ward, f.knack.ward_left) = (5.0, 1.0);
         assert!(drink(&mut f).is_ok());
         assert_eq!((f.knack.ward, f.knack.ward_left), (5.0, 1.0));
+    }
+
+    #[test]
+    fn a_tonic_fills_stamina_up_whatever_is_worn_and_is_kept_when_it_is_full() {
+        let belt = potion(1, "Fighter's Tonic", Consumable::FightersTonic);
+        let mut ch = with_belt(&[belt]);
+        let mut f = hurt_fighter();
+        (f.stamina, f.max_stamina, f.gear.bracing) = (12.5, 130.5, 0.1);
+        let mut fx = Effects::default();
+        let got = drink_from(Place::Belt(0), &mut ch, &mut f, &mut fx);
+        assert_eq!(got.message(), Some("Fighter's Tonic  +118 stamina"));
+        assert_eq!((f.stamina, f.health, f.mana), (130.5, 30.0, 5.0));
+        assert_eq!(f.knack.ward, 0.0, "it holds no amount, so it braces nobody");
+        assert_eq!(ch.inventory.get(Place::Belt(0)), None);
+        // Full, or dead, it stays on the belt.
+        set_belt(&mut ch, &[potion(2, "", Consumable::FightersTonic)]);
+        let mut again = |f: &mut Fighter| drink_from(Place::Belt(0), &mut ch, f, &mut fx);
+        assert_eq!(again(&mut f), Drink::Refused("Your stamina is full"));
+        (f.stamina, f.health) = (0.0, 0.0);
+        assert_eq!(again(&mut f), Drink::Refused("You are dead"));
+        assert!(ch.inventory.get(Place::Belt(0)).is_some());
     }
 
     #[test]
