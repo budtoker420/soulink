@@ -2045,7 +2045,14 @@ pub(super) fn idle_imp(d: &mut Dice) -> Vec<f32> {
 /// Things cracking in a fire, onto `l` from `from` to `to` seconds in:
 /// `rate(u)` of them a second, `u` of the way through, most of them small
 /// and now and then one that stands out, none louder than `gain`.
-fn crackle(d: &mut Dice, l: &mut Layers, from: f32, to: f32, rate: impl Fn(f32) -> f32, gain: f32) {
+pub(super) fn crackle(
+    d: &mut Dice,
+    l: &mut Layers,
+    from: f32,
+    to: f32,
+    rate: impl Fn(f32) -> f32,
+    gain: f32,
+) {
     let mut at = from;
     while at < to {
         let u = (at - from) / (to - from);
@@ -2059,7 +2066,13 @@ fn crackle(d: &mut Dice, l: &mut Layers, from: f32, to: f32, rate: impl Fn(f32) 
 
 /// Fire roaring for `seconds`, as loud as `env` has it, between `lo` and
 /// `hi` Hz: brown noise blown about, quicker the harder it burns.
-fn blaze(d: &mut Dice, seconds: f32, lo: f32, hi: f32, env: impl Fn(f32) -> f32) -> Vec<f32> {
+pub(super) fn blaze(
+    d: &mut Dice,
+    seconds: f32,
+    lo: f32,
+    hi: f32,
+    env: impl Fn(f32) -> f32,
+) -> Vec<f32> {
     let n = samples(seconds);
     let mut out = band4(&brown(d, n), lo, hi);
     let (gust, lick) = (wander(d, seconds, 0.05), wander(d, seconds, 0.018));

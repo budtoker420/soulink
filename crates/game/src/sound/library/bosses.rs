@@ -1125,6 +1125,8 @@ mod tests {
             (CaveTroll, Feat::Slam),
             (Imp, Feat::Lob),
             (Imp, Feat::Blink),
+            (SlagGolem, Feat::Slam),
+            (SlagGolem, Feat::Lob),
         ] {
             let windup = kind.feat_windup(feat).unwrap();
             let call = match feat {
