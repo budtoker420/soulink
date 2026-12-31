@@ -397,6 +397,21 @@ off):
     on a short wooden stock with three stub vanes of tin. It is a third of a
     tile long and stouter than an arrow, to be seen coming.
 
+- **An altar is the one furnishing with something still in it.** It is worked
+  stone, waist high and nearly twice as wide as it is deep, its back to the
+  wall: a step, three worn courses laid a little out of true between squat corner
+  posts, and a heavy slab with one corner broken off. It is cut from the
+  Crypt's pale stone whatever the stratum, and dimmed. A skull is walled into
+  a niche in its front. A shallow bowl stands on the slab, black inside, and
+  what was poured into it has run over the edge and down the front: the
+  palette's Blood, dark and long dry.
+  - Until it is spent a low fire burns on coals in the bowl, two thirds the
+    size of a torch's. Its light is redder and weaker than a torch's, a pool
+    some two tiles across, and more embers leave it than so small a fire
+    should have.
+  - Spent, it is the same altar cold: no fire, no coals, no light. Nothing on
+    it is broken or moved.
+
 ### 2.7 Interface
 - The HUD is small and stays out of the way: slim bars in a dark, worked
   metal frame, a deep red fill for health and a cold blue for mana.
@@ -450,6 +465,13 @@ off):
   by side, so they must part at a glance: another shape and, where there is
   a choice, another colour. In a fight a passive's sigil lights beside the
   skills for a moment as it works, on a dark ground in a brass rim.
+  Two sigils stand for things found and not learned, one for all relics and one
+  for all bargains. A relic's is a cut garnet lit from inside, held in the claws
+  of a broken brass ring; a bargain's is a stone altar with a fire on it and
+  blood down its face.
+- A relic is the one item with a colour that is not its rarity's: a garnet
+  red, for its name, its rim and its glint, pinker than Blood so that it is
+  never taken for a loss or a danger.
 - One lettering everywhere, HUD and full screens alike: the built-in font,
   always in capitals, spaced by role. Its letters are planned on a grid of
   five by nine; at the size of a small label they are shown as that, and

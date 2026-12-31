@@ -388,6 +388,7 @@ keeps.
   them, three coffers to every reliquary. They are stood after everything
   else and from random streams of their own, so the rest of a floor is
   furnished as it would be without them.
+- **An altar** (section 4.1f) is no prop, and has rules of its own.
 - **Litter** changes nothing in play: cobwebs across the top corners of
   rooms and corridors and under the ceiling, drifts of dust at the foot of
   walls, heaps of rubble and of old bones on the floor.
@@ -428,9 +429,10 @@ Where a floor has them is in section 4.1. This is how the player meets them.
 - **(proposed)** **A gate is told of wherever it is.** As it stirs the
   player is told "A gate grinds open", hears it from the way it lies
   (section 4.8), and has it and the tile either side of it on the map.
-- **What the use key does first**: a thing on the floor, a chest, a portal,
-  one of the townsfolk and the stairs, each if it is in reach; then a lever
-  or a bar; and only then a search of the wall ahead for a secret door.
+- **What the use key does first**: a thing on the floor, a chest, an altar not
+  yet spent, a portal, one of the townsfolk and the stairs, each if it is in
+  reach; then a lever or a bar; and only then a search of the wall ahead for
+  a secret door.
 - **A dart trap** is a pressure plate in the floor and a slit in a wall that
   looks along the floor over it. Neither is ever hidden: a careful eye finds
   both. The plate springs under the middle of a body, whoever's it is, the
@@ -447,7 +449,8 @@ Where a floor has them is in section 4.1. This is how the player meets them.
   on it already as the floor begins lies pressed, and looses nothing.
 - **(proposed)** **A dart** flies level at chest height, 11 tiles a second
   as an enemy's arrow does, along the line over the slab, and is gone after
-  20 tiles. It flies over props and stops at a wall, a shut door or a chest.
+  20 tiles. It flies over props and stops at a wall, a shut door, a chest or
+  an altar.
   - It deals two thirds of what a plain skeleton archer's arrow does on the
     same floor: 11.9 on the first floor, and 55% of that more for every
     floor down, so 38 on the fifth. All three are about a third of a new
@@ -470,6 +473,76 @@ Where a floor has them is in section 4.1. This is how the player meets them.
   `--map` prints a gate still shut as `G`, a barred door as `=`, the tile a
   lever is pulled from as `L`, a plate as `^` and a slit as `*`; a bookshelf,
   which was `=`, is `H`.
+
+### 4.1f Altars and bargains
+An **altar** offers whoever comes to it one **bargain**: a gift at a price,
+both told in full before anything is struck. Walking away costs nothing.
+
+- **Where they stand.** From the second floor down 45 floors in 100 have an
+  altar, never more than one, and a boss's floor has none. It has its back
+  to a bare stretch of wall and open floor before it, in a room anyone can
+  walk into: never the one the player arrives in, that of the stairs or of
+  a sub-boss, a vault or a secret room, and never between a trap's slit and
+  its plate. It is stood last of all and from a random stream of its own, so
+  the rest of a floor is furnished as it would be without it, but that no
+  litter lies or hangs where it stands.
+- **The altar** is old stone, waist high, with a low fire burning in a bowl
+  on its top (art direction 2.6). It is no prop: nothing breaks it. It is
+  solid, burning or spent. The player and the enemies walk round it, and it
+  stops every shot as a chest does, the player's, an enemy's or a trap's.
+- **Using one.** The use key, within its reach, prompts "Altar" and puts up
+  a card: the bargain's name, its gift, its price and how long it lasts,
+  over two plates. E, Enter or a click on "Strike it" strikes it, and Escape
+  or a click on "Walk away" does not. The dungeon stands still while the
+  card is up. It cannot be struck in its first 0.3 s, so that a second press
+  of the key that opened it is no answer.
+- **When it refuses.** With enemies about there is no card, by the rule that
+  refuses a rest (section 4.2a): "You cannot bargain with enemies about". A
+  bargain that cannot be paid is shown all the same, says why ("Not now")
+  and cannot be struck: an Exchange with nothing in the main hand, or with
+  a legendary weapon there, a relic among them; and a Purse with too little
+  in it, which is under 60 coin by the first floor's measure and 20% of that
+  more for every floor down.
+- **Once struck** the price is taken, the gift is given and the game is
+  saved, all at once, so quitting takes none of it back. A thing given lies
+  on the floor before the altar. The fire goes out for good, and from then
+  on the prompt is only "The altar is spent".
+- **The eight**, each as likely as any other the altar could offer:
+
+  | Bargain | Gift | Price | Lasts |
+  |---|---|---|---|
+  | Flesh | 10% more damage, by melee, shot or spell | 15% of maximum health | The run |
+  | Breath | Skills are ready 10% sooner | 20 of maximum stamina | The run |
+  | Relic | A relic (section 4.5), named on the card with its rule and its catch | 20% of maximum health | The run |
+  | Mark | Twice the coin found | 20% more damage taken, of what the guard and the armour let through | The floor |
+  | Lure | Twice the luck with what is found | Enemies notice the player from 50% further | The floor |
+  | Exchange | The same kind of weapon, one rarity better, made for this floor or for the old one's if that is deeper | The weapon in the main hand, and whatever coats it | Done at once |
+  | Purse | An epic piece of gear, never one the trait refuses | All the coin carried | Done at once |
+  | Bell | The whole floor on the map, and its secret rooms found | Everything on the floor comes | Done at once |
+
+- **What lasts the floor** ends as the floor is done with, down its stairs
+  or through its boss's portal. A visit to [Town] by waystone does not end
+  it. What lasts the run holds to its end.
+- **They multiply** with whatever else moves the same number, outside the
+  caps on modifiers. Lure's luck stops with depth's and Barter's at three
+  times (section 4.6).
+- **What an altar never offers**: a bargain that is still in force; a Relic
+  before the third floor, or a second in the same run; a Mark or a Purse to one
+  who finds no coin (Master's Disciple, Barter); an Exchange to one who may
+  take up no weapon (Ironfist). It goes by the class, the trait, the
+  Apprentice's weapon and what has been struck, and never by what is
+  trained, worn or carried, so an altar left alone offers the same at every
+  visit.
+- **The bell** finds each secret room as a sight elixir does, experience and
+  coin with it, and those sealed inside come too. Left where they are: a
+  Mimic still passing for a chest, whoever is lost in a smoke bomb's smoke,
+  and whoever is shut in with neither a way to the player nor sight of them.
+- What is in force shows on the HUD and the character screen, and an altar
+  on the map once its tile has been seen (section 4.8). A save keeps both
+  (section 4.7).
+- On the command line, `--altar` stands an altar before the player on a
+  floor that has none, and `--bargain <name>`, with `--screenshot`, pictures
+  the card of one that offers that bargain. `--map` prints an altar as `A`.
 
 ### 4.2 Player
 - First-person camera, mouse look, keyboard movement, collision against the
@@ -494,7 +567,8 @@ Where a floor has them is in section 4.1. This is how the player meets them.
   and never takes health past full. Filling the bar this way takes ten
   minutes and more: it is for the walk between fights, and does not
   replace potions, which are what mends wounds in a fight. Both are worth
-  half to a Skeleton (section 4.6). **(proposed)**
+  half to a Skeleton (section 4.6), and to whoever wears the Crown of the
+  Unburied (section 4.5). **(proposed)**
   Vigil worn (section 4.5) makes it come back faster while nothing has
   noticed the player.
 - **Pace**: the player walks at 1.6 tiles a second and sprints at 2.6, before
@@ -563,7 +637,8 @@ once, and leaves the character stronger for some minutes after.
   enemies about"), which is any on the floor that has noticed the player,
   however far off, or one that has not within 7 tiles in plain view. The
   player is told which as the key goes down, and again if it comes to be
-  so while it is held.
+  so while it is held. An altar (section 4.1f) refuses to bargain with
+  enemies about by the same rule.
 - **What is spent**: each rest is the floor's or the layer's, so one not
   taken is not carried down to the next. A floor come back to from a visit
   to [Town] by waystone (section 4.1c) is the same floor, and its short
@@ -578,7 +653,8 @@ once, and leaves the character stronger for some minutes after.
   while it lasts; the weaker, if it still has time to run, counts after.
   The same rest taken again starts its buff again with its whole time.
 - **Their time is play in the dungeon.** It stands still in [Town], during a
-  rest, on the pause, inventory and character screens, and for the dead. A buff
+  rest, on the pause, inventory and character screens, under an altar's
+  card, and for the dead. A buff
   carries down the stairs and through [Town]. The rest that arriving in
   [Town] gives (section 4.1b) leaves no buff.
 - On the command line, `--rested short` or `--rested long` starts the
@@ -693,6 +769,12 @@ once, and leaves the character stronger for some minutes after.
   the first floor, about a third (27% to 39%) by the first layer's boss,
   and about two fifths through the second layer; of a boss's blow it never
   turns as much as a quarter.
+- **What a relic bends** (section 4.5, where the numbers are). Hollow Hand
+  raises no guard and parries with a dodge; Mirrorwall blocks dearer and
+  sends shots back; Winterhem dodges dearer and leaves cold behind;
+  Gravewalkers never sprint; Red Tithe casts on an empty pool, for health;
+  Open Vein's bleeding does not stop. And a Mark struck at an altar (section
+  4.1f) adds to whatever the guard and the armour have let through.
 - Bows, crossbows, staves and wands keep shooting while the button is
   held. They have no chain, no heavy and no guard; they dodge like anyone,
   and sprint between shots. A shot flies 11 tiles from a bow, 15 from a
@@ -775,8 +857,10 @@ once, and leaves the character stronger for some minutes after.
   outright by that blow rouses them as it falls. Those roused this way do
   not pass it on, so one cry wakes a room and not the floor. Quiet worn
   (section 4.5) brings the 5 tiles nearer as it does an enemy's own
-  notice, and so does an Elf's light foot. An Orc is noticed from further,
-  and a Skeleton from nearer by the dead (section 4.6).
+  notice, and so do an Elf's light foot and Gravewalker Boots. An Orc is
+  noticed from further, and a Skeleton from nearer by the dead (section
+  4.6), and whoever has struck a Lure from further by all (section 4.1f).
+  The Bell brings the whole floor.
 - **Traps hurt enemies too, and enemies are wary of them** (section 4.1e).
   - **(proposed)** To an enemy choosing its way, the tile of an armed plate
     is 6 steps further off than it lies. So it goes round one in a room, and
@@ -1766,6 +1850,55 @@ once, and leaves the character stronger for some minutes after.
     three, the first's word before it and the second's after it
     ("Leeching Greataxe of Cruelty"), the part after dropped if the name
     would pass 37 characters. The third gives no word.
+- **Relics** (`relics.rs`) are legendary pieces of which there is one each:
+  twelve in all, with a name, a rule that no other piece has, and a catch
+  that comes with the rule.
+  - **What one is.** A legendary piece of the make in its name, with a
+    legendary's damage or armour, attributes, modifiers, looks and worth, made
+    for the floor it is found on. It carries one enchant and not three: its
+    rule takes the place of the other two. (The trinket base called a relic,
+    above, is a trinket like any other.)
+  - **Where they come from.** An altar's Relic bargain (section 4.1f), and a
+    layer's boss, which leaves one half of the time beside whatever else it
+    had. No other enemy leaves one, no chest or trove holds one and no
+    keeper lays one out, though one sold can be bought back.
+  - **None comes twice in a run.** A run deals its relics by its seed, out
+    of those the class, the trait and the Apprentice's weapon could make use
+    of: the first is the altar's, the second the first layer's boss's, and so
+    on down. Everyone has four at least, and past the last of them a boss has
+    none to leave.
+  - **One is worn at a time.** A second is refused however it is put on
+    ("You can wear only one relic"), unless it takes the place of the first.
+  - **How one is told.** Its name, its rim and its glint on the floor are a
+    garnet red of its own in place of a legendary's colour, and it lands with
+    a legendary's bell, deeper and a little louder. Its card gives its rule in
+    green and its catch in red, and says of what is worn which relic's rule
+    would be gained or lost. In the fight its sigil lights beside the skills
+    as its rule does its work.
+  - **What its rule does sets off no rule**, as with a passive's (section
+    4.6): an arrow on its way back, half a bolt, a blow that lands again or
+    a shot thrown back is no attack of the player's.
+  - **What it does to a number** multiplies with whatever else moves it,
+    outside the caps on modifiers. Tollkeeper's share adds with the
+    enchants' on a blow.
+
+    | Relic | Rule | Catch |
+    |---|---|---|
+    | Homeward Longbow | An arrow whose flight is over, in an enemy, at a wall or in the air, flies back to where the player now is, through everyone in its way, those it struck on the way out too. It strikes each once, with a fifth of its damage and impact and no shove. | Draws and recovers 20% slower |
+    | Twinspite Wand | A bolt that strikes an enemy splits in two. Each half goes for another enemy in sight within 5 tiles of that one, the nearest first, or flies on and aside if there is none, with a quarter of the bolt's damage, impact and shove and no blast. Neither strikes the first again. | The bolt's own blow deals 10% less. Its blast is whole |
+    | Thirdfall Warhammer | Every third blow in a row lands again 0.2 s later, whole, on whoever is then within its arc. A swing at the air begins the row again. | The other two deal 10% less |
+    | Open Vein Dirk | Each swing that lands leaves a dose of bleeding (section 4.6). While the dirk is in hand all bleeding of the player's grows to seven doses, not three, and does not stop. | 25% less melee damage |
+    | Tollkeeper's Longsword | 1% more damage for every 50 coin carried, up to 30% | A blow that costs health spills a twentieth of the coin carried, rounded up, and it is gone |
+    | Crown of the Unburied | The raised last twice as long, and companions deal 50% more | Whatever gives health back gives half: potions, rests, health's own return, and what blows and rules give |
+    | Mirrorwall Shield | A shot blocked or parried, a trap's dart too, flies back the way it came with its own damage | A block costs 50% more stamina, but a shot's never more than a third of the maximum |
+    | Gloves of the Hollow Hand | The first blow to meet a dodge in its first 0.18 s, as long as a raised guard has to parry, is parried, whatever is in hand | No guard can be raised. En Garde is as ever |
+    | Gravewalker Boots | Enemies notice the player from half as far | The player cannot sprint |
+    | Winterhem Cloak | A dodge leaves a frost flask's burst of cold where it began, once every 5 s | A dodge costs 20% more stamina |
+    | Red Tithe Amulet | What mana a cast or a skill is short of is paid in health, 0.5% of the maximum for each point | It will take the player down to 1 health. What would leave less is refused as ever |
+    | Second Grave Ring | Once a floor, a killing blow leaves the player at 20% of maximum health. Whatever else would keep them up answers first. | 10% less maximum health |
+
+  - On the command line, `--relic <name>` starts with one worn, whatever was
+    in its way put in the pack. `--help` lists the names.
 - **Who drops what quality.** From worst to best: smashed barrels, crates and
   urns, ordinary enemies, elites, chests and coffers, reliquaries, secret
   chests, sub-bosses, bosses. Deeper floors lift every source a little.
@@ -1780,7 +1913,8 @@ once, and leaves the character stronger for some minutes after.
     item; a floor's worth adds about one health potion and one piece of
     mostly common gear.
   - A sub-boss always leads with a piece of gear of uncommon or better, a
-    boss with one of rare or better, and a boss gives four to six items.
+    boss with one of rare or better, and a boss gives four to six items. A
+    layer's boss may leave a relic (above) beside them.
   - Legendaries stay a real event: all but unseen from ordinary enemies,
     about one piece in fifty from the first layer's boss, more common from
     bosses deeper down.
@@ -2044,7 +2178,8 @@ once, and leaves the character stronger for some minutes after.
 
   Each is worth 20% more for every floor further down, so double by the
   sixth floor. A secret room pays when its door is found, by hand, by a
-  sight elixir or by an Elf's eyes. A Human earns 10% more of all of it.
+  sight elixir, by an altar's Bell or by an Elf's eyes. A Human earns 10%
+  more of all of it.
   **(proposed)** A modifier worn (section 4.5) makes all of it
   worth its share more, in whole points.
 - **Levels**: going from level L to the next takes 100 x L^1.5 experience
@@ -2103,7 +2238,8 @@ once, and leaves the character stronger for some minutes after.
   source: what everyone has, the class, the race, points spent,
   each piece of gear,
   an attribute at its total, a perk, a worn modifier, the class's passive,
-  the trait, an enchant, a rest. A Barbarian's 219 health with Thick Hide is "Everyone
+  the trait, an enchant, the relic worn, a bargain, a rest. A Barbarian's
+  219 health with Thick Hide is "Everyone
   50", "Vitality 14 +140", "Thick Hide +15%". What quickens a blow is told
   as the speed it adds. A part that counts only some of the time says when
   ("+12% to the staggered", "+12% while unnoticed") and is left out of the
@@ -2120,13 +2256,16 @@ once, and leaves the character stronger for some minutes after.
   any (75%); pace the walking and the running speed.
 - **(proposed)** **The bonuses** are everything the character has that moves
   a number or does something in a fight, in this order: a rest's buff with
-  its time left, the run's trait with its costs and its count, the race's
-  gift with its cost and what the dungeon makes of it, the class's
+  its time left, the run's trait with its costs and its count, the relic
+  worn with its rule and its catch, each bargain still in force with its
+  gift, its price and how long it lasts, the race's gift with its cost and
+  what the dungeon makes of it, the class's
   passive, the perks and skills trained, each piece of gear worn, and each
   modifier and enchant worn, once, at its total over all that carries it (and if more is
   worn than counts, both figures). Each says where it comes from ("Perk",
-  "Skill on Z", "Mage's passive", "Worn on the head", "Long rest, 8:12
-  left") and what it gives. What it works on is found by reckoning the
+  "Skill on Z", "Mage's passive", "Worn on the head", "Relic", "Bargain, for
+  good", "Long rest, 8:12 left") and what it gives. What it works on is
+  found by reckoning the
   character again without it: every figure that comes out different is
   told as it is and as it would be ("Health  219, 190 without"). The
   race and the class's passive cannot be taken away, so they are told by
@@ -2134,8 +2273,10 @@ once, and leaves the character stronger for some minutes after.
 - **(proposed)** **A bonus that counts for nothing as the character stands
   is idle, and says why**: "Needs a staff or a wand in hand" for a perk on
   spells with a sword in hand, "Needs bare hands: there is a weapon in
-  them" for hardened hands, what a skill needs in hand, or that a skill costs
-  more than the character has when full.
+  them" for hardened hands, "Hollow hands raise no guard" for what answers a
+  block, what a skill needs in hand, or that a skill costs more than the
+  character has when full. A relic's catch is told as in force even while its
+  rule is idle.
 - The screen has no arithmetic of its own for a number to drift by: each is
   asked of the code the fight goes by, and tests hold the parts of every
   number to the fight's figure, for every class and every trait.
@@ -2157,7 +2298,8 @@ once, and leaves the character stronger for some minutes after.
 
   - A gift is made of what perks are made of (below), so its shares add
     with theirs and its wards and quickening are the same states. Last
-    Stand answers a killing blow before a Skeleton's gift does.
+    Stand answers a killing blow before a Skeleton's gift does, and either
+    before a Second Grave Ring (section 4.5).
   - The dead are skeletons, ghouls, bloats, wights, mourners, the tomb guardian and
     the bone abbot. How near an enemy hears the player, and how far an
     alarm carries (section 4.4), go by the race as what it sees does.
@@ -2335,8 +2477,9 @@ once, and leaves the character stronger for some minutes after.
   - **Ward**: takes harm in place of health, up to a fifth of maximum
     health, and is gone after 6 seconds.
   - **Bleeding**: works as poison does, but off the weapon's damage. Each
-    dose takes 3% of it a second, up to three doses, for 5 seconds. It is
-    no blow: armour does not turn it and nothing answers it.
+    dose takes 3% of it a second, up to three doses, for 5 seconds; with an
+    Open Vein Dirk (section 4.5) more doses, and without end. It is no
+    blow: armour does not turn it and nothing answers it.
   - **Chilled**: an enemy moves, winds up and recovers 30% slower, a
     sub-boss or a boss 10%.
   - A **row** of hits is those with less than 4 seconds between them.
@@ -2641,11 +2784,13 @@ once, and leaves the character stronger for some minutes after.
   experience, attributes, the trait and what it has counted up, what is
   trained, coin and everything worn and carried; which floor and which
   layer they last rested in, and the time each rest's buff has left
-  (section 4.2a); health, mana and stamina;
-  where the player stands and looks;
+  (section 4.2a); the bargains still in force (section 4.1f); health, mana
+  and stamina; where the player stands and looks;
   and what has become of the floor: who is left and where, with their
   health and whether they had noticed the player, which chests are open,
-  what is smashed, what lies on the ground, what is on the map, which
+  whether its altar is spent and whether a Second Grave Ring has done its
+  work there, what is smashed, what lies on the ground, what is on the map,
+  which
   secret doors are found, which gates and barred doors are open, which
   traps the player knows of, and an open portal, a fallen boss's or one a
   waystone called up. In [Town], the merchant's goods and the
@@ -2657,8 +2802,8 @@ once, and leaves the character stronger for some minutes after.
   their skills ready, with whatever a skill left running: Iron Body and
   the force it holds, Second Nature, a Death Mark, a Shadowstep's moment.
 - **When it is written**: on arriving on a floor or in [Town], on getting up
-  from a rest, every minute of play, on leaving for the characters screen,
-  and when the game closes, however it closes.
+  from a rest, on striking a bargain, every minute of play, on leaving for
+  the characters screen, and when the game closes, however it closes.
 - **The characters screen** is what the game opens on when anything is
   saved. It lists the saved characters by class, in the order the class
   screen has them, and within a class the one played last first: name, level and
@@ -2781,14 +2926,20 @@ once, and leaves the character stronger for some minutes after.
   version is unchanged. Each gate or barred door opened has a line with its
   tile (`opened = 7 1`), and so has each trap the player knows of, with its
   plate's (`trap = 5 9`); a floor with none says nothing of them, and the
-  version is unchanged. Whether a floor is still made as it was is judged by
-  its gates, levers, barred doors and traps too.
+  version is unchanged. Each bargain in force has a line with its key
+  (`bargain = flesh`); a floor has one that says of its altar whether it is
+  spent (`altars = 0`, `altars = 1`, or nothing after the sign with none
+  there), and one more once a Second Grave Ring has done its work
+  (`grave = spent`). A floor saved before there were altars has no such line
+  and gets no altar, and the version is unchanged. A relic is written as any
+  other piece is, and known again by its name. Whether a floor is still made
+  as it was is judged by its gates, levers, barred doors, traps and altar too.
 - On the command line, asking for a class, a place to start or something
   to start with (`--name`, `--race`, `--class`, `--trait`, `--specialty`, `--depth`, `--pos`,
   `--town`, `--xp`, `--skills`, `--perks`, `--use-skill`, `--meet`, `--rested`,
-  `--coins`, `--loot`, `--waystone`, `--light`, `--explored`, `--reveal`,
-  `--open-doors`) skips all these screens and begins that run at once as a new
-  character, saved like any other.
+  `--coins`, `--loot`, `--altar`, `--relic`, `--waystone`, `--light`,
+  `--explored`, `--reveal`, `--open-doors`) skips all these screens and
+  begins that run at once as a new character, saved like any other.
 
 ### 4.8 Presentation
 - **Assets are generated in code**: procedural textures, low-poly meshes built
@@ -3033,6 +3184,11 @@ once, and leaves the character stronger for some minutes after.
   words what the rest gave ("Rested  all attributes 10% higher for 5
   minutes") and when a buff is over ("Well Rested wears off: you are
   Rested still").
+- **An altar is seen and heard** (section 4.1f). Its fire crackles from where
+  it stands as a wall torch does, and lets an ember go more often. Turning to
+  it brings a dull toll out of the stone. A bargain is struck with a cold
+  whisper, or for a Purse with all of its coin pouring out, and the Bell is a
+  tower's, slow and loud. A spent altar is dark and silent.
 - **(proposed)** **The flintlock is seen and heard.** It comes up into the
   free hand as it fires, kicks hard, and goes back under the coat within
   half a second or so; a torch in that hand is out of view meanwhile, though
@@ -3255,8 +3411,11 @@ once, and leaves the character stronger for some minutes after.
   stands over a bar filling to where it begins, bottom centre between the
   prompt and the belt. Over the wells, while a buff counts, are its
   picture, its name and its time left ("Well Rested", "8:12"), Well Rested
-  in bright brass and Rested in duller amber. In the inventory a
-  line under the header says the same ("Well Rested  +20% attributes",
+  in bright brass and Rested in duller amber. Left of the wells, while a
+  bargain struck at an altar is in force, is a small box with the bargains'
+  sigil in it, and over it how many there are if there is more than one. In
+  the inventory a line under the header says the same ("Well Rested
+  +20% attributes",
   "8:12 left"), each raised total is in the buff's colour, and the small
   figures under it end with what the rest adds ("15 +3"); the character
   screen has the same line in its header, and every number the rest has
@@ -3264,17 +3423,17 @@ once, and leaves the character stronger for some minutes after.
   shows small under the minimap, or the side map when that is up; coin just gained shows under it in old
   brass ("+12") and coin just spent dimmer ("-40"), fading as the
   experience gain does. In [Town] the floor depth reads "Town".
-  Screens: inventory, character, pause, death, and in [Town] the
-  merchant's and the trainer's; before a run, the characters screen, the
-  leaderboard, the race screen and the class screen (sections 4.7 and 4.6),
+  Screens: inventory, character, pause, death, an altar's card, and in
+  [Town] the merchant's and the trainer's; before a run, the characters
+  screen, the leaderboard, the race screen and the class screen (sections 4.7 and 4.6),
   which have the picture to themselves but for the card that tells
   of a newer release (section 4.11).
   In a window under 1280 x 720 the inventory, character, race and
   class screens are shrunk to fit it. Everything else over the view is shrunk only in a
   window under the least it is laid out at: 760 x 520 for the HUD, the map
-  and the death screen, 800 x 400 for the characters screen and the
-  leaderboard, 640 x 348 for the trainer's, the panel for the pause screen,
-  and 906 x 542, 790 x 600 or 674 x 658 for the merchant's, whichever
+  and the death screen, 800 x 480 for an altar's card, 800 x 400 for the
+  characters screen and the leaderboard, 640 x 348 for the trainer's, the
+  panel for the pause screen, and 906 x 542, 790 x 600 or 674 x 658 for the merchant's, whichever
   shrinks it least.
   The death
   screen says the level reached, the race and the class ("Level 4 Orc
@@ -3342,10 +3501,11 @@ once, and leaves the character stronger for some minutes after.
     where its count stands.
   - **Bonuses**: a row each, with a mark, its name, and
     where it comes from at the right. The mark is the sigil of a trait, a
-    race, a passive, a perk or a skill, the picture of a piece of gear, a glint for
+    relic, a bargain, a race, a passive, a perk or a skill, the picture of a
+    piece of gear, a glint for
     an enchant, and the fire or the moon for a rest. A piece's name is in
-    its rarity's colour. One that is idle is dimmed, its mark a dark shape,
-    and says so. The list scrolls, by the wheel or its two buttons. On the
+    its rarity's colour, and a relic's in its own. One that is idle is
+    dimmed, its mark a dark shape, and says so. The list scrolls, by the wheel or its two buttons. On the
     right where it comes from, why it is idle if it is, "Gives",
     "Works on", and "Feeds" for any number it moves that "Works on" has not
     already named.
@@ -3360,7 +3520,8 @@ once, and leaves the character stronger for some minutes after.
     as parts of a notch.
   - `--character` with `--screenshot` pictures it, on the page `--page` names.
 - **Sigils.** Every perk, every skill, every trait, every race and the Mage's passive
-  has a small picture of its own, carved and lit in code at startup (a
+  has a small picture of its own, all relics share one and all bargains
+  another, and each is carved and lit in code at startup (a
   stretched hide for Thick Hide, a winged boot for Fleet Foot, a ring bursting
   outward for Nova, a stroke of lightning for Powersurge). The class emblems
   and the signs on the info tiles and of the two rests are made the same way. The trainer's rows and the
@@ -3391,13 +3552,15 @@ once, and leaves the character stronger for some minutes after.
   marked in rust, redder and darker than the bronze of a door that is open;
   a lever is a dot of worn iron against its wall, dull once it is pulled;
   and a trap the player knows of is a small cross in dried-blood red where
-  its slab lies, so that the side it leaves clear shows. A secret door not
-  yet found is drawn as wall.
+  its slab lies, so that the side it leaves clear shows. An altar is a slab on
+  its foot in the purple of old blood, duller once it is spent. A secret
+  door not yet found is drawn as wall.
 
 ### 4.9 Pause and settings
 - Escape puts up the pause screen, unless it is closing the inventory, the
-  character screen or a map. Escape again, or Resume, takes it down;
-  Main menu leaves the run for the list of characters; Quit ends the game.
+  character screen, a map or an altar's card. Escape again, or Resume,
+  takes it down; Main menu leaves the run for the list of characters;
+  Quit ends the game.
   Both save the run on the way out, and a small line under the rows says so,
   but not over one who has died for good. It comes up with Resume picked,
   wherever the mouse is: only a mouse that moves picks a row.
@@ -3414,9 +3577,9 @@ once, and leaves the character stronger for some minutes after.
   without it, the pause screen goes up over a run being played: in the
   dungeon or [Town], under a map, on a rest, and in the fade between
   floors. A screen that has stopped the dungeon already (the inventory, the
-  character screen, one of the townsfolk's, or the pause screen itself), the
-  menus before a run and the death screen stay as they are. Coming back does
-  not resume: the player does, as after Escape. The click that brings the
+  character screen, one of the townsfolk's, an altar's card, or the pause
+  screen itself), the menus before a run and the death screen stay as they
+  are. Coming back does not resume: the player does, as after Escape. The click that brings the
   window back does nothing else, on any screen or menu.
 - From the top: Resume, the settings, Main menu, Quit.
 - The settings, each applied at once:
@@ -3511,9 +3674,9 @@ once, and leaves the character stronger for some minutes after.
     and the class screen alike, "Choosing a class" before a run; "In Town";
     "Trading with the merchant",
     "Learning from the trainer" or "Trading with the jeweller" while their
-    screen is up; "Layer 2: Floor
-    3/5" on a floor, with "(sub-boss floor)" or "(boss floor)" after it
-    on those; "Died on Layer 2: Floor 3/5" or "Died in Town" while the
+    screen is up; "Weighing an altar's bargain" while its card is;
+    "Layer 2: Floor 3/5" on a floor, with "(sub-boss floor)" or "(boss
+    floor)" after it on those; "Died on Layer 2: Floor 3/5" or "Died in Town" while the
     death screen is up.
   - The second says who, by level, trait, race and class: "Lv. 12 Captain
     Skeleton Swashbuckler", or "Lv. 12 Skeleton Swashbuckler" with no
@@ -3654,6 +3817,8 @@ to hold every one, in the order they are declared. All of it is in
 | Weapon form | `forms.rs`, `Form::def` | A kind and its row: name, the kind of weapon it is, how often it is made, its share of the kind's damage, the attribute it favours. Then its model, in `models/arsenal/`, about the size of the kind's others, with what a better one has by the rule in `models/finery.rs` (its fittings of `Art::fitting`, a stone, inlay): it is built once for each rarity. Its picture and its place in the hand follow from that. |
 | Enchant | `enchants.rs`, `Enchant::def` | A kind and its row: name, key, prefix, suffix, unit, range, cap, what it says it does, the classes it does not suit. The colour of its light (`light`), its sound, if it makes one (`enchant_cue`), how it shows at its work (`particles/hooks/magic.rs`, `tell`) and where it fits. One that only scales a number the fight already reads needs no more; a new effect also needs its number in `Gear` and the line in `combat.rs` that reads it. |
 | Modifier | `modifiers.rs`, `Modifier::def` | A kind and its row: name, key, unit, range, cap, whether it grows with depth, what it says it does. Then where it fits (`fits`), whose it is (`suits`, and `works_for` if only some could ever use it) and the `Effect` it has (`effect`). One that moves a number no `Boons` field holds needs that field and the line that reads it. |
+| Relic | `relics.rs`, `Relic::def` | A kind and its row: name, with its make's in it (a save knows it by that, so it is never changed), the word `--relic` knows it by, what it is made as, its rule and its catch in a line each, effects and rules as a trained perk has them. Then who could make use of it (`suits`). What no row can say is a `Twist::Relic`, asked for where it does its work, in `combat/relics/`. Its model and its picture are its make's. |
+| Bargain | `altars.rs`, `Bargain::def` | A kind and its row: name, save word, its gift and its price in a line each, how long it lasts, effects. Then who is never offered it (`offer`), what may refuse it (`terms`), and what one that is over at once does (`strike`), which the compiler lists. |
 | Rarity | `items.rs`, `Rarity::def` | A kind and its row: name, save number, colour, shine, damage and armour, bonuses, modifiers, enchants, name words, drop and stock weights, worth, and what a valuable of it is made of and is worth. Then how a weapon or a piece of armour of it is made: its row in `textures/makes.rs` (`Make::of`: how worn, how polished, how much it shines), the metal of its fittings in `models/finery.rs` (`Art::fitting`), and whether it carries a stone or inlay. Every finish and sheet in `layer::MADE` is then painted for it, and every weapon, armour and shield built for it, by themselves. |
 | Base piece of gear | `gear.rs`, `Base::def` | A kind and its row: name, where it goes, its make if it is armour, its share of the usual armour, the attribute it favours, how often it is made. Then its model (armour in `models/wardrobe/`, the rest in `models/regalia/`); armour and shields are built once for each rarity, with what a better one has by the rule in `models/finery.rs`. Its picture follows from that. The four makes of armour are a table beside it, `Make::def`: name, share of armour, the attributes it is for. |
 | Valuable | `valuables.rs`, `Valuable::def` | A kind and its row: name, save word, worth, how often it turns up, picture, and the model it lies on the floor as. Then the picture. |
@@ -3669,7 +3834,7 @@ to hold every one, in the order they are declared. All of it is in
 | Trait | `traits.rs`, `Trait::def` | A kind and its row: name, key, class, what it gives and costs, sigil, effects. Then its arm in what a kill, a tick and the gauge do, which the compiler lists. The class screen has room for two to a class, and three lines for what one gives and costs. |
 | Texture layer | `textures/mod.rs`, `LAYERS` | A number and a row: name, what paints it, whether it is a patched picture or a finish that must tile. |
 
-Not in a table yet: anything that lasts on the player (a slow, a potion
+Not in a table yet: anything else that lasts on the player (a slow, a potion
 that wears off), for which there is no system beyond the sight elixir's
 one timer, a venom vial's and barbed oil's counts of hits and the buffs of the two rests,
 whose numbers are a row each in `rest.rs` (`Kind::def`). Nor are traps, of
