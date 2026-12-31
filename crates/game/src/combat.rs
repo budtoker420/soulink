@@ -16595,7 +16595,7 @@ pub use apprentice::SECOND_NATURE_TIME;
 
 /// The Necromancer's skills: Death Mark and Unbind.
 mod necromancer;
-pub use necromancer::{DEATH_MARK_TIME, UNBIND_RADIUS};
+pub use necromancer::{DEATH_MARK_RANGE, DEATH_MARK_TIME, UNBIND_RADIUS};
 
 /// The Swashbuckler's skills: Lunge and En Garde.
 mod swashbuckler;

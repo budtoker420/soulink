@@ -139,7 +139,7 @@ impl Combat {
     /// harm, and one that had not noticed the player has not noticed this.
     /// If the one looked at has gone since the key was pressed it comes to
     /// nothing.
-    pub(super) fn death_mark(
+    pub(crate) fn death_mark(
         &mut self,
         grid: &impl TileGrid,
         from: Vec2,
@@ -446,6 +446,60 @@ mod tests {
         let east = Controls::default();
         c.land_skill(&g, Skill::DeathMark, &mut pos, Vec2::X, east, &mut events);
         assert!(!c.enemies[0].is_marked() && c.enemies[1].is_marked());
+    }
+
+    #[test]
+    fn a_black_candle_marks_whoever_is_looked_at_for_anyone() {
+        use crate::{
+            items::{Class, Consumable, Place},
+            potions::{Drink, on_the_belt},
+            run::Run,
+            world::World,
+        };
+        for class in Class::ALL {
+            let mut world = World::with_class(Run::new(1), class);
+            let fighter = &mut world.combat.fighter;
+            (fighter.mana, fighter.cooldowns) = (0.0, [5.0; SLOTS]);
+            let (pos, forward) = (world.player.pos, world.player.forward());
+            let light = |world: &mut World| {
+                on_the_belt(world, Consumable::BlackCandle);
+                let got = world.drink_belt(0);
+                let left = world.character.inventory.get(Place::Belt(0));
+                assert_eq!(left.is_none(), matches!(got, Drink::Drank(_)), "{got:?}");
+                got
+            };
+            world.combat.enemies.clear();
+            let nobody = Drink::Refused("There is no one there to mark");
+            assert_eq!(light(&mut world), nobody);
+            // A boss, whom nothing about it spares, and another behind them.
+            world.combat.enemies = [
+                (EnemyKind::Lord, pos + forward * 0.8),
+                (EnemyKind::Skeleton, pos - forward * 0.8),
+            ]
+            .map(|(kind, at)| Enemy::new(kind, false, 1, at))
+            .to_vec();
+            world.combat.enemies[1].marked = 3.0;
+            assert!(matches!(light(&mut world), Drink::Drank(_)), "{class:?}");
+            let marks: Vec<f32> = world.combat.enemies.iter().map(|e| e.marked).collect();
+            assert_eq!(marks, [DEATH_MARK_TIME, 0.0], "one mark at a time");
+            assert_eq!(world.combat.enemies[0].mind, Mind::Idle);
+            let marked = Drink::Refused("They are marked already");
+            assert_eq!(light(&mut world), marked);
+            // The skill waits as long as it did, and no mana was asked for.
+            let fighter = &mut world.combat.fighter;
+            assert_eq!((fighter.mana, fighter.cooldowns), (0.0, [5.0; SLOTS]));
+            // Whoever falls with it rises for a Necromancer and no one else.
+            world.combat.enemies[1].marked = DEATH_MARK_TIME;
+            world.combat.enemies[1].mind = Mind::Dying { t: 0.0 };
+            let floor = &world.floor;
+            world.combat.claim_the_marked(floor, &mut Vec::new());
+            let slain = &world.combat.fighter.slain;
+            let rises = slain.iter().filter(|s| s.certain).count();
+            assert_eq!(rises, usize::from(class == Class::Necromancer), "{class:?}");
+            world.combat.enemies[0].marked = 0.0;
+            world.combat.fighter.health = 0.0;
+            assert_eq!(light(&mut world), Drink::Refused("You are dead"));
+        }
     }
 
     #[test]

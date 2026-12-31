@@ -481,9 +481,28 @@ impl World {
         )
     }
 
-    /// STAND-IN: the black candle's.
-    fn light_candle(&mut self, _place: items::Place) -> crate::potions::Drink {
-        crate::potions::Drink::Refused("It does nothing yet")
+    /// Lights the black candle at `place`: a Death Mark on whoever is looked
+    /// at, as the skill would put there, but for its mana and its wait.
+    fn light_candle(&mut self, place: items::Place) -> crate::potions::Drink {
+        use crate::potions::Drink;
+        if self.combat.fighter.is_dead() {
+            return Drink::Refused("You are dead");
+        }
+        let (from, forward) = (self.player.pos, self.player.forward());
+        let range = crate::combat::DEATH_MARK_RANGE;
+        match self.combat.aimed_at(&self.floor, from, forward, range) {
+            None => return Drink::Refused("There is no one there to mark"),
+            Some(i) if self.combat.enemies[i].is_marked() => {
+                return Drink::Refused("They are marked already");
+            }
+            Some(_) => {}
+        }
+        let Ok(candle) = self.character.inventory.take(place) else {
+            return Drink::Nothing;
+        };
+        self.combat
+            .death_mark(&self.floor, from, forward, &mut self.thrown);
+        Drink::Drank(format!("{}  they are marked for death", candle.name))
     }
 
     /// STAND-IN: the floor chart's.
