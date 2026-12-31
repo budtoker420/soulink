@@ -121,10 +121,130 @@ pub(super) fn stand() -> Pose {
     ready(0.0)
 }
 
-/// Its blows beside its plain one, each drawn back, landed and carried
-/// through. STAND-IN: every one of them is its plain blow yet.
-pub(super) fn blow(_who: Figure, _manner: Manner) -> Option<[Pose; 3]> {
-    None
+/// Its blows beside its bite, each drawn back, landed and carried through.
+pub(super) fn blow(_who: Figure, manner: Manner) -> Option<[Pose; 3]> {
+    Some(match manner {
+        // Sunk back between its elbows, looking out from under its lid; then
+        // flung out flat with that coming down ahead of it.
+        Manner::Lunge => [
+            on_its_hands(
+                Pose {
+                    advance: -0.2,
+                    pitch: 0.02,
+                    nod: 0.85,
+                    middle: insides(lolling(2.0, 0.8, 0.0), 0.0),
+                    ..Pose::UPRIGHT
+                },
+                -0.055,
+                placed([[0.07, 0.0, 0.08], [0.04, 0.0, -0.03]]),
+            ),
+            on_its_hands(
+                Pose {
+                    advance: 0.27,
+                    pitch: -0.2,
+                    nod: 0.62,
+                    middle: insides(lolling(2.0, 1.35, 0.0), 1.0),
+                    ..Pose::UPRIGHT
+                },
+                0.0,
+                placed([[0.0, 0.05, 0.2], [-0.02, 0.0, -0.1]]),
+            ),
+            on_its_hands(
+                Pose {
+                    advance: 0.27,
+                    pitch: -0.2,
+                    nod: GAPING - 0.15,
+                    middle: insides(lolling(2.2, 1.25, 0.1), 2.0),
+                    ..Pose::UPRIGHT
+                },
+                -0.02,
+                placed([[0.02, 0.0, 0.2], [-0.02, 0.0, -0.06]]),
+            ),
+        ],
+        // Its tongue reared up out of it, its hands left where they are, and
+        // lashed straight out over the rim.
+        Manner::Jab => [
+            on_its_hands(
+                Pose {
+                    advance: -0.05,
+                    pitch: 0.2,
+                    roll: -0.1,
+                    nod: -0.45,
+                    middle: insides(lolling(3.0, 3.9, 0.0), 0.0),
+                    ..Pose::UPRIGHT
+                },
+                0.05,
+                placed([[0.0; 3]; 2]),
+            ),
+            on_its_hands(
+                Pose {
+                    advance: 0.08,
+                    pitch: -0.1,
+                    nod: -0.2,
+                    middle: insides(lolling(2.0, 1.62, -0.3), 1.0),
+                    ..Pose::UPRIGHT
+                },
+                0.01,
+                placed([[0.0, 0.0, 0.05], [0.0; 3]]),
+            ),
+            on_its_hands(
+                Pose {
+                    advance: 0.08,
+                    pitch: -0.1,
+                    roll: 0.06,
+                    nod: -0.1,
+                    middle: insides(lolling(2.05, 1.2, 0.3), 2.0),
+                    ..Pose::UPRIGHT
+                },
+                0.01,
+                placed([[0.0, 0.0, 0.05], [0.0; 3]]),
+            ),
+        ],
+        // The tongue still out, it tips over on one side and bites from
+        // there.
+        Manner::Double => [
+            on_its_hands(
+                Pose {
+                    advance: 0.05,
+                    pitch: 0.08,
+                    roll: 0.26,
+                    twist: -0.2,
+                    nod: -0.6,
+                    middle: insides(lolling(2.1, 1.5, -0.1), 1.5),
+                    ..Pose::UPRIGHT
+                },
+                0.03,
+                placed([[0.02, 0.0, 0.05], [0.0; 3]]),
+            ),
+            on_its_hands(
+                Pose {
+                    advance: 0.2,
+                    pitch: -0.2,
+                    roll: -0.24,
+                    twist: 0.3,
+                    nod: GAPING - 0.2,
+                    middle: insides(lolling(2.3, 1.2, -0.3), 2.0),
+                    ..Pose::UPRIGHT
+                },
+                0.02,
+                placed([[0.03, 0.022, 0.13], [-0.005, 0.0, 0.03]]),
+            ),
+            on_its_hands(
+                Pose {
+                    advance: 0.16,
+                    pitch: -0.12,
+                    roll: -0.3,
+                    twist: 0.5,
+                    nod: GAPING - 0.06,
+                    middle: insides(lolling(2.3, 1.0, -0.5), 3.0),
+                    ..Pose::UPRIGHT
+                },
+                0.01,
+                placed([[0.03, 0.012, 0.12], [0.0, 0.0, 0.03]]),
+            ),
+        ],
+        Manner::Sweep | Manner::Crush => return None,
+    })
 }
 
 fn ready(clock: f32) -> Pose {
@@ -536,5 +656,17 @@ mod tests {
             lip(&ready)
         );
         assert!(lip(&bite).z < lip(&back).z - 0.45);
+    }
+
+    #[test]
+    fn its_blows_are_told_apart_and_land_ahead_of_it() {
+        blows::checks::well_struck(
+            EnemyKind::Mimic,
+            &[
+                (Manner::Lunge, part::HEAD),
+                (Manner::Jab, part::middle(0, part::RIGHT) + 1),
+                (Manner::Double, part::HEAD),
+            ],
+        );
     }
 }
