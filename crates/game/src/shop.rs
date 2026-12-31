@@ -29,6 +29,9 @@
 //!   [`JEWELLER_RARITY`]).
 //! - **Waystones.** One to three are on the stall every visit, at their
 //!   worth.
+//! - **For anyone.** One to three Fighter's Tonics are on the stall every
+//!   visit, and one or two each of three of the other four consumables
+//!   anyone can use ([`FOR_ANYONE`]); which three is rolled for each.
 //! - **Who is across the counter.** [`Keeper`] is a table with a row for
 //!   each of the townsfolk who trade: what they will buy and for what share
 //!   of its worth, what they ask, and what they lay out. The merchant buys
@@ -49,7 +52,7 @@ use crate::{
     items::{
         Attribute, BackKind, Character, Class, Item, ItemId, ItemIds, ItemKind, Place, Rarity, Slot,
     },
-    loot::{Smith, class_off_hand},
+    loot::{FOR_ANYONE, Smith, class_off_hand},
     rng::Rng,
 };
 
@@ -470,6 +473,9 @@ const STOCK_SALT: u64 = 0x5709_C0DE;
 const CALL_SALT: u64 = 0xCA11_ED00_0000;
 /// Tells the roll for how many waystones from the rest of the goods'.
 const WAYSTONE_SALT: u64 = 0x5703_4E00_0000;
+/// Tells the roll for the consumables anyone can use ([`FOR_ANYONE`]) from
+/// the rest of the goods', here and at the black market.
+pub(crate) const ANYONE_SALT: u64 = 0xF0_4A11_0000;
 
 impl Stock {
     /// `items`, every one of them known for what it is.
@@ -506,8 +512,11 @@ impl Stock {
     ///
     /// Consumables first: three to five health potions, two to four mana
     /// potions for a Mage (now and then one for anyone else), a sight elixir
-    /// one visit in two, one to three waystones. Then a torch and a lantern, on every visit for
-    /// every class and at the same price however deep (20 and 150 coin).
+    /// one visit in two, one to three waystones, one to three Fighter's
+    /// Tonics, and one or two each of three of the frost flask, the barbed
+    /// oil, the black candle and the floor chart. Then a torch and a
+    /// lantern, on every visit for every class and at the same price
+    /// however deep (20 and 150 coin).
     /// Then twelve to twenty pieces of gear made for the first floor
     /// of `layer`, for the class, more the deeper: three to five of its
     /// weapons, its off-hand piece (for the Ranger, whose bow leaves no hand
@@ -555,6 +564,8 @@ impl Stock {
         // no say in it.
         let stones =
             Rng::for_floor(rng.clone().next_u64(), depth, WAYSTONE_SALT).int(1, WAYSTONES as u32);
+        // And so are the consumables for anyone.
+        let mut apart = Rng::for_floor(rng.clone().next_u64(), depth, ANYONE_SALT);
         let mut smith = Smith::new(rng, ids, who, depth);
         let mut items = Vec::new();
 
@@ -574,6 +585,16 @@ impl Stock {
         }
         for _ in 0..stones {
             items.push(smith.waystone());
+        }
+        let [tonic, mut others @ ..] = FOR_ANYONE;
+        for _ in 0..apart.int(1, 3) {
+            items.push(tonic(&mut smith));
+        }
+        apart.shuffle(&mut others);
+        for make in &others[..3] {
+            for _ in 0..apart.int(1, 2) {
+                items.push(make(&mut smith));
+            }
         }
         // The lights, on every visit: nothing is rolled for them, so the
         // rest of the goods come out as they did before they were sold.
@@ -1028,6 +1049,26 @@ mod tests {
     }
 
     #[test]
+    fn a_consumable_for_anyone_costs_its_worth_and_sells_for_an_eighth() {
+        for (what, worth) in [
+            (Consumable::FightersTonic, 10),
+            (Consumable::FrostFlask, 22),
+            (Consumable::BarbedOil, 20),
+            (Consumable::BlackCandle, 35),
+            (Consumable::FloorChart, 35),
+        ] {
+            for keeper in [Keeper::Merchant, Keeper::Smuggler] {
+                // Twice as much on the sixth floor.
+                for (level, asked) in [(1, worth), (6, 2 * worth)] {
+                    let it = consumable(what, level);
+                    assert_eq!(keeper.buy_price(&it), asked, "{what:?}");
+                    assert_eq!(keeper.sell_price(&it), Some(asked / 8), "{what:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn what_the_keepers_sell_carries_the_enchants_its_rarity_gives() {
         let mut ids = ItemIds::new();
         for keeper in Keeper::ALL {
@@ -1178,6 +1219,13 @@ mod tests {
 
     #[test]
     fn the_stall_holds_consumables_and_a_spread_of_gear() {
+        const OTHERS: [Consumable; 4] = [
+            Consumable::FrostFlask,
+            Consumable::BarbedOil,
+            Consumable::BlackCandle,
+            Consumable::FloorChart,
+        ];
+        let (mut tonics_seen, mut others_seen) = ([0; 3], [[0; 3]; 4]);
         let mut elixirs = 0;
         for class in Class::ALL {
             for layer in 1..=5u32 {
@@ -1202,9 +1250,22 @@ mod tests {
                     assert!(sight <= 1);
                     elixirs += sight;
                     let stones = stock.waystones();
+                    // Tonics always, and one or two of all the others for
+                    // anyone but one.
+                    let of = |what| count(&|i| i.kind == ItemKind::Consumable(what));
+                    let tonics = of(Consumable::FightersTonic);
+                    assert!((1..=3).contains(&tonics));
+                    tonics_seen[tonics - 1] += 1;
+                    let others = OTHERS.map(of);
+                    assert!(others.iter().all(|&n| n <= 2), "{others:?}");
+                    assert_eq!(others.iter().filter(|&&n| n == 0).count(), 1);
+                    for (seen, n) in others_seen.iter_mut().zip(others) {
+                        seen[n] += 1;
+                    }
+                    let anyone = tonics + others.iter().sum::<usize>();
                     // Consumables come first, then a torch and a lantern,
                     // plain and at their fixed prices whatever the layer.
-                    let consumables = health + mana + sight + stones;
+                    let consumables = health + mana + sight + stones + anyone;
                     let first_gear = stock.items.iter().position(|i| !i.is_consumable()).unwrap();
                     assert_eq!(first_gear, consumables);
                     let [torch, lantern] =
@@ -1267,8 +1328,18 @@ mod tests {
                 }
             }
         }
-        // An elixir one visit in two, give or take a twelfth of the visits.
         let visits = 5 * 100 * Class::ALL.len();
+        // Each number of tonics as often as the others, and each of the
+        // rest away one visit in four, and one or two of it evenly.
+        let near = |n: usize, share: f32| (n as f32 / visits as f32 - share).abs() < 0.04;
+        assert!(
+            tonics_seen.iter().all(|&n| near(n, 1.0 / 3.0)),
+            "{tonics_seen:?}"
+        );
+        for [none, one, two] in others_seen {
+            assert!(near(none, 0.25) && near(one, 0.375) && near(two, 0.375));
+        }
+        // An elixir one visit in two, give or take a twelfth of the visits.
         assert!(
             (visits * 5 / 12..visits * 7 / 12).contains(&elixirs),
             "{elixirs}"
