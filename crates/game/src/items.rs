@@ -21,6 +21,7 @@ use crate::{
     enchants::Enchantment,
     modifiers::Modification,
     races::Race,
+    relics::Relic,
     traits::{Trait, TraitState},
 };
 
@@ -969,6 +970,8 @@ pub enum InvError {
     BackpackFull,
     /// Only consumables go on the belt.
     NotConsumable,
+    /// A relic is worn already ([`crate::relics`]).
+    OneRelic,
 }
 
 impl InvError {
@@ -978,6 +981,7 @@ impl InvError {
             Self::WrongSlot => "It doesn't go there",
             Self::BackpackFull => "Your pack is full",
             Self::NotConsumable => "Only potions and the like go on the belt",
+            Self::OneRelic => "You can wear only one relic",
         }
     }
 }
@@ -1095,7 +1099,8 @@ impl Inventory {
     /// the first empty one of `item.slots()`, else the first. Whatever was in
     /// that slot goes back into `from`'s cell. Equipping a two-handed weapon
     /// also takes off the off-hand piece, into a free backpack cell
-    /// (BackpackFull if none, and then nothing changes). Equipping an
+    /// (BackpackFull if none, and then nothing changes). A second relic is
+    /// refused (OneRelic), but not one that takes the first off. Equipping an
     /// off-hand piece while a two-handed weapon is held takes the weapon off
     /// the same way. Returns the slot used.
     ///
@@ -1118,6 +1123,7 @@ impl Inventory {
         let mut next = self.clone();
         next.swap_cells(from, to);
         next.settle_hands(slot == Slot::MainHand)?;
+        self.check_relics(&next)?;
         *self = next;
         Ok(slot)
     }
@@ -1144,7 +1150,8 @@ impl Inventory {
     /// place moved onto itself is Empty too); WrongSlot if `to` is out of
     /// range or either item does not fit its new equipment slot;
     /// NotConsumable if a non-consumable would land on the belt; BackpackFull
-    /// if the two-hand rule has to take something off and there is no room.
+    /// if the two-hand rule has to take something off and there is no room;
+    /// OneRelic if a second relic would be worn.
     pub fn move_item(&mut self, from: Place, to: Place) -> Result<(), InvError> {
         let item = self.get(from).ok_or(InvError::Empty)?;
         if from == to {
@@ -1168,6 +1175,7 @@ impl Inventory {
         next.swap_cells(from, to);
         let main = Place::Equipped(Slot::MainHand);
         next.settle_hands(from == main || to == main)?;
+        self.check_relics(&next)?;
         *self = next;
         Ok(())
     }
@@ -1345,6 +1353,16 @@ impl Inventory {
             Place::Belt(i) if i < BELT_SIZE => Err(InvError::NotConsumable),
             Place::Backpack(_) | Place::Belt(_) => Err(InvError::WrongSlot),
         }
+    }
+
+    /// Whether what is worn may become what `next` has on: one relic at a
+    /// time. A save that has two on all the same may take either off.
+    fn check_relics(&self, next: &Inventory) -> Result<(), InvError> {
+        let relics = |inv: &Inventory| inv.worn().filter_map(Relic::of_item).count();
+        if relics(next) > relics(self).max(1) {
+            return Err(InvError::OneRelic);
+        }
+        Ok(())
     }
 
     /// Swaps the contents of two in-range places.

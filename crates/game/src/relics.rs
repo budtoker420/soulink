@@ -260,7 +260,7 @@ mod tests {
     use super::*;
     use crate::{
         derived::{self, Derived},
-        items::{Character, Class, Consumable, ItemIds, PerkState, Place, Rarity, Slot},
+        items::{Character, Class, Consumable, InvError, ItemIds, PerkState, Place, Rarity, Slot},
         loot,
         potions::{self, Effects},
         run::Run,
@@ -405,6 +405,57 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn one_is_worn_at_a_time_whichever_way_it_is_tried() {
+        let mut ids = ItemIds::starting_at(50);
+        let mut rng = Rng::new(3);
+        let mut one = |r| loot::relic(r, Class::Barbarian, 3, &mut rng, &mut ids);
+        let mut inv = Inventory::new();
+        let cloak = inv.add(one(Relic::Winterhem)).unwrap();
+        inv.equip(cloak).unwrap();
+        let ring = inv.add(one(Relic::SecondGrave)).unwrap();
+        let before = inv.clone();
+        let finger = Place::Equipped(Slot::RingRight);
+        assert_eq!(inv.equip(ring), Err(InvError::OneRelic));
+        assert_eq!(inv.move_item(ring, finger), Err(InvError::OneRelic));
+        assert_eq!(inv, before);
+        // With the first off, the second goes on.
+        inv.unequip(Slot::Back).unwrap();
+        inv.equip(ring).unwrap();
+        assert_eq!(Relic::worn(&inv), Some(Relic::SecondGrave));
+
+        // One for another in the same slot, either way, or for one that a
+        // two-hander takes off.
+        let mut inv = Inventory::new();
+        let main = Place::Equipped(Slot::MainHand);
+        for relic in [Relic::Tollkeeper, Relic::OpenVein] {
+            let at = inv.add(one(relic)).unwrap();
+            inv.equip(at).unwrap();
+            assert_eq!(Relic::worn(&inv), Some(relic));
+        }
+        inv.move_item(Place::Backpack(0), main).unwrap();
+        assert_eq!(Relic::worn(&inv), Some(Relic::Tollkeeper));
+        inv.move_item(main, Place::Backpack(0)).unwrap();
+        assert_eq!(Relic::worn(&inv), Some(Relic::OpenVein));
+        let _ = inv.take(main);
+        for relic in [Relic::Mirrorwall, Relic::Homeward] {
+            let at = inv.add(one(relic)).unwrap();
+            inv.equip(at).unwrap();
+            assert_eq!(Relic::worn(&inv), Some(relic));
+        }
+
+        // A save with two on is laid out as it is: the first counts, and
+        // either can be taken off, but no third put on.
+        let mut inv = Inventory::new();
+        assert!(inv.restore(Place::Equipped(Slot::Back), one(Relic::Winterhem)));
+        assert!(inv.restore(Place::Equipped(Slot::Head), one(Relic::UnburiedCrown)));
+        assert_eq!(Relic::worn(&inv), Some(Relic::UnburiedCrown));
+        let third = inv.add(one(Relic::SecondGrave)).unwrap();
+        assert_eq!(inv.equip(third), Err(InvError::OneRelic));
+        inv.unequip(Slot::Head).unwrap();
+        assert_eq!(Relic::worn(&inv), Some(Relic::Winterhem));
     }
 
     #[test]

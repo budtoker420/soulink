@@ -2396,6 +2396,33 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_relic_comes_back_itself_and_two_worn_still_load() {
+        use crate::relics::Relic;
+        let mut rng = crate::rng::Rng::new(11);
+        let mut ids = ItemIds::starting_at(700);
+        for relic in Relic::ALL {
+            let mut save = sample(Class::Rogue);
+            let item = loot::relic(relic, Class::Rogue, 5, &mut rng, &mut ids);
+            save.character.inventory = crate::items::Inventory::new();
+            let at = save.character.inventory.add(item).unwrap();
+            save.character.inventory.equip(at).unwrap();
+            let back = Save::parse(&save.to_text()).unwrap();
+            assert_eq!(back.character.inventory, save.character.inventory);
+            assert_eq!(Relic::worn(&back.character.inventory), Some(relic));
+            // There should be no such save, but it is not lost if there is.
+            let other = match relic {
+                Relic::Winterhem => Relic::RedTithe,
+                _ => Relic::Winterhem,
+            };
+            let item = loot::relic(other, Class::Rogue, 5, &mut rng, &mut ids);
+            let slot = Place::Equipped(item.slots()[0]);
+            assert!(save.character.inventory.restore(slot, item));
+            let back = Save::parse(&save.to_text()).unwrap();
+            assert_eq!(back.character.inventory, save.character.inventory);
+        }
+    }
+
+    #[test]
     fn a_trophy_comes_back_a_trophy_worn_carried_or_lying() {
         let mut save = sample(Class::Ranger);
         let mut rng = crate::rng::Rng::new(11);
