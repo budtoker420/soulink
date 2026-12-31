@@ -23,6 +23,7 @@ use engine::{
 use crate::{
     actors::FlashKind,
     allies::{Bond, Slain},
+    altars::Altar,
     classes::Wearer,
     combat::{
         DEATH_TIME, Enemy, EnemyKind, Event, Feat, Mind, Outcome, RISE_TIME, ShotKind, Stance,
@@ -663,6 +664,32 @@ impl Sitting {
         self.world.map_up = crate::map_ui::MapUp::Off;
     }
 
+    /// At an altar, bargain after bargain.
+    fn bargain(&mut self) {
+        self.world.combat.enemies.clear();
+        self.world.combat.under.clear();
+        self.world.combat.altars.push(Altar {
+            pos: self.world.player.pos + self.world.player.forward(),
+            yaw: 0.0,
+            seed: self.rng.next_u64(),
+            spent: false,
+        });
+        let last = self.world.combat.altars.len() - 1;
+        self.world.phase = Phase::Playing;
+        self.world.approach_altar(last);
+        assert_eq!(self.world.bargain, Some(last), "{}", self.what);
+        for _ in 0..3 {
+            // Long enough that it may be struck, and then it is, if it can be.
+            self.paw(20, |w| {
+                w.combat.altars[last].spent = false;
+                w.bargain = Some(last);
+            });
+            self.tap(USE_KEY);
+        }
+        self.world.bargain = None;
+        self.world.combat.altars.pop();
+    }
+
     /// At the pause screen, last of all: one of its rows leaves the run.
     fn pause(&mut self) {
         self.tap(KeyCode::Escape);
@@ -794,6 +821,7 @@ fn every_class_with_every_trait_is_drawn_through_a_fight_a_death_and_the_town() 
         at.fight_every_way();
         at.lose_the_raised();
         at.pack_and_map();
+        at.bargain();
         // To town by the waystone, and back to the fight.
         if at.world.portal.is_none() {
             at.world.combat.enemies.clear();

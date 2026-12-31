@@ -1,6 +1,6 @@
 //! Handles goods hard and without sense, through the real keys, clicks and
-//! screens: worn, moved, dropped, taken up, bought, sold, bought back, drunk
-//! and carried between floors. After every tick each item is in one place
+//! screens: worn, moved, dropped, taken up, bought, sold, bought back, drunk,
+//! bargained away at altars and carried between floors. After every tick each item is in one place
 //! and as it was, every coin is accounted for, and the fight's numbers are
 //! those the character's gear makes.
 
@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use engine::{InputState, KeyCode, MouseButton, glam::Vec2};
 
 use crate::{
+    altars::{Altar, Bargain},
     grid::TileGrid,
     inventory_ui::Layout,
     items::{BACKPACK_SIZE, BELT_SIZE, Class, Item, Place, Slot},
@@ -129,6 +130,20 @@ fn check(world: &mut World, what: &str) {
 /// What may be gone, and what the coin must come to, from one tick to the
 /// next.
 fn account(before: &Before, after: &BTreeMap<u32, (At, Item)>, world: &World, what: &str) {
+    let struck = before
+        .bargain
+        .filter(|&(altar, _)| world.combat.altars[altar].spent)
+        .map(|(_, bargain)| bargain);
+    if before.bargain.is_some() {
+        // One thing is given, laid on the floor, by three of the bargains.
+        let gives = [Bargain::Relic, Bargain::Exchange, Bargain::Purse];
+        let new = after
+            .iter()
+            .filter(|(id, _)| !before.items.contains_key(id));
+        let given: Vec<_> = new.map(|(_, (at, _))| *at).collect();
+        let due = usize::from(struck.is_some_and(|b| gives.contains(&b)));
+        assert_eq!(given, vec![At::Ground; due], "{what}: {struck:?}");
+    }
     let moved_floor = before.floor != (world.run.depth, world.town.is_some());
     let mut coin = i128::from(before.coin);
     let mut handed = 0i128;
@@ -140,6 +155,9 @@ fn account(before: &Before, after: &BTreeMap<u32, (At, Item)>, world: &World, wh
             assert_eq!(same, item, "{what}: changed");
         }
         match (at, now.map(|n| n.0)) {
+            (At::Carried(place), None) if struck == Some(Bargain::Exchange) => {
+                assert_eq!(*place, Place::Equipped(Slot::MainHand), "{what}: {item:?}");
+            }
             (At::Carried(place), None) => {
                 assert!(
                     item.is_consumable() && before.dealing.is_none(),
@@ -192,6 +210,14 @@ fn account(before: &Before, after: &BTreeMap<u32, (At, Item)>, world: &World, wh
             "{what}: coin from {} buying {bought}",
             before.coin
         );
+    } else if struck == Some(Bargain::Purse) {
+        assert!(
+            before.coin > 0 && now == 0,
+            "{what}: {now} left of the purse"
+        );
+    } else if struck == Some(Bargain::Bell) {
+        // Each secret room it shows is found, and pays as one is.
+        assert!(now >= i128::from(before.coin), "{what}: coin");
     } else if before.paused {
         assert_eq!(now, i128::from(before.coin), "{what}: coin");
     }
@@ -204,6 +230,8 @@ struct Before {
     coin: u64,
     floor: (u32, bool),
     dealing: Option<Keeper>,
+    /// The altar being bargained at, and what it offers.
+    bargain: Option<(usize, Bargain)>,
     paused: bool,
     /// What the inventory screen has in hand.
     held: Option<Place>,
@@ -225,7 +253,10 @@ impl Before {
             coin: world.character.currency,
             floor: (world.run.depth, world.town.is_some()),
             dealing: world.dealing.and_then(Role::keeper),
-            paused: world.inventory_open || world.character_open,
+            bargain: world
+                .bargain
+                .and_then(|i| Some((i, world.terms(i)?.bargain))),
+            paused: world.inventory_open || world.character_open || world.bargain.is_some(),
             held: world.screen.held(),
         }
     }
@@ -317,6 +348,14 @@ fn act(world: &mut World, rng: &mut Rng, input: &mut InputState) -> String {
         if rng.chance(0.02) {
             keys.push(KeyCode::Escape);
         }
+    } else if world.bargain.is_some() {
+        keys.push(*rng.pick(&[
+            KeyCode::KeyE,
+            KeyCode::Enter,
+            KeyCode::KeyI,
+            KeyCode::KeyM,
+            KeyCode::Escape,
+        ]));
     } else if world.inventory_open {
         let l = Layout::new(SCREEN.0, SCREEN.1);
         if rng.chance(0.8) {
@@ -452,6 +491,17 @@ fn act(world: &mut World, rng: &mut Rng, input: &mut InputState) -> String {
                 world.die();
                 done.push("dies".to_string());
             }
+            19 => {
+                world.combat.altars.push(Altar {
+                    pos: world.player.pos + world.player.forward(),
+                    yaw: 0.0,
+                    seed: rng.next_u64(),
+                    spent: false,
+                });
+                world.character.currency += [0, 500][rng.below(2)];
+                world.approach_altar(world.combat.altars.len() - 1);
+                return "turns to an altar".to_string();
+            }
             _ => keys.push(KeyCode::KeyW),
         }
         if rng.chance(0.2) {
@@ -493,10 +543,14 @@ fn handle(seed: u64, steps: u32) {
         trail.push(doing);
         let before = Before::of(&world, &name);
         // Screens change on the press; a rest, a fade and a fall take a while.
-        let ticks = if world.phase == Phase::Playing { 1 } else { 12 };
-        for _ in 0..ticks {
+        // An altar's card is up a moment before it can be struck.
+        let playing = world.phase == Phase::Playing && world.bargain.is_none();
+        for _ in 0..if playing { 1 } else { 12 } {
             world.tick(&input, DT);
             input.end_tick();
+            if before.bargain.is_some() && world.bargain.is_none() {
+                break;
+            }
         }
         let from = trail.len().saturating_sub(6);
         let name = format!("{name}\n  after {:#?}", &trail[from..]);
