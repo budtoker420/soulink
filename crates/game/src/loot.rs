@@ -3903,7 +3903,7 @@ mod tests {
             (5, EnemyKind::Lord),
             (10, EnemyKind::BoneAbbot),
             (15, EnemyKind::CaveTroll),
-            (20, EnemyKind::Lord),
+            (20, EnemyKind::CinderDrake),
             (55, EnemyKind::CaveTroll),
         ] {
             let lord = combat::Enemy::new(boss, false, depth, engine::glam::Vec2::ZERO);

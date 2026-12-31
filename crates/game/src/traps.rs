@@ -1253,13 +1253,15 @@ mod tests {
                 DT,
                 &mut events,
             );
-            went.push(c.enemies[0].pos);
+            // Under the floor or on it.
+            let e = c.enemies.iter().chain(&c.under).next();
+            went.push(e.expect("it is somewhere").pos);
             let blow = |e: &Event| matches!(e, Event::EnemyBlow { reached: true, .. });
             if events.iter().any(blow) {
                 return (events, went);
             }
         }
-        panic!("{kind:?} never got there: {}", c.enemies[0].pos);
+        panic!("{kind:?} never got there: {:?}", went.last());
     }
 
     /// What fights hand to hand, and does nothing else.
