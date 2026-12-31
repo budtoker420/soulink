@@ -342,6 +342,25 @@ fn poison_shows_as_it_takes_hold_and_works_and_a_bomb_smokes_all_round() {
 }
 
 #[test]
+fn a_frost_flask_fills_its_reach_with_mist_and_ice_and_a_wall_stops_them() {
+    use crate::frost::REACH;
+    let off = |a: &super::super::Asked, pos| Vec2::new(a.pos.x, a.pos.z).distance(pos);
+    let open = Vec2::new(3.5, 3.5);
+    let burst = seen(&[Event::FrostBurst { pos: open }]);
+    assert!(flecks(&burst, Effect::Gunsmoke) > 40.0);
+    assert!(flecks(&burst, Effect::Wisp) > 15.0);
+    let far = burst.asked.iter().map(|a| off(a, open)).fold(0.0, f32::max);
+    assert!((0.6 * REACH..REACH).contains(&far), "{far}");
+    // In the corner of the room nothing comes out on the far side of a wall.
+    let corner = seen(&[Event::FrostBurst {
+        pos: Vec2::new(1.4, 1.4),
+    }]);
+    for ask in &corner.asked {
+        assert!(ask.pos.x > 1.0 && ask.pos.z > 1.0, "{}", ask.pos);
+    }
+}
+
+#[test]
 fn a_passive_works_in_its_sigil_s_colour_and_the_bleeding_drip() {
     let (pos, kind) = (Vec2::new(3.5, 2.5), EnemyKind::Ghoul);
     let perk = |sigil, pos| Event::Perk { sigil, pos };

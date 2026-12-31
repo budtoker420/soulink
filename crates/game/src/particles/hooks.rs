@@ -9,7 +9,7 @@ use crate::{
     actors::{SHOT_HEIGHT, linear},
     combat::{Combat, Enemy, EnemyKind, Event, Feat, ShotKind, line_of_sight},
     decor::{PropKind, Stuff},
-    flintlock,
+    flintlock, frost,
     grid::TileGrid,
     inventory_ui::rarity_color,
     items::{AttackKind, Consumable, OffHandKind, Slot},
@@ -74,6 +74,9 @@ const SHADE_ASIDE: f32 = 0.28;
 /// The heights an enemy that blinks leaves its soot hanging at where it was,
 /// against the middle of its body: its legs and its head.
 const SOOT_HIGH: [f32; 2] = [0.5, 1.3];
+
+/// What turns the grey of smoke and stone into that of mist and ice.
+const ICY: Vec3 = Vec3::new(1.2, 1.7, 2.4);
 
 /// How high the middle of an enemy's shield is held.
 const SHIELD_HIGH: f32 = 0.6;
@@ -405,10 +408,7 @@ impl Particles {
                     self.round(Effect::Gunsmoke, pos, 0.7, 0.25, 1.5);
                     self.round(Effect::Gunsmoke, pos, 1.3, 0.7, 1.0);
                 }
-                // STAND-IN: the frost flask's burst.
-                Event::FrostBurst { pos } => {
-                    self.round(Effect::Dust, pos, 0.7, 0.25, 1.0);
-                }
+                Event::FrostBurst { pos } => self.frosted(pos, grid),
                 // A gob of fire bursting over the floor: live scraps thrown
                 // up out of it, and the char it leaves lying all over what
                 // it has set alight.
@@ -548,6 +548,23 @@ impl Particles {
         let way = over(out, 0.4);
         self.burst(Effect::Splinter, at, way, strength);
         self.burst(Effect::Spark, at, way, 0.6 * strength);
+    }
+
+    /// A frost flask bursting at `pos`: its glass flung about, and cold mist
+    /// and motes of ice in two rings, the outer near the edge of what it
+    /// chills. A wall stops them, as it does the cold.
+    fn frosted(&mut self, pos: Vec2, grid: &impl TileGrid) {
+        self.burst_in(Effect::Chip, over(pos, 0.3), Vec3::Y, 2.0, ICY);
+        for (share, high, strength) in [(0.25, 0.35, 0.6), (0.75, 0.2, 1.0)] {
+            for i in 0..8 {
+                let out = Vec2::from_angle(std::f32::consts::TAU * i as f32 / 8.0);
+                let far = share * frost::REACH;
+                let far = wall_ahead(grid, pos, out, far).unwrap_or(far);
+                let at = over(pos + out * far, high);
+                self.burst_in(Effect::Gunsmoke, at, over(out, 0.2), strength, ICY);
+                self.burst(Effect::Wisp, at, over(out, 0.35), 0.6 * strength);
+            }
+        }
     }
 
     /// Eight bursts of `effect` in a ring `radius` out from `middle`, each
