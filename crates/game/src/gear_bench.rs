@@ -271,6 +271,10 @@ fn fight_oiled(
             }
         }
         let melee = c.fighter.weapon.attack == Attack::Melee;
+        let guards = c.fighter.can_guard();
+        // What the guard would have parried, hands that raise none parry with
+        // a dodge.
+        let dodged = if melee && !guards { 0.6 } else { 0.5 };
         let ready = c.fighter.swing == Swing::Ready;
         let reach = if melee {
             c.fighter.weapon.reach
@@ -287,7 +291,7 @@ fn fight_oiled(
             BLOCK_COST * blow
         };
         let holds = c.fighter.stamina >= cost;
-        let due = due.filter(|d| d.1 < 0.5 || melee && (d.1 < 0.6 || holds));
+        let due = due.filter(|d| d.1 < dodged || guards && (d.1 < 0.6 || holds));
         let begins = 0.3;
         let free = due.is_none_or(|d| d.0 > begins);
         // Whoever is careful keeps a dodge in hand and stops for breath.
@@ -308,7 +312,7 @@ fn fight_oiled(
         }
         let mut facing = toward;
         match due {
-            Some((left, answer, ..)) if answer < 0.5 && left < 0.12 => {
+            Some((left, answer, ..)) if answer < dodged && left < 0.12 => {
                 controls = Controls {
                     dodge: true,
                     move_dir: toward.perp(),
