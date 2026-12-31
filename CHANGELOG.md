@@ -8,6 +8,15 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ## Unreleased
 
+### 31 December 2026
+
+#### Gear
+
+- **Thorns is cut** to 5 to 10% of the blow a piece, from 40 to 80%, and to 20%
+  in all, from 150%. One piece added a third to your damage in a mob, or far
+  more, just for being hit, and beat every other line. Pieces you already have
+  come down to 20%.
+
 ### 30 December 2026
 
 #### Gear
