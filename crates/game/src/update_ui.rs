@@ -63,39 +63,93 @@ const KEY_H: f32 = 28.0;
 const KEY_PAD: f32 = 10.0;
 
 /// A line of text and where it goes.
-struct Line {
-    rect: Rect,
+pub(crate) struct Line {
+    pub rect: Rect,
     lettering: Lettering,
     color: Color,
-    text: String,
+    pub text: String,
 }
 
 impl Line {
     /// `text` with its top at `y`, centred on `cx`.
-    fn new(lettering: Lettering, cx: f32, y: f32, color: Color, text: String) -> Self {
-        let w = lettering.width(&text);
+    pub fn new(lettering: Lettering, cx: f32, y: f32, color: Color, text: String) -> Self {
+        let x = (cx - lettering.width(&text) / 2.0).round();
+        Self::from_left(lettering, x, y, color, text)
+    }
+
+    /// `text` with its top at `y`, beginning at `x`.
+    pub fn from_left(lettering: Lettering, x: f32, y: f32, color: Color, text: String) -> Self {
         Self {
-            rect: Rect::new((cx - w / 2.0).round(), y, w, lettering.height()),
+            rect: Rect::new(x, y, lettering.width(&text), lettering.height()),
             lettering,
             color,
             text,
         }
     }
 
-    fn draw(&self, ui: &mut Ui) {
+    pub fn draw(&self, ui: &mut Ui) {
         let (r, lt) = (self.rect, self.lettering);
         lt.draw(ui, r.x, r.y, self.color, &self.text);
     }
 }
 
-struct Button {
-    rect: Rect,
-    choice: CardChoice,
-    key: KeyCode,
+/// A button on a card, with its key told in a box at its start. `choice` is
+/// what it stands for.
+pub(crate) struct Button<C> {
+    pub rect: Rect,
+    pub choice: C,
+    pub key: KeyCode,
     /// The box its key is told in.
-    key_box: Rect,
-    key_name: Line,
-    label: Line,
+    pub key_box: Rect,
+    pub key_name: Line,
+    pub label: Line,
+}
+
+impl<C> Button<C> {
+    /// The button filling `rect` on a card laid out on `f`, its `label` in
+    /// `color`.
+    pub fn new(
+        f: &TownFrame,
+        rect: Rect,
+        choice: C,
+        (key, key_name): (KeyCode, &str),
+        (color, label): (Color, &str),
+    ) -> Self {
+        let (k, body) = (f.k(), f.body());
+        let key_box = Rect::new(
+            rect.x + KEY_PAD * k,
+            rect.y + (rect.h - KEY_H * k) / 2.0,
+            body.width(key_name) + 2.0 * KEY_PAD * k,
+            KEY_H * k,
+        );
+        let y = rect.y + (rect.h - body.height()) / 2.0;
+        let label_x = (key_box.right() + rect.right()) / 2.0;
+        Self {
+            rect,
+            choice,
+            key,
+            key_box,
+            key_name: Line::new(body, key_box.center().x, y, GOLD, key_name.into()),
+            label: Line::new(body, label_x, y, color, label.into()),
+        }
+    }
+
+    /// Draws it with the mouse at `cursor`; the `main` one of a card that has
+    /// been up for so many seconds glows and dims, so that the eye finds it.
+    pub fn draw(&self, ui: &mut Ui, k: f32, main: Option<f32>, cursor: Option<Vec2>) {
+        trim::button(ui, self.rect, k, main.is_some());
+        if let Some(up) = main {
+            let glow = 0.55 + 0.45 * (up * 4.0).sin();
+            trim::rim(ui, self.rect, k, SELECT.with_alpha(glow));
+            draw_selection(ui, self.rect, k);
+        }
+        trim::slot(ui, self.key_box, k, BRONZE_DK);
+        self.key_name.draw(ui);
+        self.label.draw(ui);
+        if cursor.is_some_and(|at| self.rect.contains(at)) {
+            draw_hover(ui, self.rect, k);
+        }
+    }
 }
 
 /// Where everything on the card goes, for one screen size and word.
@@ -106,7 +160,7 @@ struct CardLayout {
     lines: Vec<Line>,
     /// The bar, and how full it is from 0 to 1.
     bar: Option<(Rect, f32)>,
-    buttons: Vec<Button>,
+    buttons: Vec<Button<CardChoice>>,
 }
 
 impl CardLayout {
@@ -205,22 +259,7 @@ impl CardLayout {
                     Install => (KeyCode::KeyU, "U", inv::SHEEN),
                     Later => (KeyCode::Escape, "Esc", BONE),
                 };
-                let key_box = Rect::new(
-                    rect.x + KEY_PAD * k,
-                    rect.y + (BUTTON_H - KEY_H) / 2.0 * k,
-                    body.width(key_name) + 2.0 * KEY_PAD * k,
-                    KEY_H * k,
-                );
-                let y = rect.y + (rect.h - body.height()) / 2.0;
-                let label_x = (key_box.right() + rect.right()) / 2.0;
-                Button {
-                    rect,
-                    choice,
-                    key,
-                    key_box,
-                    key_name: Line::new(body, key_box.center().x, y, GOLD, key_name.into()),
-                    label: Line::new(body, label_x, y, color, label.into()),
-                }
+                Button::new(&f, rect, choice, (key, key_name), (color, label))
             })
             .collect();
 
@@ -302,20 +341,8 @@ impl UpdateCard {
                 hud::bar_fill(ui, r.inset(3.0 * k), fill, hud::STAMINA, k);
             }
             for b in &l.buttons {
-                let main = b.choice == CardChoice::Install;
-                trim::button(ui, b.rect, k, main);
-                if main {
-                    // It glows and dims, so that the eye finds it.
-                    let glow = 0.55 + 0.45 * (self.up * 4.0).sin();
-                    trim::rim(ui, b.rect, k, SELECT.with_alpha(glow));
-                    draw_selection(ui, b.rect, k);
-                }
-                trim::slot(ui, b.key_box, k, BRONZE_DK);
-                b.key_name.draw(ui);
-                b.label.draw(ui);
-                if self.cursor.is_some_and(|at| b.rect.contains(at)) {
-                    draw_hover(ui, b.rect, k);
-                }
+                let main = (b.choice == CardChoice::Install).then_some(self.up);
+                b.draw(ui, k, main, self.cursor);
             }
         });
     }
