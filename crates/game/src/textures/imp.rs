@@ -131,7 +131,7 @@ const DULL: [f32; 3] = [0.36, 0.12, 0.05];
 /// Cooled slag at (`x`, `y`): black crust in broken plates, greyer where it
 /// is worn, ash caught on it, pitted all over, with a crazing of fine cracks
 /// between the plates and here and there a last dull red down in one.
-fn slag(x: f32, y: f32, seed: u32) -> [f32; 3] {
+pub(super) fn slag(x: f32, y: f32, seed: u32) -> [f32; 3] {
     let (wx, wy) = warp(x, y, 11.0, seed);
     let mut col = mix(
         CHAR,

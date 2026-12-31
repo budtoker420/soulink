@@ -104,6 +104,8 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
         // standing no further off than clears the posts it hangs behind.
         Model::GateLeaf => (Vec3::new(0.0, 0.0, -0.025), Vec3::new(0.83, 1.02, 0.075)),
         Model::BarredLeaf => (Vec3::new(0.0, 0.0, -0.08), Vec3::new(0.83, 1.02, 0.06)),
+        // Its fists hang further out than its boiler is wide.
+        Model::SlagGolem => (Vec3::new(-0.62, -1e-4, -0.75), Vec3::new(0.62, 1.5, 0.75)),
         // Stands on the ground and fits under the ceiling, in one tile.
         _ => (Vec3::new(-0.5, -1e-4, -0.75), Vec3::new(0.5, 1.5, 0.75)),
     }
@@ -354,6 +356,7 @@ fn models_are_distinct_and_roughly_their_size() {
         (Model::Wight, 0.95, 1.02),
         (Model::Spider, 0.27, 0.31),
         (Model::Gaoler, 1.0, 1.1),
+        (Model::SlagGolem, 1.3, 1.45),
         (Model::Chest, 0.25, 0.27),
         (Model::ChestLid, 0.38, 0.42),
     ] {
@@ -416,6 +419,7 @@ fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
         Model::Spider,
         Model::Gaoler,
     ] {
+        Model::SlagGolem,
         let j = joints(m).unwrap();
         for elite in [false, true] {
             let parts = build_parts(m, elite).unwrap();
