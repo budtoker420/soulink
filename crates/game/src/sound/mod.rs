@@ -2003,7 +2003,7 @@ pub const ENCHANT_AFTER_KILL: f32 = SURGE_DELAY;
 /// block that winds the skills on. Practised borrows the ring too, a little
 /// higher, for a blade made keen as a skill is begun. Brittle borrows
 /// Thorns' splintering, higher, for a frozen footing giving way, and Rimed
-/// the shimmer of a surge, higher, for frost taking hold. Stamina given back
+/// the shimmer of a surge, higher and softer, for frost taking hold. Stamina given back
 /// is a breath drawn in, whether a dodge (Slipstream, a little quicker, as
 /// the dash is still going) or a kill (Reaver) gave it; and Bracing is a
 /// slower one, taken as the cork comes out, before the first swallow. After
@@ -2030,7 +2030,10 @@ pub fn enchant_cue(enchant: Enchant) -> Option<Cue> {
         Enchant::Bracing => Cue::new(S::Breath).rate(0.9).delay(0.06),
         Enchant::Reaver => Cue::new(S::Breath).delay(ENCHANT_AFTER_KILL),
         Enchant::Brittle => Cue::new(S::Thorns).rate(1.15).delay(ENCHANT_AFTER_BLOW),
-        Enchant::Rimed => Cue::new(S::Surge).rate(1.15).delay(ENCHANT_AFTER_BLOW),
+        Enchant::Rimed => Cue::new(S::Surge)
+            .rate(1.15)
+            .gain(0.9)
+            .delay(ENCHANT_AFTER_BLOW),
         Enchant::Siphoning => Cue::new(S::Siphon).delay(ENCHANT_AFTER_KILL + 0.05),
         Enchant::Plunder => Cue::new(S::Plunder).delay(ENCHANT_AFTER_KILL + 0.12),
         Enchant::Contagion
@@ -6808,9 +6811,9 @@ mod tests {
             };
             let cue = cue.unwrap_or_else(|| panic!("{enchant:?} is heard"));
             assert_eq!(cue.id, id, "{enchant:?}");
-            // The player's own, at its own level, never a voice.
+            // The player's own, no louder than its own level, never a voice.
             assert_eq!(cue.at, None, "{enchant:?}");
-            assert_eq!(cue.gain, base_gain(id), "{enchant:?}");
+            assert!(cue.gain <= base_gain(id), "{enchant:?}");
             assert!(!is_voice(id) && (0.9..=MAX_REPITCH).contains(&cue.rate));
             // What answers a kill waits for its death cry to begin.
             let on_kill = matches!(

@@ -12,8 +12,8 @@ use crate::{
     bestiary, collision,
     decor::{Prop, PropKind},
     enchants::{
-        BERSERK_FLOOR, Enchant, FLURRY_MAX, FLURRY_WINDOW, Gear, LEECH_SHOT_SHARE, PRACTISED_EVERY, RESOLVE_EVERY,
-        RIPOSTE_WINDOW, STEADY_TIME,
+        BERSERK_FLOOR, Enchant, FLURRY_MAX, FLURRY_WINDOW, Gear, LEECH_SHOT_SHARE, PRACTISED_EVERY,
+        RESOLVE_EVERY, RIPOSTE_WINDOW, STEADY_TIME,
     },
     grid::TileGrid,
     interact,
@@ -2412,8 +2412,8 @@ impl Fighter {
     }
 
     /// The clocks the worn enchants run on: Riposte's window closing,
-    /// Resolve's second and Practised's wait passing, Flurry's count lapsing, and how long the
-    /// player has stood still.
+    /// Resolve's second and Practised's wait passing, Flurry's count lapsing,
+    /// and how long the player has stood still.
     fn tick_gear(&mut self, moving: bool, dt: f32) {
         self.tick_knack(dt);
         self.riposte = (self.riposte - dt).max(0.0);
@@ -4002,10 +4002,10 @@ pub(crate) enum Hit {
 /// Giant-slayer's against big game (an elite, a sub-boss or a boss),
 /// Berserk's as health falls, Defiant's while a Ward holds, and for a swing
 /// Steady's and, in a parry's wake, Riposte's (a shot took Steady's as it was
-/// loosed, and cannot answer a parry). Runed's points are added to a swing or a shot, not to
-/// a blast, whatever the stroke. Sundering adds to the impact, and so does
-/// Brittle against the chilled. Then, against
-/// big game, the damage is multiplied by [`Fighter::big_game`]. Last of all
+/// loosed, and cannot answer a parry). Magic on hit is added to a swing or a
+/// shot, not to a blast, whatever the stroke. The impact is more by what is
+/// worn, and by Brittle against the chilled. Then, against big game, the
+/// damage is multiplied by [`Fighter::big_game`]. Last of all
 /// a swing takes with it whatever Iron Body has held back
 /// ([`Fighter::loose_force`]).
 ///
@@ -4018,10 +4018,11 @@ pub(crate) enum Hit {
 /// lived, off a direct hit alone, and not off a shot that a rule loosed.
 ///
 /// Each enchant that had a hand in the blow is told of with an
-/// [`Event::Proc`]: Cruel, Ambush, Giant-slayer and Runed when they added
-/// to it, Brittle when it broke the enemy's footing, Steady at its full
-/// share, Berserk from [`FURY_TOLD`] of its own, Defiant while a Ward holds,
-/// Leeching when there was health to give back and Rending when it drew blood.
+/// [`Event::Proc`]: Cruel, Ambush and Giant-slayer when they added to it,
+/// Brittle when it broke the enemy's footing, Steady at its full share,
+/// Berserk from [`FURY_TOLD`] of its own, Defiant while a Ward holds,
+/// Leeching when there was health to give back and Rending when it drew
+/// blood.
 fn strike_as(
     fighter: &mut Fighter,
     grid: &impl TileGrid,
@@ -5848,7 +5849,7 @@ impl Combat {
                     }
                 }
                 Mind::Idle => {
-                    // Muffled brings both how far it sees and how far it
+                    // Quiet gear brings both how far it sees and how far it
                     // hears the player from nearer, and so may their race.
                     let near = fighter.noticed_by(e.kind);
                     let sees =
@@ -6950,7 +6951,7 @@ impl Combat {
 
     /// Every enemy that has just noticed the player, or been struck
     /// unawares (killed outright or not), rouses the idle ones within
-    /// [`ALARM`] that it can see, Muffled bringing that nearer as it does
+    /// [`ALARM`] that it can see, quiet gear bringing that nearer as it does
     /// their own notice. Those roused this way do not pass it on, so one
     /// cry wakes a room and not the floor. A boss whose room the player is
     /// out of (see [`Lair`]) is not roused.
@@ -12020,7 +12021,7 @@ mod tests {
             berserk: 0.3,
             ..Gear::NONE
         });
-        let mut hit = |f: &mut Fighter, how| {
+        let hit = |f: &mut Fighter, how| {
             let (dealt, events) = landed(f, how, |_| {});
             (dealt, events.contains(&proc(Enchant::Defiant)))
         };
@@ -13666,7 +13667,7 @@ mod tests {
             assert_eq!(noticed(&events), [Vec2::new(7.5, 1.5)], "{damage}");
             assert!(!c.enemies.iter().any(|e| e.alarm));
         }
-        // Muffled, the cry carries less far.
+        // Quieter, the cry carries less far.
         let mut c = pack();
         c.fighter.gear.muffle = 0.5;
         hit(

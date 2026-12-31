@@ -60,7 +60,7 @@ pub struct ClassDef {
     /// piece for a class with none.
     pub backs: &'static [BackKind],
     /// Points of damage its bare hands deal on top of anyone's (before
-    /// Strength), as Ironhand's are added: a class that fights with its
+    /// Strength), as those of hardened hands are added: a class that fights with its
     /// fists has fists worth fighting with.
     pub bare_hands: u32,
     /// The base its plain starting chest piece is made as (see

@@ -2797,7 +2797,10 @@ pub(crate) mod tests {
             read("ring", " gilded:20 scholar:9 mending:25").1,
             [(Coin, 20), (Learning, 9), (Potions, 25)]
         );
-        assert_eq!(read(&format!("armour {} 3", Slot::Hands.index()), " ironhand:9").1, [(BareHands, 9)]);
+        assert_eq!(
+            read(&format!("armour {} 3", Slot::Hands.index()), " ironhand:9").1,
+            [(BareHands, 9)]
+        );
         assert_eq!(read("back cloak 4", " muffled:30").1, [(Quiet, 30)]);
     }
 

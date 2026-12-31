@@ -447,7 +447,7 @@ mod tests {
         let mut f = hurt_fighter();
         (f.health, f.gear.bracing) = (f.max_health, 0.1);
         let potion = Consumable::HealthPotion(40);
-        let mut drink = |f: &mut Fighter| drink(potion, "", 0.0, f, &mut Effects::default());
+        let drink = |f: &mut Fighter| drink(potion, "", 0.0, f, &mut Effects::default());
         assert!(drink(&mut f).is_err());
         assert_eq!(f.knack.ward, 0.0);
         (f.health, f.gear.bracing) = (1.0, 0.0);

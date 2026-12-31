@@ -380,7 +380,7 @@ mod tests {
     }
 }
 
-/// How the world pays coin found with Gilded, Plunder and Scholar worn.
+/// How the world pays coin found with more coin, Plunder and more experience worn.
 #[cfg(test)]
 mod in_the_world {
     use super::*;

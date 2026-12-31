@@ -546,7 +546,6 @@ fn a_surge_is_drawn_in_from_the_slain_and_mending_shows_in_the_draught() {
 #[test]
 fn bracing_shows_beside_the_draught_and_a_refused_one_shows_nothing() {
     let tint = colour(Enchant::Bracing.light());
-    let asked = |world: &World| world.particles.asked.iter().any(|a| a.tint == tint);
     for (share, screen) in [(0.1, false), (0.1, true), (1.0, false)] {
         let mut world = quiet(Class::Barbarian);
         world.combat.fighter.gear.bracing = 0.1;
@@ -556,10 +555,10 @@ fn bracing_shows_beside_the_draught_and_a_refused_one_shows_nothing() {
             .expect("a run starts with a potion on the belt");
         world.inventory_open = screen;
         world.drink_belt(cell);
-        assert!(!asked(&world));
+        assert!(world.particles.asked.iter().all(|a| a.tint != tint));
         world.inventory_open = false;
-        world.tick(&InputState::default(), DT);
-        assert_eq!(asked(&world), share < 1.0);
+        let seen = motes(&mut world, Effect::Drawn, Some(tint), 0.5);
+        assert_eq!(seen > 0, share < 1.0);
         assert_eq!(world.combat.fighter.knack.ward > 0.0, share < 1.0);
     }
 }

@@ -2732,7 +2732,7 @@ fn damage_change(ch: &Character, tried: &Character) -> Option<(String, Color)> {
 }
 
 /// How the enchants worn by `tried`, the character with something else on,
-/// differ from `ch`'s, each held to its cap: "+20% Practised", "-3 Runed".
+/// differ from `ch`'s, each held to its cap: "+20% Practised", "-3% Cruel".
 fn enchant_changes(ch: &Character, tried: &Character) -> Vec<(String, Color)> {
     let (from, to) = (
         enchants::worn(&ch.inventory),

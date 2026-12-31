@@ -239,16 +239,23 @@ mod tests {
     #[test]
     fn practised_sharpens_the_skill_s_own_blow_and_waits_before_the_next() {
         let practised = |c: &mut Combat| {
+            // Rested, whatever the last one left them at.
+            let f = &mut c.fighter;
+            (f.swing, f.skill_queued, f.cooldowns) = (Swing::Ready, None, [0.0; SLOTS]);
             let events = skill(c, 0);
+            let used = |e: &&Event| matches!(e, Event::SkillStarted { .. });
             let told = Event::Proc {
                 enchant: Enchant::Practised,
             };
-            events.iter().filter(|e| **e == told).count()
+            (
+                events.iter().filter(used).count(),
+                events.iter().filter(|e| **e == told).count(),
+            )
         };
         let whirl = |gear: f32| {
             let mut c = among(&[], &[before(0.9), HERE - NORTH]);
             c.fighter.gear.practised = gear;
-            assert_eq!(practised(&mut c), usize::from(gear > 0.0));
+            assert_eq!(practised(&mut c), (1, usize::from(gear > 0.0)));
             c
         };
         // Everyone it strikes has it, and the next blow does not.
@@ -259,15 +266,15 @@ mod tests {
         assert_eq!(keen.fighter.knack.edge, 0.0);
         // A Whirl that is back at once (Avalanche) and free (Blood Price)
         // finds it waiting.
-        (keen.fighter.cooldowns, keen.fighter.stamina) = ([0.0; SLOTS], 100.0);
-        assert_eq!(practised(&mut keen), 0);
+        keen.fighter.stamina = 100.0;
+        assert_eq!(practised(&mut keen), (1, 0));
         keen.fighter.tick_gear(false, PRACTISED_EVERY);
-        (keen.fighter.cooldowns, keen.fighter.stamina) = ([0.0; SLOTS], 100.0);
-        assert_eq!(practised(&mut keen), 1);
+        keen.fighter.stamina = 100.0;
+        assert_eq!(practised(&mut keen), (1, 1));
         // One refused gives nothing.
         let mut c = among(&[], &[]);
         (c.fighter.gear.practised, c.fighter.stamina) = (0.3, 0.0);
-        assert_eq!(practised(&mut c), 0);
+        assert_eq!(practised(&mut c), (0, 0));
         assert_eq!((c.fighter.knack.edge, c.fighter.honed), (0.0, 0.0));
     }
 
