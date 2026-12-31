@@ -105,13 +105,13 @@ pub(super) fn blow(_who: Figure, manner: Manner) -> Option<[Pose; 3]> {
         Manner::Crush => [
             Pose {
                 advance: 0.04,
-                pitch: 0.05,
-                roll: -0.1,
-                bow: -0.2,
-                twist: -0.3,
+                pitch: 0.09,
+                roll: -0.04,
+                bow: -0.26,
+                twist: -0.12,
                 nod: 0.1,
                 look: 0.25,
-                arms: [limb(3.0, 0.12, 0.15), limb(1.1, 0.25, 0.3)],
+                arms: [limb(3.0, 0.02, 0.1), limb(1.4, 0.05, 0.1)],
                 legs: [limb(0.2, 0.2, 0.4), limb(0.5, 0.2, 0.6)],
                 ..ready
             },
@@ -145,12 +145,12 @@ pub(super) fn blow(_who: Figure, manner: Manner) -> Option<[Pose; 3]> {
 pub(super) fn drawn_back() -> Pose {
     Pose {
         pitch: 0.06,
-        roll: 0.08,
+        roll: 0.1,
         bow: -0.14,
-        twist: -0.55,
+        twist: -0.4,
         nod: 0.08,
         look: 0.4,
-        arms: [limb(2.3, 0.75, 0.45), limb(0.6, 0.3, 0.5)],
+        arms: [limb(0.5, 2.3, 0.3), limb(0.6, 0.3, 0.5)],
         legs: [limb(0.12, 0.2, 0.5), limb(0.62, 0.18, 0.72)],
         ..stand()
     }
