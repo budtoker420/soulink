@@ -1615,13 +1615,12 @@ fn waiting(who: impl Into<Figure>, clock: f32) -> Pose {
     pose
 }
 
-/// A windup `p` of the way through, drawn as `pose`, by something that
-/// began it on guard: the shield stays up before it until just before the
-/// blow is let go, then swings aside.
-fn opening(who: impl Into<Figure>, mut pose: Pose, p: f32) -> Pose {
+/// A windup `p` of the way through, drawn as `pose`, by something with a
+/// shield that began it as `from`: the shield stays up before it as it was
+/// until just before the blow is let go, then swings aside.
+fn opening(from: Pose, mut pose: Pose, p: f32) -> Pose {
     let open = smooth((p - SHIELD_OPENS) / (TRACKING - SHIELD_OPENS));
-    let up = guarded(who).arms[part::LEFT];
-    pose.arms[part::LEFT] = up.mix(pose.arms[part::LEFT], open);
+    pose.arms[part::LEFT] = from.arms[part::LEFT].mix(pose.arms[part::LEFT], open);
     pose
 }
 
@@ -3464,7 +3463,7 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
             };
             let pose = winding_up(who, from, p);
             match kind.guard() {
-                Some(_) => opening(who, pose, p),
+                Some(_) => opening(from, pose, p),
                 None => pose,
             }
         }
