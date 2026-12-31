@@ -3463,7 +3463,7 @@ mod tests {
     fn potion(ids: &mut ItemIds) -> Item {
         Item {
             name: "Health Potion".to_string(),
-            kind: items::ItemKind::Consumable(items::Consumable::HealthPotion(40)),
+            kind: items::ItemKind::Consumable(items::Consumable::HealthPotion(ids.peek())),
             ..trinket(ids)
         }
     }
@@ -3507,7 +3507,7 @@ mod tests {
     /// Empties the belt, so pickups have somewhere to go.
     fn clear_belt(world: &mut World) {
         for i in 0..items::BELT_SIZE {
-            let _ = world.character.inventory.take(items::Place::Belt(i));
+            world.character.inventory.clear(items::Place::Belt(i));
         }
     }
 

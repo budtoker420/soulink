@@ -22,7 +22,7 @@ use crate::{
     decor::Litter,
     explored::Explored,
     ground::Ground,
-    items::{Attributes, BELT_SIZE, Consumable, Item, ItemId, ItemKind, Place, Rarity},
+    items::{Attributes, Consumable, Item, ItemId, ItemKind, Place, Rarity},
     player,
     potions::Drink,
     save::{
@@ -218,14 +218,7 @@ impl World {
     pub fn give_waystone(&mut self) -> Option<Place> {
         let stone = stone(self.ids.next(), self.run.depth);
         let inventory = &mut self.character.inventory;
-        let at = inventory.add(stone).ok()?;
-        let free = (0..BELT_SIZE)
-            .map(Place::Belt)
-            .find(|&cell| inventory.get(cell).is_none());
-        match free {
-            Some(cell) if inventory.move_item(at, cell).is_ok() => Some(cell),
-            _ => Some(at),
-        }
+        crate::ground::stow(inventory, stone).ok()
     }
 
     /// Sets a waystone down where the player stands and has its portal
@@ -366,6 +359,7 @@ mod tests {
     use crate::{
         combat::{EnemyKind, Mind},
         grid::TileGrid,
+        items::BELT_SIZE,
         player::Player,
         potions::BELT_KEYS,
         run::Run,
@@ -931,7 +925,12 @@ mod tests {
         // With the belt full the next goes in the pack.
         while let Some(Place::Belt(_)) = world.give_waystone() {}
         let stones = world.character.inventory.items().count() - before;
-        assert_eq!(stones, free + 1, "one for each free cell, and one over");
+        let on_the_belt = free * crate::items::STACK;
+        assert_eq!(
+            stones,
+            on_the_belt + 1,
+            "a stack to a free cell, and one over"
+        );
         // Pictured: one more, set down and open at once.
         assert!(world.picture_waystone());
         assert_eq!(world.character.inventory.items().count() - before, stones);

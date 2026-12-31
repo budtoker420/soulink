@@ -924,6 +924,12 @@ impl Item {
         }
     }
 
+    /// Whether this and `other` can share a cell: consumables of one kind,
+    /// and potions only of one amount.
+    pub fn stacks_with(&self, other: &Item) -> bool {
+        self.is_consumable() && self.kind == other.kind
+    }
+
     /// `head` followed by "  +3 STR -1 DEX ...", stopping before the line
     /// would pass `SUMMARY_MAX`.
     fn with_bonuses(&self, head: String) -> String {
@@ -949,6 +955,8 @@ impl Item {
 pub const BACKPACK_SIZE: usize = 30;
 /// Number of belt cells, for consumables only.
 pub const BELT_SIZE: usize = 6;
+/// The most identical consumables one cell holds (see [`Item::stacks_with`]).
+pub const STACK: usize = 3;
 
 /// Why an inventory move was refused. The screen shows `message()`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -982,12 +990,17 @@ pub enum Place {
     Belt(usize),
 }
 
+/// What one place holds: nothing, an item, or up to [`STACK`] that stack
+/// ([`Item::stacks_with`]). The last is on top: the one seen, and the next
+/// to be used.
+type Cell = Vec<Item>;
+
 /// What the character carries and wears.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Inventory {
-    equipped: [Option<Item>; Slot::ALL.len()],
-    backpack: [Option<Item>; BACKPACK_SIZE],
-    belt: [Option<Item>; BELT_SIZE],
+    equipped: [Cell; Slot::ALL.len()],
+    backpack: [Cell; BACKPACK_SIZE],
+    belt: [Cell; BELT_SIZE],
 }
 
 impl Inventory {
@@ -995,9 +1008,25 @@ impl Inventory {
         Self::default()
     }
 
-    /// The item at `place`, if any. Out-of-range cells are `None`.
+    /// The item at `place`, if any: the top one of a stack. Out-of-range
+    /// cells are `None`.
     pub fn get(&self, place: Place) -> Option<&Item> {
-        self.cell(place).and_then(Option::as_ref)
+        self.cell(place)?.last()
+    }
+
+    /// How many items are at `place`: more than one only in a stack.
+    pub fn count(&self, place: Place) -> usize {
+        self.cell(place).map_or(0, Vec::len)
+    }
+
+    /// The belt cell a consumable like `item` goes in: the first stack with
+    /// room for it, else the first empty cell. None for anything else, and
+    /// when there is no room.
+    pub fn belt_cell_for(&self, item: &Item) -> Option<usize> {
+        if !item.is_consumable() {
+            return None;
+        }
+        Self::cell_for(&self.belt, item)
     }
 
     pub fn equipped(&self, slot: Slot) -> Option<&Item> {
@@ -1006,6 +1035,7 @@ impl Inventory {
 
     /// Puts `item` straight into `place`, as a saved inventory is laid out
     /// again: nothing is moved to make room and nothing else is taken off.
+    /// Onto items it stacks with it is laid on top.
     /// False, and nothing changes, if there is no such cell, it is taken,
     /// or `item` is not a thing that goes there (see
     /// [`Inventory::check_fits`]) with what the other hand holds.
@@ -1021,8 +1051,8 @@ impl Inventory {
             return false;
         }
         match self.cell_mut(place) {
-            Some(cell @ None) => {
-                *cell = Some(item);
+            Some(cell) if cell.is_empty() || joins(cell, &item) => {
+                cell.push(item);
                 true
             }
             _ => false,
@@ -1049,11 +1079,12 @@ impl Inventory {
         self.equipped.iter().flatten().filter_map(Item::light).max()
     }
 
-    /// Puts `item` in the first free backpack cell. Gives it back if full.
+    /// Puts `item` in the backpack: on the first stack with room for it,
+    /// else in the first free cell. Gives it back if there is neither.
     pub fn add(&mut self, item: Item) -> Result<Place, Item> {
-        match self.first_free_backpack() {
+        match Self::cell_for(&self.backpack, &item) {
             Some(i) => {
-                self.backpack[i] = Some(item);
+                self.backpack[i].push(item);
                 Ok(Place::Backpack(i))
             }
             None => Err(item),
@@ -1097,11 +1128,13 @@ impl Inventory {
             return Err(InvError::Empty);
         }
         let i = self.first_free_backpack().ok_or(InvError::BackpackFull)?;
-        self.backpack[i] = self.equipped[slot.index()].take();
+        self.backpack[i] = std::mem::take(&mut self.equipped[slot.index()]);
         Ok(Place::Backpack(i))
     }
 
-    /// Moves the item at `from` to `to`, swapping with whatever is at `to`.
+    /// Moves what is at `from` to `to`, a whole stack at once, swapping with
+    /// whatever is at `to`. Onto a stack of the same with room, it fills that
+    /// up instead, and what is left over stays at `from`.
     /// Both items must be allowed where they land (equipment slot rules, belt
     /// is consumables only, two-hand rules as for `equip`). Refused moves
     /// change nothing. Moving onto itself is Ok and does nothing. This is
@@ -1119,7 +1152,16 @@ impl Inventory {
         }
         let target = self.cell(to).ok_or(InvError::WrongSlot)?;
         Self::check_fits(item, to)?;
-        if let Some(other) = target {
+        if joins(target, item) {
+            for _ in target.len()..STACK {
+                let Ok(one) = self.take(from) else { break };
+                if let Some(cell) = self.cell_mut(to) {
+                    cell.push(one);
+                }
+            }
+            return Ok(());
+        }
+        if let Some(other) = target.last() {
             Self::check_fits(other, from)?;
         }
         let mut next = self.clone();
@@ -1130,12 +1172,20 @@ impl Inventory {
         Ok(())
     }
 
-    /// Removes and returns the item at `place` (dropping it on the floor is
-    /// the caller's job).
+    /// Removes and returns the item at `place`, one off a stack (dropping it
+    /// on the floor is the caller's job).
     pub fn take(&mut self, place: Place) -> Result<Item, InvError> {
         self.cell_mut(place)
-            .and_then(Option::take)
+            .and_then(Vec::pop)
             .ok_or(InvError::Empty)
+    }
+
+    /// Throws away everything at `place`, to make room in a copy that only
+    /// answers a question.
+    pub fn clear(&mut self, place: Place) {
+        if let Some(cell) = self.cell_mut(place) {
+            cell.clear();
+        }
     }
 
     /// Everything equipped, in [`Slot::ALL`]'s order.
@@ -1225,23 +1275,35 @@ impl Inventory {
 
     /// Number of free backpack cells.
     pub fn free_backpack_cells(&self) -> usize {
-        self.backpack.iter().filter(|c| c.is_none()).count()
+        self.backpack.iter().filter(|c| c.is_empty()).count()
     }
 
     /// Every item and where it is: equipment slots in `Slot::ALL` order,
-    /// then the backpack, then the belt.
+    /// then the backpack, then the belt. Each of a stack comes by itself.
     pub fn items(&self) -> impl Iterator<Item = (Place, &Item)> {
         let eq = Slot::ALL
             .into_iter()
             .filter_map(|s| self.equipped(s).map(|it| (Place::Equipped(s), it)));
-        let bp = (0..BACKPACK_SIZE)
-            .filter_map(|i| self.backpack[i].as_ref().map(|it| (Place::Backpack(i), it)));
+        let bp = (0..BACKPACK_SIZE).flat_map(|i| {
+            self.backpack[i]
+                .iter()
+                .map(move |it| (Place::Backpack(i), it))
+        });
         let belt =
-            (0..BELT_SIZE).filter_map(|i| self.belt[i].as_ref().map(|it| (Place::Belt(i), it)));
+            (0..BELT_SIZE).flat_map(|i| self.belt[i].iter().map(move |it| (Place::Belt(i), it)));
         eq.chain(bp).chain(belt)
     }
 
-    fn cell(&self, place: Place) -> Option<&Option<Item>> {
+    /// The first of `cells` holding a stack with room for `item`, else the
+    /// first empty one.
+    fn cell_for(cells: &[Cell], item: &Item) -> Option<usize> {
+        cells
+            .iter()
+            .position(|cell| joins(cell, item))
+            .or_else(|| cells.iter().position(Vec::is_empty))
+    }
+
+    fn cell(&self, place: Place) -> Option<&Cell> {
         match place {
             Place::Equipped(s) => self.equipped.get(s.index()),
             Place::Backpack(i) => self.backpack.get(i),
@@ -1249,7 +1311,7 @@ impl Inventory {
         }
     }
 
-    fn cell_mut(&mut self, place: Place) -> Option<&mut Option<Item>> {
+    fn cell_mut(&mut self, place: Place) -> Option<&mut Cell> {
         match place {
             Place::Equipped(s) => self.equipped.get_mut(s.index()),
             Place::Backpack(i) => self.backpack.get_mut(i),
@@ -1258,7 +1320,7 @@ impl Inventory {
     }
 
     fn first_free_backpack(&self) -> Option<usize> {
-        self.backpack.iter().position(Option::is_none)
+        self.backpack.iter().position(Vec::is_empty)
     }
 
     /// The slot `equip` would use: the first empty one of the item's slots,
@@ -1290,8 +1352,8 @@ impl Inventory {
         if self.cell(a).is_none() || self.cell(b).is_none() {
             return;
         }
-        let x = self.cell_mut(a).and_then(Option::take);
-        let y = self.cell_mut(b).and_then(Option::take);
+        let x = self.cell_mut(a).map(std::mem::take).unwrap_or_default();
+        let y = self.cell_mut(b).map(std::mem::take).unwrap_or_default();
         if let Some(c) = self.cell_mut(a) {
             *c = y;
         }
@@ -1314,9 +1376,15 @@ impl Inventory {
             Slot::MainHand
         };
         let i = self.first_free_backpack().ok_or(InvError::BackpackFull)?;
-        self.backpack[i] = self.equipped[loser.index()].take();
+        self.backpack[i] = std::mem::take(&mut self.equipped[loser.index()]);
         Ok(())
     }
+}
+
+/// Whether `item` can be laid on what is in `cell`: a stack of the same
+/// with room for one more.
+fn joins(cell: &Cell, item: &Item) -> bool {
+    cell.len() < STACK && cell.last().is_some_and(|top| top.stacks_with(item))
 }
 
 /// Every class and what sets each apart is in [`crate::classes`].
@@ -1577,10 +1645,10 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         }
     };
     let r = rarity(&mut f);
-    inv.equipped[Slot::MainHand.index()] = Some(f.weapon(main, r));
+    inv.equipped[Slot::MainHand.index()] = vec![f.weapon(main, r)];
     if let Some(kind) = off {
         let r = rarity(&mut f);
-        inv.equipped[Slot::OffHand.index()] = Some(f.off_hand(kind, r));
+        inv.equipped[Slot::OffHand.index()] = vec![f.off_hand(kind, r)];
     }
     let mut optional = [
         Slot::Shoulders,
@@ -1606,7 +1674,7 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
             Slot::Back => f.back(back, r),
             armour => f.armour(armour, r),
         };
-        inv.equipped[slot.index()] = Some(item);
+        inv.equipped[slot.index()] = vec![item];
     }
 
     // Backpack: eleven pieces of gear with every rarity among them, and an
@@ -1654,7 +1722,7 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
     pack.push(f.sight_elixir());
     f.rng.shuffle(&mut pack);
     for (cell, item) in inv.backpack.iter_mut().zip(pack) {
-        *cell = Some(item);
+        *cell = vec![item];
     }
 
     // Belt.
@@ -1665,7 +1733,7 @@ pub fn sample_character(class: Class, seed: u64) -> Character {
         f.waystone(),
     ];
     for (cell, item) in inv.belt.iter_mut().zip(belt) {
-        *cell = Some(item);
+        *cell = vec![item];
     }
 
     // Perks and skills: the class's own, the first three trained (two perks
@@ -1859,8 +1927,20 @@ mod tests {
         item(id, ItemKind::Ring)
     }
 
+    /// A potion like no other: each holds an amount of its own, so no two
+    /// stack.
     fn potion(id: u32) -> Item {
-        item(id, ItemKind::Consumable(Consumable::HealthPotion(40)))
+        item(id, ItemKind::Consumable(Consumable::HealthPotion(id)))
+    }
+
+    /// One of a kind that stacks.
+    fn elixir(id: u32) -> Item {
+        item(id, ItemKind::Consumable(Consumable::SightElixir))
+    }
+
+    /// The ids in the cell at `place`, the next to be used last.
+    fn stack(inv: &Inventory, place: Place) -> Vec<u32> {
+        inv.cell(place).unwrap().iter().map(|it| it.id.0).collect()
     }
 
     fn bonus(mut it: Item, a: Attribute, v: i32) -> Item {
@@ -1874,7 +1954,7 @@ mod tests {
 
     /// Puts `it` straight into `place`, bypassing the rules.
     fn put(inv: &mut Inventory, place: Place, it: Item) {
-        *inv.cell_mut(place).unwrap() = Some(it);
+        *inv.cell_mut(place).unwrap() = vec![it];
     }
 
     /// Fills every free backpack cell with filler helms (ids from 1000).
@@ -2002,7 +2082,7 @@ mod tests {
         let mut chest = armour(2, Slot::Chest, 12);
         chest.rarity = Rarity::Uncommon;
         assert_eq!(chest.summary(), "Uncommon Chest armour  12 armour");
-        assert_eq!(potion(3).summary(), "Health potion  +40 health");
+        assert_eq!(potion(40).summary(), "Health potion  +40 health");
         assert_eq!(
             item(4, ItemKind::Consumable(Consumable::ManaPotion(30))).summary(),
             "Mana potion  +30 mana"
@@ -2309,6 +2389,85 @@ mod tests {
         fill_backpack(&mut inv);
         let before = inv.clone();
         assert_eq!(inv.unequip(Slot::Head), Err(InvError::BackpackFull));
+        assert_eq!(inv, before);
+    }
+
+    // ---- stacks -----------------------------------------------------------
+
+    #[test]
+    fn three_of_a_kind_share_a_cell_and_the_fourth_starts_another() {
+        let mut inv = Inventory::new();
+        for id in 1..=4 {
+            inv.add(elixir(id)).unwrap();
+        }
+        assert_eq!(stack(&inv, Place::Backpack(0)), [1, 2, 3]);
+        assert_eq!(stack(&inv, Place::Backpack(1)), [4]);
+        assert_eq!(inv.free_backpack_cells(), BACKPACK_SIZE - 2);
+        assert_eq!(inv.items().count(), 4);
+        // Potions of two sizes do not mix, nor does gear stack at all.
+        inv.add(potion(40)).unwrap();
+        inv.add(potion(55)).unwrap();
+        inv.add(sword(6)).unwrap();
+        inv.add(sword(7)).unwrap();
+        assert_eq!(inv.free_backpack_cells(), BACKPACK_SIZE - 6);
+        // One at a time comes off, and the last leaves the cell empty.
+        for (left, id) in [(2, 3), (1, 2), (0, 1)] {
+            assert_eq!(inv.take(Place::Backpack(0)).unwrap().id, ItemId(id));
+            assert_eq!(inv.count(Place::Backpack(0)), left);
+        }
+        assert_eq!(inv.take(Place::Backpack(0)), Err(InvError::Empty));
+    }
+
+    #[test]
+    fn a_full_pack_and_belt_still_take_what_joins_a_stack() {
+        let mut inv = Inventory::new();
+        inv.add(elixir(1)).unwrap();
+        fill_backpack(&mut inv);
+        assert_eq!(inv.add(elixir(2)), Ok(Place::Backpack(0)));
+        assert_eq!(inv.add(elixir(3)), Ok(Place::Backpack(0)));
+        assert_eq!(inv.add(elixir(4)), Err(elixir(4)));
+        for cell in 0..BELT_SIZE {
+            put(&mut inv, Place::Belt(cell), potion(cell as u32 + 1));
+        }
+        assert_eq!(inv.belt_cell_for(&elixir(5)), None);
+        put(&mut inv, Place::Belt(4), elixir(5));
+        assert_eq!(inv.belt_cell_for(&elixir(6)), Some(4));
+        assert_eq!(inv.belt_cell_for(&sword(7)), None);
+        // A place saved with more than a cell holds, or a mixture, is refused.
+        assert!(inv.restore(Place::Belt(4), elixir(6)));
+        assert!(!inv.restore(Place::Belt(4), potion(7)));
+        assert!(inv.restore(Place::Belt(4), elixir(8)));
+        assert!(!inv.restore(Place::Belt(4), elixir(9)));
+    }
+
+    #[test]
+    fn a_stack_moves_whole_and_fills_up_another() {
+        let mut inv = Inventory::new();
+        for id in 1..=2 {
+            assert!(inv.restore(Place::Belt(0), elixir(id)));
+            assert!(inv.restore(Place::Backpack(3), elixir(id + 2)));
+        }
+        inv.move_item(Place::Belt(0), Place::Belt(5)).unwrap();
+        assert_eq!(stack(&inv, Place::Belt(0)), [0; 0]);
+        // Two onto two: three and one left behind.
+        inv.move_item(Place::Belt(5), Place::Backpack(3)).unwrap();
+        assert_eq!(stack(&inv, Place::Backpack(3)), [3, 4, 2]);
+        assert_eq!(stack(&inv, Place::Belt(5)), [1]);
+        // Onto a full one they change places, and nothing is lost.
+        inv.move_item(Place::Belt(5), Place::Backpack(3)).unwrap();
+        assert_eq!(stack(&inv, Place::Backpack(3)), [1]);
+        assert_eq!(stack(&inv, Place::Belt(5)), [3, 4, 2]);
+        // A stack swaps with something else, and gear still stays off the belt.
+        put(&mut inv, Place::Belt(1), potion(9));
+        inv.move_item(Place::Belt(5), Place::Belt(1)).unwrap();
+        assert_eq!(stack(&inv, Place::Belt(1)), [3, 4, 2]);
+        assert_eq!(stack(&inv, Place::Belt(5)), [9]);
+        put(&mut inv, Place::Backpack(8), sword(10));
+        let before = inv.clone();
+        assert_eq!(
+            inv.move_item(Place::Belt(1), Place::Backpack(8)),
+            Err(InvError::NotConsumable)
+        );
         assert_eq!(inv, before);
     }
 

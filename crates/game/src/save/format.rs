@@ -2102,6 +2102,28 @@ pub(crate) mod tests {
         let cell = (0..BELT_SIZE)
             .find(|&i| save.character.inventory.get(Place::Belt(i)).is_none())
             .expect("the sample's belt has a free cell");
+        // A stack is its cell written once for each in it, in order.
+        let mut stacked = save.character.clone();
+        for id in 901..=903 {
+            let one = Item {
+                id: ItemId(id),
+                ..stone.clone()
+            };
+            assert!(stacked.inventory.restore(Place::Belt(cell), one));
+        }
+        let mut held = save.clone();
+        held.character = stacked;
+        let text = held.to_text();
+        assert_eq!(text.matches(&format!("belt = {cell} ")).count(), 3);
+        let back = Save::parse(&text).unwrap();
+        assert_eq!(back.character.inventory, held.character.inventory);
+        // One more than a cell holds is a damaged file.
+        let last = text
+            .lines()
+            .rfind(|l| l.starts_with(&format!("belt = {cell} ")))
+            .unwrap();
+        let four = text.replace(last, &format!("{last}\n{}", last.replace("903", "904")));
+        assert!(Save::parse(&four).unwrap_err().contains("cannot hold"));
         assert!(
             save.character
                 .inventory

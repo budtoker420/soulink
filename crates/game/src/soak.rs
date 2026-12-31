@@ -36,7 +36,7 @@ const KEYS: [KeyCode; 12] = [
 
 fn on_the_belt(world: &mut World, cell: usize, what: Consumable) {
     let at = Place::Belt(cell);
-    let _ = world.character.inventory.take(at);
+    world.character.inventory.clear(at);
     let item = Item {
         id: ItemId(1_000_000 + cell as u32),
         name: what.def().name.to_string(),

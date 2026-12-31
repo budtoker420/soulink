@@ -1922,8 +1922,9 @@ pub(crate) mod tests {
                     "{class:?}"
                 );
                 assert!(inv.equipped(Slot::Chest).is_some());
-                let belt: Vec<_> = (0..crate::items::BELT_SIZE)
-                    .filter_map(|i| inv.get(Place::Belt(i)))
+                let belt: Vec<_> = inv
+                    .items()
+                    .filter_map(|(at, it)| matches!(at, Place::Belt(_)).then_some(it))
                     .collect();
                 let count = |f: fn(&Consumable) -> bool| {
                     belt.iter()

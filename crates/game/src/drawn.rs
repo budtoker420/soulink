@@ -397,7 +397,7 @@ impl Sitting {
     fn fill_belt(&mut self) {
         for (cell, what) in BELT.into_iter().enumerate() {
             let at = Place::Belt(cell);
-            let _ = self.world.character.inventory.take(at);
+            self.world.character.inventory.clear(at);
             let item = Item {
                 id: ItemId(1_000_000 + cell as u32),
                 name: what.def().name.to_string(),

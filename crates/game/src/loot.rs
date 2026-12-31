@@ -86,7 +86,7 @@ use crate::{
     gear::{Base, Make, Piece},
     items::{
         Attribute, Attributes, BackKind, Character, Class, Consumable, Item, ItemIds, ItemKind,
-        LightSource, NameWords, OffHandKind, Place, Rarity, Slot, Valuable, WeaponKind,
+        LightSource, NameWords, OffHandKind, Rarity, Slot, Valuable, WeaponKind,
     },
     modifiers::{Modification, Modifier},
     rng::Rng,
@@ -1461,10 +1461,8 @@ pub fn starting_character(who: impl Into<Wearer>, seed: u64, ids: &mut ItemIds) 
         let at = inv.add(item).expect("an empty pack has room");
         inv.equip(at).expect("starting gear fits its slot");
     }
-    for (cell, item) in belt.into_iter().enumerate() {
-        let at = inv.add(item).expect("an empty pack has room");
-        inv.move_item(at, Place::Belt(cell))
-            .expect("potions go on the belt");
+    for item in belt {
+        crate::ground::stow(inv, item).expect("an empty belt has room");
     }
     inv.add(torch).expect("an empty pack has room");
     character.health = character.max_health();
@@ -1500,7 +1498,7 @@ mod tests {
     use super::*;
     use crate::{
         combat::{Combat, enemy_stats},
-        items::{BACKPACK_SIZE, BELT_SIZE},
+        items::{BACKPACK_SIZE, BELT_SIZE, Place},
         traits::Trait,
     };
     use dungeon::{GenParams, SpawnKind};
@@ -3637,8 +3635,9 @@ mod tests {
                 let torch = inv.get(Place::Backpack(0)).expect("a torch in the pack");
                 assert_eq!(torch.light(), Some(LightSource::Torch));
                 assert_plain_tool(torch);
-                let belt: Vec<&Item> = (0..BELT_SIZE)
-                    .filter_map(|i| inv.get(Place::Belt(i)))
+                let belt: Vec<&Item> = inv
+                    .items()
+                    .filter_map(|(at, it)| matches!(at, Place::Belt(_)).then_some(it))
                     .collect();
                 let health = belt
                     .iter()

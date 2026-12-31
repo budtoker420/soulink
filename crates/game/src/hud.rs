@@ -1560,6 +1560,16 @@ pub fn draw_belt(ui: &mut Ui, inventory: &Inventory, sight_left: f32) {
             let rc = rarity_color(item.rarity);
             icons::draw(ui, icons::item_icon(item), x, y, u, rc, Style::Full);
         }
+        // How many, over the picture's lower corner, where there is a stack.
+        let count = inventory.count(Place::Belt(i));
+        if count > 1 {
+            let (x, y) = (
+                well.right() - 5.0 * k,
+                well.bottom() - (GLYPH_HEIGHT as f32 + 1.0) * k,
+            );
+            ui.text_centered(x + k, y + k, s, Color::BLACK, &count.to_string());
+            ui.text_centered(x, y, s, TEXT, &count.to_string());
+        }
     }
     if sight_left > 0.0 {
         let m = l.mark;
@@ -2643,6 +2653,20 @@ mod tests {
             inv.move_item(at, Place::Belt(i)).unwrap();
         }
         inv
+    }
+
+    #[test]
+    fn the_belt_says_how_many_are_in_a_stack() {
+        let quads = |n: u32| {
+            let mut inv = Inventory::new();
+            for id in 1..=n {
+                assert!(inv.restore(Place::Belt(2), potion(id, Consumable::SightElixir)));
+            }
+            let mut ui = Ui::new(1280, 720);
+            draw_belt(&mut ui, &inv, 0.0);
+            ui.quad_count()
+        };
+        assert!(quads(2) > quads(1) && quads(3) > quads(1));
     }
 
     #[test]

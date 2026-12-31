@@ -752,15 +752,10 @@ mod tests {
             ch.inventory.add(sword(Rarity::Common, 1)).unwrap();
         }
         if belt {
-            for cell in 0..BELT_SIZE {
-                if ch.inventory.get(Place::Belt(cell)).is_none() {
-                    // Make way in the pack for the potion to pass through.
-                    let _ = ch.inventory.take(Place::Backpack(0)).unwrap();
-                    let potion = consumable(Consumable::HealthPotion(45), 1);
-                    let at = ch.inventory.add(potion).unwrap();
-                    ch.inventory.move_item(at, Place::Belt(cell)).unwrap();
-                    ch.inventory.add(sword(Rarity::Common, 1)).unwrap();
-                }
+            for place in (0..BELT_SIZE).map(Place::Belt) {
+                let there = ch.inventory.get(place).cloned();
+                let more = there.unwrap_or(consumable(Consumable::HealthPotion(45), 1));
+                while ch.inventory.restore(place, more.clone()) {}
             }
         }
     }

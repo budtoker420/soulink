@@ -1107,8 +1107,7 @@ impl InventoryScreen {
                 return;
             }
             Place::Backpack(_) if consumable => {
-                let free = (0..BELT_SIZE).find(|&i| ch.inventory.get(Place::Belt(i)).is_none());
-                let Some(i) = free else {
+                let Some(i) = ch.inventory.belt_cell_for(item) else {
                     self.refuse(out, "Your belt is full");
                     return;
                 };
@@ -1263,7 +1262,9 @@ impl InventoryScreen {
 
         // The held item floats at the cursor, or up and to the right of the
         // selected cell or tile.
-        if let Some(item) = self.held.and_then(|h| ch.inventory.get(h)) {
+        if let Some(held) = self.held
+            && let Some(item) = ch.inventory.get(held)
+        {
             let size = CELL * k;
             let pos = match self.cursor {
                 Some(c) => c - Vec2::splat(size * 0.3),
@@ -1275,6 +1276,7 @@ impl InventoryScreen {
             let r = Rect::new(pos.x.round(), pos.y.round(), size, size);
             trim::shadow(ui, r, 8.0, k, 0.8);
             draw_item_well(ui, &l, r, item);
+            draw_count(ui, &l, r, ch.inventory.count(held));
         }
     }
 }
@@ -2294,6 +2296,17 @@ pub(crate) fn draw_item_well(ui: &mut Ui, l: &Layout, r: Rect, item: &Item) {
     trim::rim(ui, r, k, rc);
 }
 
+/// How many are in the stack in the cell `r`, small in its lower corner; one
+/// says nothing.
+fn draw_count(ui: &mut Ui, l: &Layout, r: Rect, count: usize) {
+    if count > 1 {
+        let (k, small) = (l.k(), l.small());
+        let (right, y) = (r.right() - 5.0 * k, r.bottom() - small.height() - 4.0 * k);
+        small.draw_right(ui, right + k, y + k, Color::BLACK, &count.to_string());
+        small.draw_right(ui, right, y, BONE, &count.to_string());
+    }
+}
+
 /// `icon` centred in `r` at the cell icon size.
 pub(crate) fn draw_icon_in(
     ui: &mut Ui,
@@ -2326,6 +2339,7 @@ pub(crate) fn draw_cell(
     match ch.inventory.get(place) {
         Some(item) if !ghost => {
             draw_item_well(ui, l, r, item);
+            draw_count(ui, l, r, ch.inventory.count(place));
             if !item.enchants.is_empty() {
                 draw_enchant_mark(ui, r, k);
             }
@@ -2682,7 +2696,7 @@ fn tried_on(ch: &Character, place: Place) -> Option<Character> {
     let mut trial = ch.clone();
     for i in 0..BACKPACK_SIZE {
         if Place::Backpack(i) != place {
-            let _ = trial.inventory.take(Place::Backpack(i));
+            trial.inventory.clear(Place::Backpack(i));
         }
     }
     trial.inventory.equip(place).ok()?;

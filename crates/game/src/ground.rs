@@ -8,7 +8,7 @@ use crate::{
     collision,
     grid::TileGrid,
     interact,
-    items::{BELT_SIZE, Inventory, Item, Place},
+    items::{Inventory, Item, Place},
 };
 
 /// How far an item lying on the floor keeps from any wall, in tiles: as far
@@ -101,37 +101,17 @@ impl Ground {
     }
 }
 
-/// Puts a picked-up `item` where it belongs: a consumable in the first free
-/// belt cell, else the first free pack cell; anything else in the pack.
-/// Gives it back if there is no room. Returns where it went.
+/// Puts a picked-up `item` where it belongs: a consumable on the belt, with
+/// others of its kind if there is room there, else in a free cell; anything
+/// else, and what the belt has no room for, in the pack. Gives it back if
+/// there is no room. Returns where it went.
 pub fn stow(inv: &mut Inventory, item: Item) -> Result<Place, Item> {
-    let free_belt = (0..BELT_SIZE)
-        .map(Place::Belt)
-        .find(|&p| inv.get(p).is_none());
-    let Some(cell) = free_belt.filter(|_| item.is_consumable()) else {
+    let Some(cell) = inv.belt_cell_for(&item).map(Place::Belt) else {
         return inv.add(item);
     };
-    // Items only come in through the pack, so a full pack lends its first
-    // cell for a moment while the consumable passes through to the belt.
-    let parked = if inv.free_backpack_cells() == 0 {
-        inv.take(Place::Backpack(0)).ok()
-    } else {
-        None
-    };
-    let outcome = match inv.add(item) {
-        Ok(at) if inv.move_item(at, cell).is_ok() => Ok(cell),
-        // It would not go on the belt after all: keep it in the pack if the
-        // pack had room of its own, else hand it back.
-        Ok(at) if parked.is_none() => Ok(at),
-        Ok(at) => inv.take(at).map_or(Ok(at), Err),
-        Err(item) => Err(item),
-    };
-    if let Some(parked) = parked {
-        // Its cell is free again whichever way that went.
-        let restored = inv.add(parked);
-        debug_assert!(restored.is_ok(), "lost a pack item while stowing");
-    }
-    outcome
+    let laid = inv.restore(cell, item);
+    debug_assert!(laid, "the belt had room for it");
+    Ok(cell)
 }
 
 /// Whether an item may lie at `p`: on open ground clear of walls and of
@@ -237,7 +217,7 @@ mod tests {
 
     fn potion(id: u32) -> Item {
         Item {
-            kind: ItemKind::Consumable(Consumable::HealthPotion(40)),
+            kind: ItemKind::Consumable(Consumable::HealthPotion(id)),
             name: "Health Potion".to_string(),
             ..trinket(id)
         }

@@ -1627,7 +1627,7 @@ fn goods_standing(ch: &Character, item: &Item, depth: u32) -> Vec<Vec<(String, C
     // As if it were in the pack: make room for it if there is none.
     let mut trial = ch.clone();
     if trial.inventory.free_backpack_cells() == 0 {
-        let _ = trial.inventory.take(Place::Backpack(0));
+        trial.inventory.clear(Place::Backpack(0));
     }
     match trial.inventory.add(item.clone()) {
         Ok(place) => inv::worn_standing(&trial, place, depth),
@@ -2140,7 +2140,7 @@ mod tests {
         assert_eq!(ch.currency, price - 1);
         // A full pack, for gear.
         let mut ch = shopper(1_000_000);
-        let filler = stock_of(BACKPACK_SIZE, Class::Ranger);
+        let filler = stock_of(2 * BACKPACK_SIZE, Class::Ranger);
         for item in filler.items {
             let _ = ch.inventory.add(item);
         }
@@ -2477,7 +2477,7 @@ mod tests {
         let ch = shopper(10);
         let stock = stock_of(12, Class::Ranger);
         let mut full = ch.clone();
-        for item in stock_of(BACKPACK_SIZE, Class::Ranger).items {
+        for item in stock_of(2 * BACKPACK_SIZE, Class::Ranger).items {
             let _ = full.inventory.add(item);
         }
         assert_eq!(full.inventory.free_backpack_cells(), 0);

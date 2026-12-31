@@ -120,7 +120,7 @@ mod tests {
             for what in [Consumable::SmokeBomb, Consumable::VenomVial] {
                 let mut world = World::with_class(Run::new(1), class);
                 let at = Place::Belt(0);
-                let _ = world.character.inventory.take(at);
+                world.character.inventory.clear(at);
                 let item = Item {
                     id: ItemId(900),
                     name: what.def().name.to_string(),
