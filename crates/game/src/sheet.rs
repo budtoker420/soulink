@@ -24,8 +24,8 @@ use crate::{
     altars::{Bargain, Lasts},
     bestiary::{self, Rank},
     combat::{
-        self, ARROW_COST, Attack, DODGE_COST, EnemyKind, HEALTH_REGEN, HEAVY_COST, MANA_REGEN,
-        MAX_STAMINA, STAMINA_REGEN, Stroke, Weapon,
+        self, ARROW_COST, Attack, DODGE_COST, EnemyKind, HEALTH_REGEN, HEAVY_COST, HEM_COST,
+        MANA_REGEN, MAX_STAMINA, STAMINA_REGEN, Stroke, Weapon,
         rules::{By, Does, If, Rule, Twist, When},
     },
     derived::{self, Derived},
@@ -678,6 +678,14 @@ fn state_wants(ch: &Character, state: If) -> Option<String> {
     (!makers().any(|(i, _)| trained(i))).then(|| format!("Needs {} trained", first.name))
 }
 
+/// What is said of whatever wants a guard, in Hollow Hands.
+pub const NO_GUARD: &str = "Hollow hands raise no guard";
+
+/// Whether `ch` wears Hollow Hands, and so has no guard to raise.
+fn no_guard(ch: &Character) -> bool {
+    Relic::worn(&ch.inventory) == Some(Relic::HollowHands)
+}
+
 /// What a perk's `rule` wants before it can ever answer as `ch` stands, if
 /// it wants anything: a skill trained, or something in hand.
 fn rule_wants(ch: &Character, rule: &Rule) -> Option<String> {
@@ -709,6 +717,9 @@ fn rule_wants(ch: &Character, rule: &Rule) -> Option<String> {
         Rule::On(on) => by(on.by)
             .or_else(|| given(&on.given))
             .or_else(|| match on.when {
+                When::Blocked if no_guard(ch) => Some(NO_GUARD.to_string()),
+                // The dodge parries, with anything in hand.
+                When::Parried if no_guard(ch) => None,
                 When::Blocked | When::Parried => melee(),
                 When::Withered => venom(),
                 When::Used => any_skill(),
@@ -1377,6 +1388,7 @@ fn enchant_kit(
                 idle = Some("Nobody fights beside you".to_string());
             }
         }
+        Enchant::Resolve if no_guard(ch) => idle = Some(NO_GUARD.to_string()),
         Enchant::Resolve if derived::base_weapon(ch).attack != Attack::Melee => {
             idle = Some("Needs a melee weapon or bare hands to block with".to_string());
         }
@@ -2088,9 +2100,14 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
             Effect::MaxStamina(n) => Some(n),
             _ => None,
         });
+        let dodge = if Relic::worn(&ch.inventory) == Some(Relic::Winterhem) {
+            DODGE_COST * HEM_COST
+        } else {
+            DODGE_COST
+        };
         let mut reaches = vec![Reach {
             what: "A dodge".to_string(),
-            effect: format!("{DODGE_COST:.0} stamina"),
+            effect: format!("{dodge:.0} stamina"),
             tone: Tone::Plain,
         }];
         match attack {
@@ -2658,7 +2675,8 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         }
         // Set against the fight's as the share stopped, as the line says it.
         t.value = 1.0 - t.value;
-        finish(Stat::Guard, t, None, Tone::Plain, Vec::new());
+        let note = no_guard(ch).then(|| NO_GUARD.to_string());
+        finish(Stat::Guard, t, note, Tone::Plain, Vec::new());
     }
 
     // Pace: Agility's share, the perks', and what a trait has counted.

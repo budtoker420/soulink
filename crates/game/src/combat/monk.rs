@@ -114,16 +114,26 @@ impl Fighter {
         self.has(Twist::Rooted) && self.still >= STEADY_TIME
     }
 
-    /// The player has parried `shot`, an enemy's or a trap's. With Returning
-    /// Tide it turns about and is theirs. Whether it did.
-    pub(crate) fn returns(&self, shot: &mut Shot, events: &mut Vec<Event>) -> bool {
-        if !self.has(Twist::ReturningTide) {
+    /// The player has met `shot`, an enemy's or a trap's, as `outcome`. With
+    /// Returning Tide one parried turns about and is theirs, and with
+    /// Mirrorwall one blocked too. Whether it did.
+    pub(crate) fn returns(
+        &mut self,
+        outcome: Outcome,
+        shot: &mut Shot,
+        events: &mut Vec<Event>,
+    ) -> bool {
+        let twist = if outcome == Outcome::Parried && self.has(Twist::ReturningTide) {
+            Twist::ReturningTide
+        } else if self.mirrors(outcome, shot) {
+            Twist::Relic(crate::relics::Relic::Mirrorwall)
+        } else {
             return false;
-        }
+        };
         shot.side = Side::Player;
         shot.dir = -shot.dir;
         shot.left = RETURN_RANGE;
-        self.tell(Twist::ReturningTide, Some(shot.pos), events);
+        self.tell(twist, Some(shot.pos), events);
         true
     }
 

@@ -495,15 +495,13 @@ impl Combat {
         match met {
             None => return false,
             Some((_, Met::Player)) => {
-                let outcome = self
-                    .fighter
-                    .receive(dart.damage, -dart.dir, player_forward, events);
+                let outcome = self.fighter.receive_shot(dart, player_forward, events);
                 self.fighter.blame(dart.by);
                 if outcome == Outcome::Dodged {
                     dart.passed = true;
                     return false;
                 }
-                if outcome == Outcome::Parried && self.fighter.returns(dart, events) {
+                if self.fighter.returns(outcome, dart, events) {
                     return false;
                 }
                 events.push(Event::ShotSpent { kind, pos });

@@ -1085,6 +1085,8 @@ impl World {
         self.mesh_dirty = true;
         self.on_floor_for = 0.0;
         self.combat.more_elites = crate::traits::more_elites(&self.character);
+        // Whole again on the next floor. A visit to town is none.
+        self.combat.fighter.grave_spent &= in_town;
         self.combat.populate(&self.floor, seed);
         // Nobody keeps the dungeon; somebody keeps the town.
         let furnishing = if in_town {
@@ -1162,6 +1164,17 @@ impl World {
         let mate = crate::traits::has_deckhand(&self.character) && self.town.is_none();
         self.combat.fighter.captain = mate.then_some(self.run.depth.max(1));
         self.combat.fighter.toll = crate::purse::toll(&self.character);
+        // A guard that these hands will not raise is refused as a skill is.
+        let hollow = combat::rules::Twist::Relic(crate::relics::Relic::HollowHands);
+        let guard = input.mouse_pressed(MouseButton::Right)
+            || GUARD_KEYS.iter().any(|&k| input.was_pressed(k));
+        if guard && self.combat.fighter.has(hollow) {
+            self.notify(crate::sheet::NO_GUARD);
+            let me = crate::sound::Listener::of(&self.player);
+            if let Some(cue) = crate::sound::skill_refused_cue(crate::skills::Refusal::Weapon) {
+                self.sfx.play(cue, me, false);
+            }
+        }
         let before = self.player.pos;
         let forward = self.player.forward();
         self.events.append(&mut self.thrown);

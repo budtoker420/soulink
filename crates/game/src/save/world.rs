@@ -220,6 +220,7 @@ impl World {
                 .map(|t| t.at.plate)
                 .collect(),
             altars_spent: Some(self.combat.altars.iter().map(|a| a.spent).collect()),
+            grave_spent: self.combat.fighter.grave_spent,
             portal: portal.map(|p| (p.pos, p.yaw)),
             called: portal.is_some_and(|p| p.called),
             deeds: self.deeds,
@@ -450,6 +451,7 @@ impl World {
             }
             None => self.combat.altars.clear(),
         }
+        self.combat.fighter.grave_spent = state.grave_spent;
         for (prop, &blows) in self.combat.props.iter_mut().zip(&state.props) {
             prop.blows_left = prop.blows_left.min(blows);
         }

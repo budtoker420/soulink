@@ -862,8 +862,8 @@ impl Fighter {
 
     /// A blow that has got past everything costs the player `damage`: first
     /// off a Ward, then off their health, and if that is the end of them
-    /// whatever keeps them from it ([`When::Brink`]) does. Returns what it
-    /// took off their health.
+    /// whatever keeps them from it ([`When::Brink`], and last of all Second
+    /// Grave) does. Returns what it took off their health.
     pub(super) fn suffer(&mut self, damage: f32, events: &mut Vec<Event>) -> f32 {
         let damage = damage * self.harm;
         let soaked = self.knack.ward.min(damage).max(0.0);
@@ -876,8 +876,8 @@ impl Fighter {
         self.health -= damage;
         self.knack.unhurt = 0.0;
         let low = 0.3 * self.max_health;
-        if self.health <= 0.0 {
-            self.moment(When::Brink, Told::ALONE, events);
+        if self.health <= 0.0 && !self.moment(When::Brink, Told::ALONE, events) {
+            self.rise_from_grave(events);
         }
         if was >= low && self.health < low && !self.is_dead() {
             self.moment(When::Low, Told::ALONE, events);

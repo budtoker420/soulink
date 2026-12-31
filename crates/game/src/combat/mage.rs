@@ -20,19 +20,18 @@ impl Fighter {
     /// Pays for a bolt as its cast begins: nothing while attacks are free or
     /// a skill has left some free ([`rules::Does::Free`]), otherwise mana,
     /// and with too little of that, by Overchannel, as much health, but
-    /// never the last of it. `false` if there is nothing to pay with.
+    /// never the last of it, or else by Red Tithe ([`Fighter::pay_mana`]).
+    /// `false` if there is nothing to pay with.
     pub(super) fn pay_for_bolt(&mut self, events: &mut Vec<Event>) -> bool {
         let cost = self.weapon.mana_cost;
         if self.attacks_are_free() {
         } else if self.knack.free > 0 {
             self.knack.free -= 1;
-        } else if self.mana >= cost {
-            self.mana -= cost;
-        } else if self.has(Twist::Overchannel) {
+        } else if self.mana < cost && self.has(Twist::Overchannel) {
             self.health = (self.health - cost).max(self.health.min(1.0));
             self.tell(Twist::Overchannel, None, events);
         } else {
-            return false;
+            return self.pay_mana(cost, events);
         }
         true
     }

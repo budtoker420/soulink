@@ -145,6 +145,8 @@ pub const RAISE_CHANCE: f32 = 0.4;
 pub const RISES_PER_WISDOM: f32 = 0.005;
 /// How many times as often a kill rises for one with Legion trained.
 pub const LEGION_RISES: f32 = 1.5;
+/// The Unburied Crown: how many times as long the raised last.
+const CROWN_LIFE: f32 = 2.0;
 /// How many stand at once: this many for each point of Intelligence, and
 /// never fewer than one.
 pub const RAISED_PER_INTELLIGENCE: f32 = 0.2;
@@ -931,9 +933,14 @@ pub fn raising(ch: &Character) -> Option<Raising> {
             } else {
                 most + usize::from(has(Twist::Legion))
             },
-            life: RAISED_LIFE
+            life: (RAISED_LIFE
                 + mind * RAISED_LIFE_PER_INTELLIGENCE
-                + training::boons(ch).raised_life,
+                + training::boons(ch).raised_life)
+                * if has(Twist::Relic(Relic::UnburiedCrown)) {
+                    CROWN_LIFE
+                } else {
+                    1.0
+                },
             elite: if lord { GRAVELORD_ELITE } else { 0.0 },
         }
     })

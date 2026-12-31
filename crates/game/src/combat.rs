@@ -1762,6 +1762,8 @@ pub const SPRINT_COST: f32 = 12.0;
 pub const SPRINT_MIN: f32 = 10.0;
 /// Stamina a dodge costs.
 pub const DODGE_COST: f32 = 25.0;
+/// ...and this many times that in a Winterhem.
+pub const HEM_COST: f32 = 1.2;
 /// Stamina a heavy swing costs, paid as it is loosed.
 pub const HEAVY_COST: f32 = 28.0;
 /// Stamina a light melee swing costs, paid as it starts; on less it still swings.
@@ -2175,6 +2177,11 @@ pub struct Fighter {
     /// until whoever holds the view has turned it (it is no part of the
     /// fight).
     pub turned: Option<Vec2>,
+    /// Second Grave has kept them up once on this floor (see
+    /// [`crate::relics::Relic`]). The floor's save tells of it.
+    pub grave_spent: bool,
+    /// It is a shot that is being met, and not a blow.
+    pub shot_at: bool,
     /// What the trained passives do in the fight, and what they have at
     /// work on the player (see [`rules`]).
     pub knack: Knack,
@@ -2258,6 +2265,8 @@ impl Default for Fighter {
             // The Rogue's.
             unseen: 0.0,
             turned: None,
+            grave_spent: false,
+            shot_at: false,
             knack: Knack::default(),
         }
     }
@@ -2593,10 +2602,11 @@ impl Fighter {
         scale
     }
 
-    /// Whether the player may sprint this tick: nothing slows them, and there
-    /// is stamina for it (enough to start, or any at all to keep going).
+    /// Whether the player may sprint this tick: nothing slows them, nothing
+    /// they wear forbids it ([`Fighter::only_walks`]), and there is stamina
+    /// for it (enough to start, or any at all to keep going).
     pub fn can_sprint(&self) -> bool {
-        if self.move_scale() < 1.0 || self.stance != Stance::Open {
+        if self.move_scale() < 1.0 || self.stance != Stance::Open || self.only_walks() {
             return false;
         }
         if self.sprinting {
@@ -2611,7 +2621,8 @@ impl Fighter {
     /// player looks. Decides how it turns out, takes whatever health and
     /// stamina it costs and says so in `events`.
     ///
-    /// Early in a dodge it passes through. On a raised guard, from within
+    /// Early in a dodge it passes through, or with Hollow Hands is parried
+    /// (see [`Fighter::dodge_parries`]). On a raised guard, from within
     /// [`GUARD_ARC`] of the facing, it is parried if the guard went up no
     /// more than [`PARRY_WINDOW`] ago, and otherwise blocked: a share of its
     /// damage gets through and it costs stamina. With too little stamina to
@@ -2631,6 +2642,9 @@ impl Fighter {
         facing: Vec2,
         events: &mut Vec<Event>,
     ) -> Outcome {
+        if self.dodge_parries(events) {
+            return self.parry(events);
+        }
         if self.is_invulnerable() {
             events.push(Event::Evaded);
             if !std::mem::replace(&mut self.slipped, true) {
@@ -2661,7 +2675,7 @@ impl Fighter {
                 }
                 let rooted = self.is_rooted();
                 let share = if rooted { ROOTED_COST } else { 1.0 };
-                let cost = (BLOCK_COST * damage).max(BLOCK_COST_MIN);
+                let cost = self.mirror_cost((BLOCK_COST * damage).max(BLOCK_COST_MIN));
                 let cost = if self.has(Twist::Unbowed) {
                     cost.min(rules::UNBOWED_COST * self.max_stamina)
                 } else {
@@ -2847,14 +2861,14 @@ impl Fighter {
             }
         }
 
-        let can_guard = self.is_melee() && !matches!(self.swing, Swing::WindingUp { .. });
+        let can_guard = self.can_guard() && !matches!(self.swing, Swing::WindingUp { .. });
         match self.stance {
             Stance::Open if controls.guard && can_guard => {
                 self.stance = Stance::Guarding { t: 0.0 };
                 // Raising the guard lets go of a heavy being charged.
                 self.held = None;
             }
-            Stance::Guarding { .. } if !controls.guard || !self.is_melee() => {
+            Stance::Guarding { .. } if !controls.guard || !self.can_guard() => {
                 self.stance = Stance::Open;
             }
             _ => {}
@@ -2877,11 +2891,12 @@ impl Fighter {
         if !free {
             return;
         }
-        if self.stamina < DODGE_COST {
+        let cost = self.dodge_cost();
+        if self.stamina < cost {
             events.push(Event::OutOfStamina);
             return;
         }
-        self.spend(DODGE_COST);
+        self.spend(cost);
         self.slipped = false;
         let back = -forward.try_normalize().unwrap_or(Vec2::NEG_Y);
         let dir = move_dir.try_normalize().unwrap_or(back);
@@ -3110,7 +3125,7 @@ impl Fighter {
         }
         match def.cost {
             Cost::Stamina(cost) if self.stamina < cost => Some(Refusal::Stamina),
-            Cost::Mana(cost) if self.mana < cost => Some(Refusal::Mana),
+            Cost::Mana(cost) if !self.affords(cost) => Some(Refusal::Mana),
             _ => None,
         }
     }
@@ -3190,7 +3205,7 @@ impl Fighter {
         match def.cost {
             _ if self.skills_are_free() => self.tell(Twist::BloodPrice, None, events),
             Cost::Stamina(cost) => self.spend(cost),
-            Cost::Mana(cost) => self.mana = (self.mana - cost).max(0.0),
+            Cost::Mana(cost) => _ = self.pay_mana(cost, events),
         }
         let length = def.cooldown * self.cooldown_scale.max(0.0);
         self.cooldowns[slot] = length;
@@ -3454,7 +3469,8 @@ pub enum Event {
     SmokeBurst {
         pos: Vec2,
     },
-    /// A frost flask burst at `pos` (see [`crate::frost`]).
+    /// A frost flask burst at `pos`, or a Winterhem's cold did (see
+    /// [`crate::frost`]).
     FrostBurst {
         pos: Vec2,
     },
@@ -4753,8 +4769,10 @@ impl Combat {
         self.look_about(*player_pos, dt);
         self.fighter.tick_iron(dt, events);
         self.fighter.tick_second_nature(dt, events);
+        let from = *player_pos;
         self.fighter
             .tick_stance(grid, player_pos, player_forward, controls, dt, events);
+        self.leave_cold(grid, from, dt, events);
         self.fighter.tick_gear(controls.move_dir != Vec2::ZERO, dt);
         self.tick_lunge(grid, player_pos, player_forward, dt);
         self.push_player_out(grid, player_pos);
@@ -5592,16 +5610,14 @@ impl Combat {
                     if !reaches {
                         continue;
                     }
-                    let outcome =
-                        self.fighter
-                            .receive(shot.damage, -shot.dir, player_forward, events);
+                    let outcome = self.fighter.receive_shot(shot, player_forward, events);
                     self.fighter.blame(shot.by);
                     if outcome == Outcome::Dodged {
                         // Through where they had been, and on its way.
                         shot.passed = true;
                         continue;
                     }
-                    if outcome == Outcome::Parried && self.fighter.returns(shot, events) {
+                    if self.fighter.returns(outcome, shot, events) {
                         continue;
                     }
                     self.burst(grid, shot, Direct::Player, player, events);

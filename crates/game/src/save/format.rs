@@ -101,6 +101,9 @@ pub struct FloorState {
     /// from a file written before there were any: that floor has none, so
     /// that nothing stands where something was left.
     pub altars_spent: Option<Vec<bool>>,
+    /// Whether Second Grave has kept the player up here
+    /// ([`crate::combat::Fighter::grave_spent`]).
+    pub grave_spent: bool,
     /// The open portal: where it stands and the way it faces.
     pub portal: Option<(Vec2, f32)>,
     /// Whether that portal is one a waystone called up, and not one a
@@ -407,6 +410,10 @@ fn floor_lines(f: &FloorState, line: &mut impl FnMut(&str, String)) {
     // Since altars came in, and of a floor without one too.
     if let Some(spent) = &f.altars_spent {
         line("altars", marks(spent));
+    }
+    // Written only once it has, as a boss's calls are.
+    if f.grave_spent {
+        line("grave", "spent".to_string());
     }
     if let Some((pos, yaw)) = f.portal {
         // A last word since waystones came in, on the portals they call
@@ -1250,6 +1257,11 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
         .opt("altars")
         .map(|text| marks("altars", text, "spent nor whole"))
         .transpose()?;
+    let grave_spent = match lines.opt("grave") {
+        None => false,
+        Some("spent") => true,
+        Some(other) => return Err(format!("grave: {other:?} is not spent")),
+    };
 
     let props = lines
         .one("props")?
@@ -1341,6 +1353,7 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
         doors_opened,
         traps_known,
         altars_spent,
+        grave_spent,
         portal,
         called,
         deeds: lines.num("deeds")?,
@@ -1431,6 +1444,7 @@ pub(crate) mod tests {
                 doors_opened: vec![(7, 1), (2, 12)],
                 traps_known: vec![(5, 9), (14, 3)],
                 altars_spent: Some(vec![true]),
+                grave_spent: true,
                 portal: Some((Vec2::new(9.5, 9.5), 3.0)),
                 called: false,
                 deeds: 2,
@@ -1881,7 +1895,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn bargains_and_spent_altars_come_back_and_a_save_from_before_has_neither() {
+    fn bargains_spent_altars_and_a_spent_grave_come_back_and_a_save_from_before_has_none() {
         let mut save = sample(Class::Monk);
         save.character.bargains = vec![Bargain::Mark, Bargain::Flesh];
         let told = save.to_text();
@@ -1890,21 +1904,25 @@ pub(crate) mod tests {
             "{told}"
         );
         assert!(told.contains("\naltars = 1\n"), "{told}");
+        assert!(told.contains("\ngrave = spent\n"), "{told}");
         let back = Save::parse(&told).unwrap();
         assert_eq!(back.character.bargains, save.character.bargains);
         assert_eq!(back.spot, save.spot);
         let old = told
             .replace("bargain = mark\nbargain = flesh\n", "")
-            .replace("altars = 1\n", "");
+            .replace("altars = 1\n", "")
+            .replace("grave = spent\n", "");
         let back = Save::parse(&old).unwrap();
         assert!(back.character.bargains.is_empty());
         let Spot::Floor(floor) = back.spot else {
             unreachable!()
         };
         assert_eq!(floor.altars_spent, None);
+        assert!(!floor.grave_spent);
         for (good, bad) in [
             ("bargain = mark", "bargain = soul"),
             ("altars = 1", "altars = 2"),
+            ("grave = spent", "grave = dug"),
         ] {
             assert!(Save::parse(&told.replace(good, bad)).is_err(), "{bad}");
         }

@@ -27,12 +27,15 @@ use crate::{
     collision,
     combat::{
         Blow, Combat, DEATH_TIME, Enemy, Event, Flow, LUNGE, Lair, Mind, RISE_TIME, clear_walk,
-        enemy_stats, line_of_sight, rules::Foe, solid_in_the_way, strike, tile_centre, tile_of,
+        enemy_stats, line_of_sight,
+        rules::{Foe, Twist},
+        solid_in_the_way, strike, tile_centre, tile_of,
     },
     enchants::Enchant,
     grid::TileGrid,
     items::{AttackKind, WeaponKind},
     player,
+    relics::Relic,
     rng::Rng,
     traps::{self, Trap},
 };
@@ -483,6 +486,8 @@ impl Combat {
                 kind: s.kind,
                 pos: s.pos,
             });
+            let crown = Twist::Relic(Relic::UnburiedCrown);
+            self.fighter.tell(crown, Some(s.pos), events);
         }
     }
 
