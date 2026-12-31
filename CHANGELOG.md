@@ -10,6 +10,35 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 31 December 2026
 
+#### Altars
+
+- **Altars stand in the dungeon** from the second floor down, on not quite half
+  of the floors without a boss. Look for a low red fire against a wall. Each
+  offers one bargain, once: a gift at a price, with both on the card before you
+  strike it. Walking away costs nothing, and what is struck is saved at once.
+- **There are eight bargains.** Three last the run: health for damage, stamina
+  for quicker skills, and a fifth of your health for a relic. Two last until you
+  leave the floor: twice the coin while everything hurts more, and twice the
+  luck while enemies notice you from further. Three are done at once: your
+  weapon for one a rarity better, all your coin for an epic, and a bell that
+  maps the whole floor, secrets and all, and brings everyone on it to you.
+- **An altar offers nothing you could not use**, and will not bargain with
+  enemies about. What is still in force shows beside the rests on the HUD, and
+  on the Bonuses page. A floor you were on before this has no altar.
+
+#### Relics
+
+- **Twelve relics**, legendary pieces with a rule of their own and a catch to go
+  with it. Arrows that fly back to you, a shield that throws shots back, a crown
+  that keeps the raised up longer and halves your healing, a sword that hits by
+  the weight of your purse and spills it, a ring that gets you up once a floor.
+- **An altar may have one for you from the third floor down**, and a layer's
+  boss leaves one half of the time. You only find those you could use, and none
+  twice in a run.
+- **You can wear one at a time.** A relic has one enchant where a legendary has
+  three. Its name has a colour of its own, and its card gives the rule in green
+  and the catch in red.
+
 #### Enemies
 
 - **The Burning Deep has masters of its own.** The Slag Golem holds its lesser
