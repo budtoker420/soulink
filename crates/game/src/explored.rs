@@ -203,6 +203,17 @@ impl Explored {
         news
     }
 
+    /// Marks the whole of `grid`: what a player would have seen after
+    /// standing on every open tile of it, with a sight of `radius`, those
+    /// behind doors still shut and all.
+    pub fn reveal_whole(&mut self, grid: &impl TileGrid, radius: f32) {
+        for y in 0..self.height as i32 {
+            for x in 0..self.width as i32 {
+                self.reveal_from(grid, Vec2::new(x as f32 + 0.5, y as f32 + 0.5), radius);
+            }
+        }
+    }
+
     /// Marks the blocking tiles around the open tile at `(x, y)`. Returns how
     /// many were news.
     fn mark_walls_around(&mut self, grid: &impl TileGrid, x: i32, y: i32) -> usize {

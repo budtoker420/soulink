@@ -242,6 +242,8 @@ pub struct RestView {
     pub hold: Option<(Kind, f32)>,
     /// A rest under way: which, and how far through it is, 0 to 1.
     pub resting: Option<(Kind, f32)>,
+    /// How many bargains struck at altars still last.
+    pub bargains: usize,
 }
 
 /// Why a rest is refused in [Town].
@@ -329,7 +331,7 @@ impl World {
     /// enemy up and after them, or one that has not noticed them in plain
     /// view within [`WARY`] tiles. One gone back to where it waits has
     /// them in mind no longer.
-    fn disturbed(&self) -> bool {
+    pub(crate) fn disturbed(&self) -> bool {
         let me = self.player.pos;
         // What passes for a chest passes for one here too.
         !self.combat.under.is_empty()
@@ -360,6 +362,7 @@ impl World {
                 Phase::Resting { t, kind } => Some((kind, (t / kind.def().takes).clamp(0.0, 1.0))),
                 _ => None,
             },
+            bargains: self.character.bargains.len(),
         }
     }
 
@@ -390,15 +393,15 @@ impl World {
                     return;
                 }
                 match self.rest_refused(kind) {
-                    Some(why) => self.refuse_rest(why),
+                    Some(why) => self.refuse(why),
                     None => self.rest_hold = Some((kind, 0.0)),
                 }
             }
         }
     }
 
-    /// Tells the player why there is no resting.
-    fn refuse_rest(&mut self, why: &'static str) {
+    /// Tells the player why there is no doing what they asked.
+    pub(crate) fn refuse(&mut self, why: &'static str) {
         self.notify(why);
         let me = Listener::of(&self.player);
         self.sfx
@@ -413,7 +416,7 @@ impl World {
             return false;
         }
         if let Some(why) = self.rest_refused(kind) {
-            self.refuse_rest(why);
+            self.refuse(why);
             return false;
         }
         self.phase = Phase::Resting { t: 0.0, kind };

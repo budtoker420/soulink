@@ -350,6 +350,7 @@ impl World {
         self.on_floor_for = 0.0;
         self.town = None;
         self.dealing = None;
+        self.bargain = None;
         self.floor_changed();
     }
 }

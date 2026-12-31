@@ -162,7 +162,7 @@ pub struct World {
     pub events: Vec<Event>,
     /// What the player threw since the last tick of the fight, to be heard
     /// and seen in the next: the pack may have been open.
-    thrown: Vec<Event>,
+    pub(crate) thrown: Vec<Event>,
     /// Enemies slain this run.
     pub kills: u32,
     /// Seconds played this run, paused and in menus not counted. Not an
@@ -238,6 +238,11 @@ pub struct World {
     /// Which of the townsfolk the player is dealing with: their screen is
     /// up, and nothing else moves.
     pub dealing: Option<Role>,
+    /// Which of [`Combat::altars`] the player is weighing the bargain of:
+    /// its card is up, and nothing else moves.
+    pub bargain: Option<usize>,
+    /// That card.
+    pub(crate) altar_card: crate::altar_ui::AltarCard,
     /// The merchant's screen and the trainer's.
     pub shop: ShopScreen,
     /// The jeweller's side of the same screen.
@@ -377,6 +382,8 @@ impl World {
             parked: None,
             travel: Travel::default(),
             dealing: None,
+            bargain: None,
+            altar_card: crate::altar_ui::AltarCard::default(),
             shop: ShopScreen::new(),
             jeweller: ShopScreen::of(crate::shop::Keeper::Jeweller),
             smuggler: ShopScreen::of(crate::shop::Keeper::Smuggler),
@@ -567,18 +574,25 @@ impl World {
             let found = crate::potions::reveal_near(&mut self.floor, self.player.pos, near);
             done.revealed.extend(found);
         }
-        if !done.revealed.is_empty() {
-            self.mesh_dirty = true;
-            self.combat.ground_changed();
+        self.found_secrets(&done.revealed);
+        if done.sight_ended {
+            self.notify(crate::potions::SIGHT_ENDED);
         }
-        // The elixir finds a secret room as surely as a hand on the wall.
-        for &door in &done.revealed {
+    }
+
+    /// The secret doors at `doors` have just been shown to the player, by an
+    /// elixir or an altar's bell: each room is found as surely as by a hand
+    /// on the wall.
+    pub(crate) fn found_secrets(&mut self, doors: &[(u32, u32)]) {
+        if doors.is_empty() {
+            return;
+        }
+        self.mesh_dirty = true;
+        self.combat.ground_changed();
+        for &door in doors {
             self.glimmer(door);
             self.award(Deed::FoundSecretRoom, ELIXIR_KEY ^ self.deeds);
             self.deeds += 1;
-        }
-        if done.sight_ended {
-            self.notify(crate::potions::SIGHT_ENDED);
         }
     }
 
@@ -1057,6 +1071,7 @@ impl World {
         self.town = None;
         self.portal = None;
         self.dealing = None;
+        self.bargain = None;
         self.deeds = 0;
         self.doors = crate::doors::Doors::default();
         // The town is the same on every run, torches and all.
@@ -1459,6 +1474,7 @@ impl World {
             && !self.character_open
             && !self.map_showing()
             && self.dealing.is_none()
+            && self.bargain.is_none()
         {
             self.open_pause();
             return;
@@ -1470,6 +1486,10 @@ impl World {
         if self.phase == Phase::Playing {
             if self.dealing.is_some() {
                 self.tick_dealing(input, dt);
+                return;
+            }
+            if self.bargain.is_some() {
+                self.tick_bargain(input, dt);
                 return;
             }
             // A screen opened this tick does not see the tick: the same key
@@ -1895,6 +1915,8 @@ impl World {
             }
         }
 
+        self.draw_bargain(ui);
+
         if let Phase::Dead { t } = self.phase {
             ui.at_least(hud::LEAST, |ui| self.draw_death(ui, t));
         }
@@ -1908,7 +1930,10 @@ impl World {
     /// What lies over the view in play: the HUD and the map.
     fn draw_hud(&self, ui: &mut Ui) {
         hud::draw_floor_label(ui, &self.floor_label());
-        let screen_up = self.inventory_open || self.character_open || self.dealing.is_some();
+        let screen_up = self.inventory_open
+            || self.character_open
+            || self.dealing.is_some()
+            || self.bargain.is_some();
         let map = match self.map_up {
             _ if !self.map_showing() => MapUp::Off,
             // Under a screen it would show through at the edges.
@@ -2205,7 +2230,7 @@ impl World {
 }
 
 /// How rare something that landed on the floor is, and where it lies.
-type Landed = (items::Rarity, Vec2);
+pub(crate) type Landed = (items::Rarity, Vec2);
 
 /// The rarer of two finds, the first if they are as rare.
 fn finer(a: Option<Landed>, b: Option<Landed>) -> Option<Landed> {
@@ -2219,7 +2244,7 @@ fn finer(a: Option<Landed>, b: Option<Landed>) -> Option<Landed> {
 impl World {
     /// The rng a loot roll on this floor takes, from the `loot_seed` fixed
     /// for its enemy or chest when the floor was populated.
-    fn loot_rng(&self, loot_seed: u64) -> Rng {
+    pub(crate) fn loot_rng(&self, loot_seed: u64) -> Rng {
         Rng::for_floor(self.run.seed, self.run.depth, loot_seed)
     }
 
@@ -2279,14 +2304,19 @@ impl World {
 
     /// [`World::lay`], for what the dungeon gives and not what the player
     /// throws away: hands back the best of it, and where that landed.
-    fn lay_find(&mut self, origin: Vec2, toward: Vec2, items: Vec<Item>) -> Option<Landed> {
+    pub(crate) fn lay_find(
+        &mut self,
+        origin: Vec2,
+        toward: Vec2,
+        items: Vec<Item>,
+    ) -> Option<Landed> {
         let rarities: Vec<items::Rarity> = items.iter().map(|i| i.rarity).collect();
         let spots = self.lay(origin, toward, items);
         rarities.into_iter().zip(spots).map(Some).fold(None, finer)
     }
 
     /// Plays the landing of the best find of a tick, if it is a rare one.
-    fn hear_drop(&mut self, best: Option<Landed>) {
+    pub(crate) fn hear_drop(&mut self, best: Option<Landed>) {
         let me = crate::sound::Listener::of(&self.player);
         if let Some((rarity, pos)) = best
             && let Some(cue) = crate::sound::drop_cue(rarity, pos, me.pos)
@@ -2352,9 +2382,6 @@ impl World {
             altars.map(|a| (a.pos, combat::ALTAR_RADIUS)),
         )
     }
-
-    // STAND-IN: the bargain screen's.
-    fn approach_altar(&mut self, _i: usize) {}
 
     /// Stands an altar before the player, facing them and in their reach,
     /// for a picture or a trial (`--altar`), on a floor that has none.
@@ -2868,6 +2895,7 @@ impl engine::Game for World {
             || self.character_open
             || self.pause.open
             || self.dealing.is_some()
+            || self.bargain.is_some()
             || self.session.menu.is_some()
     }
 

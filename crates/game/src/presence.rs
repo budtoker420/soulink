@@ -77,6 +77,8 @@ pub enum Doing {
         dealing: Option<Role>,
         who: Who,
     },
+    /// At an altar, its bargain before them.
+    Bargaining { who: Who },
     /// Fallen, at `at`: the death screen is up.
     Dead { at: Where, who: Who },
 }
@@ -109,6 +111,9 @@ impl Doing {
         };
         if matches!(world.phase, Phase::Dead { .. }) {
             return Self::Dead { at, who };
+        }
+        if world.bargain.is_some() {
+            return Self::Bargaining { who };
         }
         let dealing = match at {
             Where::Town => world.dealing,
@@ -146,6 +151,7 @@ impl Doing {
                 at: Where::Floor { layer, floor, kind },
                 ..
             } => floor_words(layer, floor, kind),
+            Self::Bargaining { .. } => "Weighing an altar's bargain".to_string(),
             Self::Dead {
                 at: Where::Town, ..
             } => format!("Died in {}", town::NAME),
@@ -160,7 +166,7 @@ impl Doing {
     pub fn state(self) -> String {
         match self {
             Self::Choosing(_) => String::new(),
-            Self::Playing { who, .. } | Self::Dead { who, .. } => {
+            Self::Playing { who, .. } | Self::Bargaining { who } | Self::Dead { who, .. } => {
                 let the_trait = who
                     .run_trait
                     .map_or(String::new(), |t| format!("{} ", t.name()));
@@ -178,7 +184,7 @@ impl Doing {
     pub fn picture(self) -> String {
         match self {
             Self::Choosing(_) => String::new(),
-            Self::Playing { who, .. } | Self::Dead { who, .. } => {
+            Self::Playing { who, .. } | Self::Bargaining { who } | Self::Dead { who, .. } => {
                 format!("{PICTURES}/{}.png?v={PICTURES_SUM}", who.class.def().key)
             }
         }
@@ -501,6 +507,7 @@ mod tests {
                     floor: u32::MAX,
                     kind: Kind::SubBoss,
                 });
+                all.push(Doing::Bargaining { who });
                 for at in places {
                     all.push(Doing::Dead { at, who });
                     for dealing in [None, Some(Role::Merchant), Some(Role::Trainer)] {

@@ -8,7 +8,7 @@
 use engine::{InputState, MouseButton};
 
 use crate::{
-    character_ui, inventory_ui,
+    altar_ui, character_ui, inventory_ui,
     items::{Class, WeaponKind},
     map_ui::MapUp,
     menu::Menu,
@@ -34,6 +34,7 @@ enum Screen {
     /// Across the counter from whoever sells.
     Counter,
     Trainer,
+    Altar,
     Pause,
     Characters,
     Leaderboard,
@@ -67,6 +68,7 @@ enum On {
     Race(Race, usize),
     Class(Class, Option<Trait>, Option<WeaponKind>),
     Row(settings_ui::Row),
+    Plate(altar_ui::Answer),
 }
 
 /// Where the screens stand at one moment.
@@ -97,6 +99,8 @@ fn cue(before: &Touch, after: &Touch, clicked: bool) -> Option<Cue> {
             })
         };
         return match (before.screen, after.screen) {
+            // The altar has spoken for itself (see [`crate::sound::use_cue`]).
+            (None, Some(Screen::Altar)) => None,
             (None, Some(s)) if s.is_opened() => own(SoundId::PackOpen, s),
             (Some(s), None) if s.is_opened() => own(SoundId::PackClose, s),
             _ => press,
@@ -187,6 +191,13 @@ impl World {
             }
             None => {}
         }
+        if self.bargain.is_some() {
+            return on(
+                Screen::Altar,
+                None,
+                self.altar_card.hovered().map(On::Plate),
+            );
+        }
         if self.inventory_open {
             let s = &self.screen;
             let pointed = s.hovered().map(On::Cell);
@@ -255,6 +266,18 @@ mod tests {
         let mut input = InputState::default();
         input.key(key, true);
         heard(world, &input)
+    }
+
+    #[test]
+    fn an_altars_card_adds_nothing_to_the_toll_it_comes_up_with() {
+        let mut world = World::new(Run::new(2));
+        world.combat.enemies.clear();
+        world.ground.clear();
+        world.combat.altars.clear();
+        assert!(world.stand_altar());
+        assert_eq!(press(&mut world, crate::world::USE_KEY), None);
+        assert_eq!(world.bargain, Some(0));
+        assert_eq!(press(&mut world, KeyCode::Escape), Some(SoundId::UiPress));
     }
 
     #[test]

@@ -4,10 +4,10 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 
-use crate::{race_ui, races::Race, relics::Relic, tabs::Tab};
+use crate::{altars::Bargain, race_ui, races::Race, relics::Relic, tabs::Tab};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--page <stats|perks|bonuses>] [--loot] [--altar] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--relic <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--name <name>] [--race <name>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--map-side] [--settings] [--lines <n>] [--race-select] [--class-select] [--saves] [--leaderboard] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--page <stats|perks|bonuses>] [--loot] [--altar] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--relic <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--name <name>] [--race <name>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--bargain <name>] [--map-screen] [--map-side] [--settings] [--lines <n>] [--race-select] [--class-select] [--saves] [--leaderboard] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -135,6 +135,10 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         one of each rarity among them
   --explored            start with the floor already explored, so the map
                         is filled in
+  --bargain <name>      with --screenshot: picture the card of an altar that
+                        offers this bargain: flesh, breath, relic, mark,
+                        lure, exchange, purse or bell (a relic only from
+                        floor 3)
   --map-screen          with --screenshot: picture the full map open
   --map-side            with --screenshot: picture the side map up, laid over
                         the right of the view
@@ -306,6 +310,8 @@ pub struct Options {
     /// The skill slot to press before the picture is taken.
     pub use_skill: Option<usize>,
     pub explored: bool,
+    /// The bargain to picture an altar's card with.
+    pub bargain: Option<Bargain>,
     pub map_screen: bool,
     /// Picture the side map up.
     pub map_side: bool,
@@ -428,6 +434,13 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--jeweller" => opts.jeweller = true,
             "--valuables" => opts.valuables = true,
             "--explored" => opts.explored = true,
+            "--bargain" => {
+                let v = value("--bargain")?;
+                opts.bargain = Some(Bargain::from_key(&v).with_context(|| {
+                    let keys = Bargain::ALL.map(|b| b.def().key);
+                    format!("--bargain: {v:?} is not {}", one_of(&keys))
+                })?);
+            }
             "--map-screen" => opts.map_screen = true,
             "--map-side" => opts.map_side = true,
             "--settings" => opts.settings = true,
@@ -654,6 +667,14 @@ mod tests {
         assert!(p(&["--map-side"]).unwrap().map_side && !o.map_side);
         assert!(USAGE.contains("\n  --map-side ") && USAGE.contains("[--map-side]"));
         assert!(USAGE.contains("\n  --explored ") && USAGE.contains("\n  --map-screen "));
+        assert_eq!(o.bargain, None);
+        for bargain in Bargain::ALL {
+            let key = bargain.def().key;
+            assert_eq!(p(&["--bargain", key]).unwrap().bargain, Some(bargain));
+            assert!(USAGE.contains(key), "{key}");
+        }
+        assert!(p(&["--bargain"]).is_err() && p(&["--bargain", "soul"]).is_err());
+        assert!(USAGE.contains("\n  --bargain <name> ") && USAGE.contains("[--bargain <name>]"));
         assert_eq!(p(&["--xp", "383"]).unwrap().xp, Some(383));
         assert_eq!(p(&[]).unwrap().xp, None);
         assert!(USAGE.contains("\n  --xp <n> ") && USAGE.contains("[--xp <n>]"));

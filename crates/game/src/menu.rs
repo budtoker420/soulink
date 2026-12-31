@@ -211,7 +211,7 @@ pub(crate) fn played_elsewhere(who: &str) -> String {
 
 impl World {
     /// The town with nobody's run in it: what stands behind the screens.
-    fn backdrop() -> World {
+    pub(crate) fn backdrop() -> World {
         let mut world = World::with_class(Run::at_depth(0, 1), Class::ALL[0]);
         world.enter_town(1);
         world

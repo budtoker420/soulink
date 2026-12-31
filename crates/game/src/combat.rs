@@ -4594,6 +4594,37 @@ impl Combat {
         self.crew.ground_changed();
     }
 
+    /// Every enemy on the floor that can come to the player does, whether or
+    /// not it could have seen or heard them. As with a cry
+    /// ([`Combat::raise_alarms`]), one lying in wait keeps still, one lost in
+    /// smoke hears nothing, and a boss heeds nobody out of its room; and one
+    /// with no way to the player stays where it is shut in.
+    pub fn rouse_everyone(
+        &mut self,
+        grid: &impl TileGrid,
+        player_pos: Vec2,
+        events: &mut Vec<Event>,
+    ) {
+        let (blocked, wary) = (self.blocked(), self.wary_of());
+        let origin = tile_of(player_pos);
+        self.flow.lead_to(grid, &blocked, &wary, origin);
+        let deaf = self.lair.is_some_and(|lair| !lair.holds(player_pos));
+        for e in &mut self.enemies {
+            if e.mind != Mind::Idle || e.lost > 0.0 || e.disguised() || (deaf && e.kind.is_boss()) {
+                continue;
+            }
+            let shut_in = self.flow.next_step(&[], e.pos, e.stats.radius).is_none();
+            if shut_in && !line_of_sight(grid, e.pos, player_pos) {
+                continue;
+            }
+            e.rouse();
+            events.push(Event::EnemyNoticed {
+                kind: e.kind,
+                pos: e.pos,
+            });
+        }
+    }
+
     /// The fight on this floor is over, the player gone from it (fallen,
     /// and not for good: see [`crate::revive`]): every enemy still up
     /// forgets them and waits where it stands as one that never noticed

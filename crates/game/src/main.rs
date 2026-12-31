@@ -11,6 +11,7 @@
 
 mod actors;
 mod allies;
+mod altar_ui;
 mod altars;
 mod anim;
 mod barter;
@@ -622,6 +623,13 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
             }
             if opts.map_screen {
                 world.open_full_map();
+            }
+            if let Some(bargain) = opts.bargain
+                && !world.picture_bargain(bargain)
+            {
+                anyhow::bail!(
+                    "--bargain: no altar here offers that to this character, or there is no room for one"
+                );
             }
             if opts.settings {
                 world.open_pause();

@@ -189,6 +189,7 @@ impl World {
         self.character_open = false;
         self.map_up = crate::map_ui::MapUp::Off;
         self.dealing = None;
+        self.bargain = None;
         self.rest_hold = None;
         self.travel = Travel::default();
         self.flashes.clear();
