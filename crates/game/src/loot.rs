@@ -795,8 +795,14 @@ impl<'a> Smith<'a> {
     }
 
     /// Something for the back, leaning towards what the class wears there.
+    /// No quiver for one who may take up no bow.
     fn back_piece(&mut self, rarity: Rarity) -> Item {
-        let kind = self.lean(class_backs(self.class), &BackKind::ALL);
+        let all: &[BackKind] = if self.armed {
+            &BackKind::ALL
+        } else {
+            &[BackKind::Cloak]
+        };
+        let kind = self.lean(class_backs(self.class), all);
         self.back(kind, rarity)
     }
 
@@ -2703,6 +2709,24 @@ mod tests {
         let ironfist = Wearer::picked(Class::Monk, Some(Trait::Ironfist), None);
         assert!(Modifier::BareHands.suits(ironfist) && Modifier::BareHands.suits(Class::Monk));
         assert!(!Modifier::BareHands.suits(Class::Barbarian));
+        // And nothing on what they wear for a weapon they may not take up.
+        let mut rng = Rng::new(9);
+        let mut ids = ItemIds::new();
+        let mut smith = Smith::new(&mut rng, &mut ids, ironfist, 5);
+        for _ in 0..4_000 {
+            let it = smith.gear(Rarity::Legendary);
+            if matches!(it.kind, ItemKind::Weapon { .. }) {
+                continue;
+            }
+            let listed = it.modifiers.iter().filter(|m| m.kind.works_for(ironfist));
+            assert_eq!(listed.count(), it.modifiers.len(), "{it:?}");
+            use Modifier::{CastSpeed, Poison, RangedDamage, SpellPower};
+            let dead = [RangedDamage, SpellPower, CastSpeed, Poison];
+            assert!(
+                !it.modifiers.iter().any(|m| dead.contains(&m.kind)),
+                "{it:?}"
+            );
+        }
         // A pick opens what pays it off, and only once it is trained.
         let mut ch = Character::new("Test", Class::Ranger);
         ch.race = crate::races::Race::Elf;

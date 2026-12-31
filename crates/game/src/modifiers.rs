@@ -426,7 +426,11 @@ impl Modifier {
             Self::Companions => who.companions,
             Self::Coin => who.coin,
             Self::MaxMana | Self::ManaRegen => who.kin().def().spends_mana,
-            Self::Poison => who.kin() != Class::Mage || who.makes.ails,
+            // By a passive, or by Rending on a weapon.
+            Self::Poison => who.makes.ails || who.armed && who.kin() != Class::Mage,
+            // Another way to fight is a weapon away, for one who may take it
+            // up.
+            Self::RangedDamage | Self::SpellPower | Self::CastSpeed => who.armed,
             _ => true,
         }
     }
