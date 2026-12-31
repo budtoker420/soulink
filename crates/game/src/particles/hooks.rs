@@ -263,7 +263,7 @@ impl Particles {
                 } => {
                     let radius = kind.burrow().map_or(0.5, |b| b.radius);
                     let hard = if feat == Feat::Erupt { 1.0 } else { 0.4 };
-                    self.burst(Effect::Chip, over(pos, 0.1), 2.2 * Vec3::Y, 5.0 * hard);
+                    self.burst(Effect::Chip, over(pos, 0.1), Vec3::Y, 5.0 * hard);
                     self.burst(Effect::Dust, over(pos, 0.15), Vec3::Y, 3.0 * hard);
                     self.round(Effect::Grit, pos, 0.45 * radius, 0.25, hard);
                     self.round(Effect::Chip, pos, 0.5 * radius, 0.08, hard);
@@ -704,14 +704,16 @@ impl World {
             }
         }
         for e in &self.combat.under {
-            let (rate, radius) = match (e.erupting(), e.kind.burrow()) {
-                (Some(p), Some(b)) => (HEAVES + (BREAKS - HEAVES) * p, b.radius),
-                _ => (HEAVES, 0.3),
+            // Thrown up higher as it comes: it is under the player's own feet
+            // then, and nobody looking straight ahead sees those.
+            let (rate, radius, high) = match (e.erupting(), e.kind.burrow()) {
+                (Some(p), Some(b)) => (HEAVES + (BREAKS - HEAVES) * p, b.radius, 0.45 * p),
+                _ => (HEAVES, 0.3, 0.0),
             };
             if near(e.pos) && out.due(rate, dt) {
                 let far = radius * out.between(0.0, 1.0).sqrt();
                 let way = Vec2::from_angle(out.between(0.0, std::f32::consts::TAU));
-                let at = over(e.pos + way * far, 0.1);
+                let at = over(e.pos + way * far, 0.1 + out.between(0.0, high));
                 out.burst(Effect::Dust, at, Vec3::Y, 0.5);
                 out.burst(Effect::Chip, at, Vec3::Y, 0.3);
             }
