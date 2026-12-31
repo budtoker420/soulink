@@ -92,7 +92,7 @@ impl Relic {
                 name: "Homeward Longbow",
                 key: "homeward",
                 made: Made::Weapon(Form::Longbow),
-                rule: "Arrows fly back to you, striking again on the way for a fifth",
+                rule: "Arrows fly back to you, hitting again for a fifth of the damage",
                 catch: "It draws 20% slower",
                 effects: &[Effect::RangedSpeed(-0.2)],
                 rules: &[],
