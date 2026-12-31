@@ -1951,8 +1951,8 @@ once, and leaves the character stronger for some minutes after.
   its worth for a valuable and a fifth for a ring, an amulet or a trinket,
   a little under the jeweller, and an eighth for anything else. Its goods
   are made afresh for each visit as the merchant's are: three to five
-  health potions, now and then a mana potion, a sight elixir one visit in
-  two, two or three smoke bombs, two or three venom vials, one or two each
+  health potions, now and then a mana potion, a sight elixir,
+  two or three smoke bombs, two or three venom vials, one or two each
   of two of the five consumables for every class (above), a torch, a
   lantern, and twelve to twenty pieces of gear by the layer below: two
   weapons, a shield, a cloak, three pieces of armour, a ring, an amulet and

@@ -47,10 +47,10 @@ pub const MERCHANT_REFUSES: &str = "\"Closed. For you, always. Do mind the step.
 pub const JEWELLER_REFUSES: &str = "\"I know those hands, dear. Off the glass.\"";
 
 /// The trader's goods, rolled from `rng` and made for `depth`: potions, a
-/// torch and a lantern (nobody else will sell a Thief one), smoke bombs and
-/// venom vials, two or three of each, and one or two each of two of the
-/// [`FOR_ANYONE`]; then [`PIECES`] pieces of gear for
-/// the class, [`UNKNOWN`] of them unidentified: two weapons, an off-hand
+/// sight elixir, a torch and a lantern (nobody else will sell a Thief one),
+/// smoke bombs and venom vials, two or three of each, and one or two each of
+/// two of the [`FOR_ANYONE`]; then [`PIECES`] pieces of gear for the class,
+/// [`UNKNOWN`] of them unidentified: two weapons, an off-hand
 /// piece, a cloak, three pieces of armour, a ring, an amulet and a trinket;
 /// then two more pieces, all identified, and two more again for each layer
 /// down to the fifth. The identified ones are as rare as the merchant's
@@ -68,9 +68,10 @@ pub fn laid_out(rng: &mut Rng, depth: u32, who: Wearer, ids: &mut ItemIds) -> St
     if smith.rng.chance(0.3) {
         items.push(smith.mana_potion());
     }
-    if smith.rng.chance(0.5) {
-        items.push(smith.sight_elixir());
-    }
+    // Always one. The roll it once hung on is still drawn, so the rest of the
+    // goods come out as they did.
+    let _ = smith.rng.chance(0.5);
+    items.push(smith.sight_elixir());
     for _ in 0..smith.rng.int(2, 3) {
         items.push(smith.smoke_bomb());
     }
@@ -263,6 +264,7 @@ mod tests {
                     count(&|i| matches!(i.kind, ItemKind::Consumable(what) if c(what)))
                 };
                 assert!((3..=5).contains(&of(|c| matches!(c, Consumable::HealthPotion(_)))));
+                assert_eq!(of(|c| c == Consumable::SightElixir), 1);
                 assert!((2..=3).contains(&of(|c| c == Consumable::SmokeBomb)));
                 assert!((2..=3).contains(&of(|c| c == Consumable::VenomVial)));
                 // One or two each of two of the five for anyone.
