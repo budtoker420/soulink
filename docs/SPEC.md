@@ -1127,8 +1127,9 @@ once, and leaves the character stronger for some minutes after.
   | The Burning Deep | 19 | 5 | 16 | 20 | 6 | 3 | 16 | 4 | 3 | 4 | 4 |
 
 - **The Bloat.** A corpse swollen with gas, the fourth ordinary kind: slow,
-  fat and sturdy, bare-handed, with one heavy slow slam; it neither charges
-  nor springs aside. Slain, it swells for a moment and bursts, hurting
+  fat and sturdy, bare-handed, its gut split and laced up again and lit from
+  within, one arm swollen to a club and the other bare bone. It neither
+  charges nor springs aside. Slain, it swells for a moment and bursts, hurting
   everything near it that it can see, the player and other enemies alike.
   **(proposed)** Its numbers, on the first floor: 85 health, a blow of 24
   (windup 0.6 s, recovery 1 s, reach 0.5, half-arc 60 degrees), poise 30,
@@ -2890,7 +2891,8 @@ once, and leaves the character stronger for some minutes after.
   another far down in the chest, the whole of it fluttering some fifty times
   a second where it is loudest, which an ear takes for a threat. They draw
   breath, open slowly and hold, all but the Broodmother, who screeches at
-  once. The Guardian has no throat and is all mass and grinding stone; the
+  once. The Guardian has no throat and is all mass and grinding stone, nor
+  has the Slag Golem, which is a furnace's bellows, grate and iron; the
   Abbot is a choir of the dead and never roars. A
   sub-boss seeing the player is 3 dB over anything ordinary doing the same
   and a boss 5, and what they do before a plain blow is 1 dB over any lesser
