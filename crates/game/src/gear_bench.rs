@@ -33,6 +33,7 @@ use crate::{
     loot::{Smith, class_backs, class_off_hand},
     modifiers::{Modification, Modifier, balance},
     player,
+    poison::OILED_HITS,
     potions::{self, Effects},
     rng::Rng,
     run::Run,
@@ -139,6 +140,19 @@ fn fighter(ch: &Character) -> Fighter {
 /// (whoever shoots or casts has no guard, and takes those), uses both skills
 /// whenever there is a use for them and drinks at [`LOW`] health.
 fn fight(ch: &Character, scene: Scene, told: Option<Enchant>, seed: u64, depth: u32) -> Tally {
+    fight_oiled(ch, scene, told, seed, depth, 0)
+}
+
+/// [`fight`] with `oils` flasks of Barbed Oil, each run along the weapon as
+/// the last is spent.
+fn fight_oiled(
+    ch: &Character,
+    scene: Scene,
+    told: Option<Enchant>,
+    seed: u64,
+    depth: u32,
+    mut oils: u32,
+) -> Tally {
     let side = if scene == Scene::Hunt { 36 } else { 17 };
     let wall = "#".repeat(side);
     let floor = format!("#{}#", ".".repeat(side - 2));
@@ -164,6 +178,9 @@ fn fight(ch: &Character, scene: Scene, told: Option<Enchant>, seed: u64, depth: 
     let mut living_ticks = 0.0f32;
     let mut breath = false;
     for tick in 0..ticks {
+        if c.fighter.oiled == 0 && oils > 0 {
+            (c.fighter.oiled, oils) = (OILED_HITS, oils - 1);
+        }
         let alive = c.enemies.iter().filter(|e| e.is_alive()).count();
         let (most, elites) = match scene {
             Scene::Elites => (2, 1.0),
@@ -718,6 +735,41 @@ fn what_each_line_is_worth_table() {
             print!("\t{:.2}", mean(x, what));
         }
         println!();
+    }
+}
+
+/// What Barbed Oil is worth to a Barbarian with Butcher, which heals on every
+/// bleeding kill, and to one without: a flask a minute, and never without.
+#[test]
+#[ignore = "prints what Barbed Oil is worth beside Butcher; run it by name with --ignored --nocapture"]
+fn what_oil_is_worth_beside_butcher_table() {
+    let cases = cases();
+    let barbarian = cases.iter().position(|c| c.name == "Barbarian").unwrap();
+    let kits = &kits(&cases[barbarian..=barbarian])[0];
+    let n = fights();
+    println!("\nscene\tbuild\toils\tdealt%\t+-\tlost%\t+-\tdealt/s\tlost\tpotions\tdeaths\tkills");
+    for scene in [Scene::Siege, Scene::Hunt, Scene::Elites] {
+        for build in [Build::Plain, Build::One("butcher")] {
+            let fought = |oils: u32| {
+                spread(n, |i| {
+                    let ch = trained(kits[i % KITS as usize].clone(), build);
+                    fight_oiled(&ch, scene, None, i as u64 + 1, DEPTH, oils)
+                })
+            };
+            let dry = fought(0);
+            for (name, x) in [
+                ("none", dry.clone()),
+                ("one", fought(1)),
+                ("always", fought(u32::MAX)),
+            ] {
+                let ((dealt, a), (lost, b)) = (more(&x, &dry, DEALT), more(&x, &dry, LOST));
+                print!("{scene:?}\t{build:?}\t{name}\t{dealt:.1}\t{a:.1}\t{lost:.1}\t{b:.1}");
+                for what in 0..5 {
+                    print!("\t{:.2}", mean(&x, what));
+                }
+                println!();
+            }
+        }
     }
 }
 
