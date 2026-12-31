@@ -413,20 +413,25 @@ impl World {
             Some(items::ItemKind::Consumable(what)) => Some(what),
             _ => None,
         };
-        let stone = what == Some(items::Consumable::Waystone);
-        let bomb = what == Some(items::Consumable::SmokeBomb);
-        let drink = if stone {
-            self.set_waystone(place)
-        } else if bomb {
-            self.throw_smoke(place)
-        } else {
-            crate::potions::drink_from(
+        use items::Consumable as C;
+        let drink = match what {
+            Some(C::Waystone) => self.set_waystone(place),
+            Some(C::SmokeBomb) => self.throw_smoke(place),
+            Some(C::FrostFlask) => self.throw_frost(place),
+            Some(C::BlackCandle) => self.light_candle(place),
+            Some(C::FloorChart) => self.read_chart(place),
+            _ => crate::potions::drink_from(
                 place,
                 &mut self.character,
                 &mut self.combat.fighter,
                 &mut self.effects,
-            )
+            ),
         };
+        // What makes a sound of its own as it is used.
+        let own_sound = matches!(
+            what,
+            Some(C::Waystone | C::SmokeBomb | C::FrostFlask | C::BlackCandle | C::FloorChart)
+        );
         if let (crate::potions::Drink::Drank(_), Some(what)) = (&drink, what) {
             self.drunk(what);
             // Seen and heard with the next tick of the fight, which may be
@@ -439,7 +444,7 @@ impl World {
         }
         // A stone set down is heard as its portal tearing open, not as a
         // swallow, and a bomb as itself.
-        let swallowed = !((stone || bomb) && matches!(drink, crate::potions::Drink::Drank(_)));
+        let swallowed = !(own_sound && matches!(drink, crate::potions::Drink::Drank(_)));
         if swallowed && let Some(cue) = crate::sound::drink_cue(&drink) {
             let me = crate::sound::Listener::of(&self.player);
             self.sfx.play(cue, me, false);
@@ -452,6 +457,21 @@ impl World {
             }
         }
         drink
+    }
+
+    /// STAND-IN: the frost flask's.
+    fn throw_frost(&mut self, _place: items::Place) -> crate::potions::Drink {
+        crate::potions::Drink::Refused("It does nothing yet")
+    }
+
+    /// STAND-IN: the black candle's.
+    fn light_candle(&mut self, _place: items::Place) -> crate::potions::Drink {
+        crate::potions::Drink::Refused("It does nothing yet")
+    }
+
+    /// STAND-IN: the floor chart's.
+    fn read_chart(&mut self, _place: items::Place) -> crate::potions::Drink {
+        crate::potions::Drink::Refused("It does nothing yet")
     }
 
     /// Bursts the smoke bomb at `place` where the player stands (see

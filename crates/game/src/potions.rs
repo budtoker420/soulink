@@ -235,6 +235,14 @@ pub fn drink(
                 "{name}  your next {COATED_HITS} hits poison harder"
             ))
         }
+        // STAND-IN: the tonic's.
+        Consumable::FightersTonic => Err("It does nothing yet"),
+        // STAND-IN: the oil's.
+        Consumable::BarbedOil => Err("It does nothing yet"),
+        // As for the smoke bomb: each is the world's to see to.
+        Consumable::FrostFlask => Err("A frost flask is thrown, not drunk"),
+        Consumable::BlackCandle => Err("A black candle is lit, not drunk"),
+        Consumable::FloorChart => Err("A floor chart is read, not drunk"),
     };
     if drunk.is_ok() && braces(what, fighter) {
         // Of their health and not of the potion's amount, so it is worth as

@@ -1445,6 +1445,10 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 out.push(Cue::new(SoundId::ClaySmash).at(pos).gain(0.6).rate(1.15));
                 out.push(Cue::new(SoundId::BurstBloat).at(pos).gain(0.35).rate(0.7));
             }
+            // STAND-IN: the frost flask's burst.
+            Event::FrostBurst { pos } => {
+                out.push(Cue::new(SoundId::ClaySmash).at(pos).gain(0.6).rate(1.3));
+            }
             Event::OutOfMana => out.push(Cue::new(SoundId::Fizzle)),
             // The blow coming down: a whoosh paced to be loudest as it
             // arrives, the time each kind's blow takes from here.
@@ -1839,9 +1843,13 @@ fn made_of(item: &Item) -> (SoundId, f32) {
             Consumable::HealthPotion(_)
             | Consumable::ManaPotion(_)
             | Consumable::SightElixir
-            | Consumable::VenomVial => HandleGlass,
+            | Consumable::VenomVial
+            | Consumable::FightersTonic
+            | Consumable::FrostFlask
+            | Consumable::BarbedOil => HandleGlass,
             Consumable::Waystone => HandleWood,
-            Consumable::SmokeBomb => HandleLeather,
+            Consumable::SmokeBomb | Consumable::BlackCandle => HandleLeather,
+            Consumable::FloorChart => HandleCloth,
         },
     };
     (id, 1.0)
@@ -5393,6 +5401,7 @@ mod tests {
             }),
             PoisonBit: kinds.map(|kind| Event::PoisonBit { kind, pos }),
             SmokeBurst: [Event::SmokeBurst { pos }],
+            FrostBurst: [Event::FrostBurst { pos }],
             EnemyDied: kinds.into_iter().flat_map(|kind| {
                 [false, true].map(|elite| Event::EnemyDied {
                     kind,

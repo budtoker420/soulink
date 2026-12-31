@@ -405,6 +405,10 @@ impl Particles {
                     self.round(Effect::Gunsmoke, pos, 0.7, 0.25, 1.5);
                     self.round(Effect::Gunsmoke, pos, 1.3, 0.7, 1.0);
                 }
+                // STAND-IN: the frost flask's burst.
+                Event::FrostBurst { pos } => {
+                    self.round(Effect::Dust, pos, 0.7, 0.25, 1.0);
+                }
                 // A gob of fire bursting over the floor: live scraps thrown
                 // up out of it, and the char it leaves lying all over what
                 // it has set alight.
@@ -707,9 +711,15 @@ impl World {
             Consumable::ManaPotion(_) => 0x6f9fd0,
             Consumable::SightElixir => magic::SIGHT,
             Consumable::VenomVial => 0x7a9030,
+            Consumable::FightersTonic => 0xc98a3a,
+            Consumable::BarbedOil => 0x7a3a22,
             // Set down, not drunk: its portal has motes of its own. And a
             // bomb has its smoke.
-            Consumable::Waystone | Consumable::SmokeBomb => return,
+            Consumable::Waystone
+            | Consumable::SmokeBomb
+            | Consumable::FrostFlask
+            | Consumable::BlackCandle
+            | Consumable::FloorChart => return,
         };
         let at = over(self.player.pos + self.player.forward() * BEFORE, LOW);
         self.particles

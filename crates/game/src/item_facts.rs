@@ -12,6 +12,7 @@
 
 use crate::{
     combat::{ARROW_COST, Attack, FINISHER_COST, HEAVY_COST, LIGHT_COST, SHIELD_BLOCK, Weapon},
+    frost,
     items::{Attribute, Consumable, Item, ItemKind, LightSource, OffHandKind},
     modifiers::Modifier,
     poison,
@@ -197,7 +198,18 @@ fn effect(item: &Item) -> Vec<String> {
                 out.push("Bosses are not fooled".to_string());
             }
             Consumable::VenomVial => out.push(format!("For {} hits", poison::COATED_HITS)),
-            Consumable::HealthPotion(_) | Consumable::ManaPotion(_) => {}
+            Consumable::FrostFlask => out.push(format!(
+                "Within {:.1} paces, for {:.0}s",
+                frost::REACH,
+                frost::CHILL_TIME
+            )),
+            Consumable::BarbedOil => {
+                out.push(format!("For {} hits, with any weapon", poison::OILED_HITS));
+            }
+            Consumable::BlackCandle => out.push("On the one you look at".to_string()),
+            Consumable::FloorChart => out.push("As far as you could walk".to_string()),
+            Consumable::HealthPotion(_) | Consumable::ManaPotion(_) | Consumable::FightersTonic => {
+            }
         }
         if let Some(class) = what.def().class {
             out.push(format!("Only a {} can use it", class.name()));
@@ -466,6 +478,41 @@ mod tests {
                 Rarity::Common,
                 "Venom vial",
                 "Your poison is twice as strong",
+                false,
+            ),
+            (
+                K::Consumable(Consumable::FightersTonic),
+                Rarity::Common,
+                "Fighter's tonic",
+                "Refills your stamina",
+                false,
+            ),
+            (
+                K::Consumable(Consumable::FrostFlask),
+                Rarity::Common,
+                "Frost flask",
+                "Chills enemies where it bursts",
+                false,
+            ),
+            (
+                K::Consumable(Consumable::BarbedOil),
+                Rarity::Common,
+                "Barbed oil",
+                "Your hits cause bleeding",
+                false,
+            ),
+            (
+                K::Consumable(Consumable::BlackCandle),
+                Rarity::Common,
+                "Black candle",
+                "Puts a Death Mark on an enemy",
+                false,
+            ),
+            (
+                K::Consumable(Consumable::FloorChart),
+                Rarity::Common,
+                "Floor chart",
+                "Maps the floor around you",
                 false,
             ),
             (

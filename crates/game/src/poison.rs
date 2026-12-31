@@ -355,6 +355,8 @@ pub const FESTER: f32 = 3.0;
 pub const COATING: f32 = 2.0;
 /// How many hits a Venom Vial coats a blade for.
 pub const COATED_HITS: u8 = 12;
+/// How many hits a Barbed Oil lasts, each a dose of bleeding.
+pub const OILED_HITS: u8 = 12;
 
 /// Whether `kind` is a light weapon, that a Rogue's oil will run along.
 pub fn light(kind: WeaponKind) -> bool {

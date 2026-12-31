@@ -3003,6 +3003,11 @@ pub(crate) mod tests {
             "waystone",
             "smoke",
             "venom",
+            "tonic",
+            "frost",
+            "oil",
+            "candle",
+            "chart",
         ];
         for (what, words) in Consumable::KINDS.into_iter().zip(written) {
             let it = Item {

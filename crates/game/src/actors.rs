@@ -807,6 +807,11 @@ pub fn ground_model(item: &Item) -> Model {
             Consumable::Waystone => Model::Waystone,
             Consumable::SmokeBomb => Model::SmokeBomb,
             Consumable::VenomVial => Model::VenomVial,
+            Consumable::FightersTonic => Model::FightersTonic,
+            Consumable::FrostFlask => Model::FrostFlask,
+            Consumable::BarbedOil => Model::BarbedOil,
+            Consumable::BlackCandle => Model::BlackCandle,
+            Consumable::FloorChart => Model::FloorChart,
         },
         ItemKind::Valuable(what) => Model::Prize(what),
         ItemKind::Trophy => Model::Trophy(Trophy::of_item(item)),
@@ -1761,6 +1766,11 @@ mod tests {
                 Consumable::Waystone,
                 Consumable::SmokeBomb,
                 Consumable::VenomVial,
+                Consumable::FightersTonic,
+                Consumable::FrostFlask,
+                Consumable::BarbedOil,
+                Consumable::BlackCandle,
+                Consumable::FloorChart,
             ]
             .map(ItemKind::Consumable),
         );

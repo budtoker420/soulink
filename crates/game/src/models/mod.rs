@@ -321,6 +321,11 @@ pub enum Model {
     Dagger,
     SmokeBomb,
     VenomVial,
+    FightersTonic,
+    FrostFlask,
+    BarbedOil,
+    BlackCandle,
+    FloorChart,
     /// One of the townsfolk, for a Thief: a lean figure in an ash-grey
     /// cloak and hood, holding it open on the wares inside. Whole here;
     /// drawn as body and turning head (see [`build_townsfolk`]).
@@ -540,12 +545,17 @@ impl Model {
             | Model::Waystone
             | Model::SmokeBomb
             | Model::VenomVial
+            | Model::FightersTonic
+            | Model::FrostFlask
+            | Model::BarbedOil
+            | Model::BlackCandle
+            | Model::FloorChart
             | Model::Focus => IconView::STOOD,
             _ => IconView::LAID,
         }
     }
 
-    pub const ALL: [Model; 99] = [
+    pub const ALL: [Model; 104] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -632,6 +642,11 @@ impl Model {
         Model::Dagger,
         Model::SmokeBomb,
         Model::VenomVial,
+        Model::FightersTonic,
+        Model::FrostFlask,
+        Model::BarbedOil,
+        Model::BlackCandle,
+        Model::FloorChart,
         Model::Smuggler,
         Model::Wight,
         Model::Imp,
@@ -649,7 +664,7 @@ impl Model {
 
     /// Things that lie on the floor as loot, each built resting on y = 0
     /// around the origin. (Weapons lie on the floor as their held models.)
-    pub const GROUND_ITEMS: [Model; 19] = [
+    pub const GROUND_ITEMS: [Model; 24] = [
         Model::Helm,
         Model::Cuirass,
         Model::Gauntlets,
@@ -669,6 +684,11 @@ impl Model {
         Model::Lantern,
         Model::SmokeBomb,
         Model::VenomVial,
+        Model::FightersTonic,
+        Model::FrostFlask,
+        Model::BarbedOil,
+        Model::BlackCandle,
+        Model::FloorChart,
     ];
 
     pub fn name(self) -> &'static str {
@@ -761,6 +781,11 @@ impl Model {
             Model::Dagger => "dagger",
             Model::SmokeBomb => "smoke-bomb",
             Model::VenomVial => "venom-vial",
+            Model::FightersTonic => "fighters-tonic",
+            Model::FrostFlask => "frost-flask",
+            Model::BarbedOil => "barbed-oil",
+            Model::BlackCandle => "black-candle",
+            Model::FloorChart => "floor-chart",
             Model::Smuggler => "smuggler",
             Model::Wight => "wight",
             Model::Imp => "imp",
@@ -1160,6 +1185,16 @@ pub fn build(model: Model) -> MeshData {
         Model::Dagger => arsenal::daggers::dagger(&mut art),
         Model::SmokeBomb => smoke_bomb(&mut art),
         Model::VenomVial => venom_vial(&mut art),
+        // STAND-IN: fighters-tonic.
+        Model::FightersTonic => venom_vial(&mut art),
+        // STAND-IN: frost-flask.
+        Model::FrostFlask => venom_vial(&mut art),
+        // STAND-IN: barbed-oil.
+        Model::BarbedOil => venom_vial(&mut art),
+        // STAND-IN: black-candle.
+        Model::BlackCandle => venom_vial(&mut art),
+        // STAND-IN: floor-chart.
+        Model::FloorChart => venom_vial(&mut art),
         Model::Smuggler => smuggler::smuggler(&mut art),
         Model::Wight => wight(&mut art),
         Model::Imp => imp(&mut art),

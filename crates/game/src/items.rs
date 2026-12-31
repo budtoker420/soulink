@@ -535,6 +535,18 @@ pub enum Consumable {
     /// Makes a Rogue's poison stronger for a number of hits (see
     /// [`crate::poison`]). Not drunk: run along the blade.
     VenomVial,
+    /// Refills stamina.
+    FightersTonic,
+    /// Chills every enemy where it bursts (see [`crate::frost`]). Not drunk:
+    /// thrown.
+    FrostFlask,
+    /// Makes a number of hits with any weapon cause bleeding (see
+    /// [`crate::poison`]). Not drunk: run along the weapon.
+    BarbedOil,
+    /// Puts a Death Mark on the enemy looked at. Not drunk: lit.
+    BlackCandle,
+    /// Maps what of the floor can be walked to. Not drunk: read.
+    FloorChart,
 }
 
 /// Everything that is one kind of consumable's own, in one place: what it
@@ -561,13 +573,18 @@ pub struct ConsumableDef {
 
 impl Consumable {
     /// Every kind, in declaration order, a potion holding nothing.
-    pub const KINDS: [Consumable; 6] = [
+    pub const KINDS: [Consumable; 11] = [
         Consumable::HealthPotion(0),
         Consumable::ManaPotion(0),
         Consumable::SightElixir,
         Consumable::Waystone,
         Consumable::SmokeBomb,
         Consumable::VenomVial,
+        Consumable::FightersTonic,
+        Consumable::FrostFlask,
+        Consumable::BarbedOil,
+        Consumable::BlackCandle,
+        Consumable::FloorChart,
     ];
 
     /// Its kind's row (see [`ConsumableDef`]).
@@ -625,6 +642,43 @@ impl Consumable {
                 summary: |_| "Venom vial  your poison is twice as strong".to_string(),
                 class: Some(Class::Rogue),
             },
+            // Stamina comes back by itself in seconds, so a refill is worth
+            // less than a potion.
+            Self::FightersTonic => &ConsumableDef {
+                name: "Fighter's Tonic",
+                key: "tonic",
+                worth: 10,
+                summary: |_| "Fighter's tonic  refills your stamina".to_string(),
+                class: None,
+            },
+            Self::FrostFlask => &ConsumableDef {
+                name: "Frost Flask",
+                key: "frost",
+                worth: 22,
+                summary: |_| "Frost flask  chills enemies where it bursts".to_string(),
+                class: None,
+            },
+            Self::BarbedOil => &ConsumableDef {
+                name: "Barbed Oil",
+                key: "oil",
+                worth: 20,
+                summary: |_| "Barbed oil  your hits cause bleeding".to_string(),
+                class: None,
+            },
+            Self::BlackCandle => &ConsumableDef {
+                name: "Black Candle",
+                key: "candle",
+                worth: 35,
+                summary: |_| "Black candle  puts a Death Mark on an enemy".to_string(),
+                class: None,
+            },
+            Self::FloorChart => &ConsumableDef {
+                name: "Floor Chart",
+                key: "chart",
+                worth: 35,
+                summary: |_| "Floor chart  maps the floor around you".to_string(),
+                class: None,
+            },
         }
     }
 
@@ -632,7 +686,7 @@ impl Consumable {
     pub fn amount(self) -> Option<u32> {
         match self {
             Self::HealthPotion(n) | Self::ManaPotion(n) => Some(n),
-            Self::SightElixir | Self::Waystone | Self::SmokeBomb | Self::VenomVial => None,
+            _ => None,
         }
     }
 
@@ -641,7 +695,7 @@ impl Consumable {
         match self {
             Self::HealthPotion(_) => Self::HealthPotion(amount),
             Self::ManaPotion(_) => Self::ManaPotion(amount),
-            Self::SightElixir | Self::Waystone | Self::SmokeBomb | Self::VenomVial => self,
+            _ => self,
         }
     }
 
@@ -1704,7 +1758,12 @@ mod tests {
                 Consumable::SightElixir => Some(Consumable::Waystone),
                 Consumable::Waystone => Some(Consumable::SmokeBomb),
                 Consumable::SmokeBomb => Some(Consumable::VenomVial),
-                Consumable::VenomVial => None,
+                Consumable::VenomVial => Some(Consumable::FightersTonic),
+                Consumable::FightersTonic => Some(Consumable::FrostFlask),
+                Consumable::FrostFlask => Some(Consumable::BarbedOil),
+                Consumable::BarbedOil => Some(Consumable::BlackCandle),
+                Consumable::BlackCandle => Some(Consumable::FloorChart),
+                Consumable::FloorChart => None,
             }
         }
         let walked: Vec<Consumable> =

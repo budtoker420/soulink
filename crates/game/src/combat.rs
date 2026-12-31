@@ -3368,6 +3368,10 @@ pub enum Event {
     SmokeBurst {
         pos: Vec2,
     },
+    /// A frost flask burst at `pos` (see [`crate::frost`]).
+    FrostBurst {
+        pos: Vec2,
+    },
     /// An enemy was slain at `pos`. Its loot is rolled from `loot_seed`.
     EnemyDied {
         kind: EnemyKind,
