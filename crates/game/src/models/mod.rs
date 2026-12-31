@@ -41,6 +41,7 @@ mod bone_abbot;
 mod broodmother;
 mod brute;
 mod cave_troll;
+mod cinder_drake;
 mod clutter;
 mod doors;
 mod finery;
@@ -50,17 +51,21 @@ mod flintlock;
 mod furniture;
 mod gaoler;
 mod ghoul;
+mod grub;
 mod imp;
 mod kit;
 mod lights;
 mod loot;
 mod lord;
+mod mimic;
+mod mourner;
 mod portal;
 mod props;
 mod rat;
 mod regalia;
 mod satchel;
 mod skeleton;
+mod slag_golem;
 mod smuggler;
 mod spider;
 mod square;
@@ -94,10 +99,11 @@ pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 pub use self::wight::{SHIELD_AT, SHIELD_HALF};
 use self::{
     armoury::*, blaze::blaze, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*,
-    clutter::*, finery::*, fixtures::*, flasks::*, flintlock::flintlock, furniture::*, gaoler::*,
-    ghoul::*, imp::*, kit::*, lights::*, loot::*, lord::*, portal::*, props::*, rat::*, satchel::*,
-    skeleton::*, spider::*, square::*, tomb_guardian::*, townsfolk::*, treasure::*, weapons::*,
-    wight::*, windows::*,
+    cinder_drake::*, clutter::*, finery::*, fixtures::*, flasks::*, flintlock::flintlock,
+    furniture::*, gaoler::*, ghoul::*, grub::*, imp::*, kit::*, lights::*, loot::*, lord::*,
+    mimic::*, mourner::*, portal::*, props::*, rat::*, satchel::*, skeleton::*, slag_golem::*,
+    spider::*, square::*, tomb_guardian::*, townsfolk::*, treasure::*, weapons::*, wight::*,
+    windows::*,
 };
 
 /// Everything that has a model.
@@ -388,6 +394,16 @@ pub enum Model {
     /// What glows on a piece of [`regalia`], in that piece's own model
     /// space, drawn in the item's rarity colour.
     Glow(Lit),
+    /// A chest with teeth in it.
+    Mimic,
+    /// A dead woman in a mourning veil.
+    Mourner,
+    /// A thing that eats its way through rock.
+    Grub,
+    /// The Burning Deep's sub-boss: a furnace that walks.
+    SlagGolem,
+    /// The Burning Deep's boss: a wyvern.
+    CinderDrake,
 }
 
 /// How a thing is shown: what glows on it and how it is turned to have its
@@ -556,7 +572,7 @@ impl Model {
         }
     }
 
-    pub const ALL: [Model; 104] = [
+    pub const ALL: [Model; 109] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -661,6 +677,11 @@ impl Model {
         Model::PressurePlate,
         Model::DartSlit,
         Model::Dart,
+        Model::Mimic,
+        Model::Mourner,
+        Model::Grub,
+        Model::SlagGolem,
+        Model::CinderDrake,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -800,6 +821,11 @@ impl Model {
             Model::PressurePlate => "pressure-plate",
             Model::DartSlit => "dart-slit",
             Model::Dart => "dart",
+            Model::Mimic => "mimic",
+            Model::Mourner => "mourner",
+            Model::Grub => "grub",
+            Model::SlagGolem => "slag-golem",
+            Model::CinderDrake => "cinder-drake",
             Model::Arm(..)
             | Model::Gear(..)
             | Model::ArmGlow(..)
@@ -1204,6 +1230,11 @@ pub fn build(model: Model) -> MeshData {
         Model::PressurePlate => traps::pressure_plate(&mut art),
         Model::DartSlit => traps::dart_slit(&mut art),
         Model::Dart => traps::dart(&mut art),
+        Model::Mimic => mimic(&mut art),
+        Model::Mourner => mourner(&mut art),
+        Model::Grub => grub(&mut art),
+        Model::SlagGolem => slag_golem(&mut art),
+        Model::CinderDrake => cinder_drake(&mut art),
         Model::Arm(form, _) | Model::ArmGlow(form, _) => arsenal::build(form, &mut art),
         Model::Gear(base, _) | Model::GearGlow(base, _) => match base.def().piece {
             Piece::Armour(_) => wardrobe::build(base, &mut art),
@@ -1409,6 +1440,41 @@ pub const GAOLER_RIG: Rig = Rig {
     elite_gear: Some(gaoler_elite_gear),
 };
 
+pub const MIMIC_RIG: Rig = Rig {
+    model: Model::Mimic,
+    joints: MIMIC,
+    body: mimic,
+    elite_gear: Some(mimic_elite_gear),
+};
+
+pub const MOURNER_RIG: Rig = Rig {
+    model: Model::Mourner,
+    joints: MOURNER,
+    body: mourner,
+    elite_gear: Some(mourner_elite_gear),
+};
+
+pub const GRUB_RIG: Rig = Rig {
+    model: Model::Grub,
+    joints: GRUB,
+    body: grub,
+    elite_gear: Some(grub_elite_gear),
+};
+
+pub const SLAG_GOLEM_RIG: Rig = Rig {
+    model: Model::SlagGolem,
+    joints: SLAG_GOLEM,
+    body: slag_golem,
+    elite_gear: None,
+};
+
+pub const CINDER_DRAKE_RIG: Rig = Rig {
+    model: Model::CinderDrake,
+    joints: CINDER_DRAKE,
+    body: cinder_drake,
+    elite_gear: None,
+};
+
 impl Rig {
     /// Whether its elites wear more than the ordinary model.
     pub fn has_elite_gear(&self) -> bool {
@@ -1435,6 +1501,8 @@ impl Rig {
     pub fn glow_parts(&self) -> Option<[MeshData; part::COUNT]> {
         let glow = match self.model {
             Model::Imp => imp_glow,
+            Model::SlagGolem => slag_golem_glow,
+            Model::CinderDrake => cinder_drake_glow,
             _ => return None,
         };
         let mut art = Art::new(DENSITY);

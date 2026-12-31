@@ -39,6 +39,12 @@ pub const SPIDER_XP: u64 = 6;
 pub const IMP_XP: u64 = 12;
 /// A gaoler.
 pub const GAOLER_XP: u64 = 16;
+/// A mimic: a hard bite out of nowhere, and then a fight.
+pub const MIMIC_XP: u64 = 16;
+/// A mourner: little by herself, and worth killing first.
+pub const MOURNER_XP: u64 = 14;
+/// A grub: half the fight is waiting for it.
+pub const GRUB_XP: u64 = 16;
 /// An elite is worth this many of the ordinary enemy it is a tougher kind of.
 pub const ELITE_XP: u64 = 3;
 /// A sub-boss: "a lot".

@@ -1718,7 +1718,7 @@ fn he_throws_only_at_a_player_who_stands_off_in_plain_sight_and_not_too_often() 
                 }
             )
         });
-        assert_eq!(lobs > 0, kind == EnemyKind::Imp, "{kind:?}");
+        assert_eq!(lobs > 0, kind.lob().is_some(), "{kind:?}");
         assert_eq!(hooks > 0, kind == EnemyKind::Gaoler, "{kind:?}");
     }
 }

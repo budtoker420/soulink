@@ -14,14 +14,19 @@ mod blows;
 mod bosses;
 mod combat;
 mod creatures;
+mod drake;
 mod enchants;
 mod finds;
 mod flasks;
+mod golem;
 mod ground;
+mod grub;
 mod handling;
 mod hurts;
 mod magic;
 mod materials;
+mod mimic;
+mod mourner;
 mod props;
 mod rest;
 mod reward;
@@ -569,10 +574,82 @@ pub enum SoundId {
     ChartOpened,
     /// Oil wiped along a weapon.
     OilWiped,
+    /// A mimic's lid flung open on whoever came too near.
+    NoticeMimic,
+    /// A mimic drawing its lid back to bite.
+    TellMimic,
+    /// A mimic coming apart, wood and all.
+    DeathMimic,
+    /// A shut chest that breathes, hardly to be heard.
+    IdleMimic,
+    /// A mimic crying out at a blow.
+    HurtMimic,
+    /// A mourner's sobbing caught short as she looks up.
+    NoticeMourner,
+    /// A mourner drawing her arm back.
+    TellMourner,
+    /// A mourner's last breath let go.
+    DeathMourner,
+    /// A mourner weeping to herself.
+    IdleMourner,
+    /// A mourner crying out at a blow.
+    HurtMourner,
+    /// A mourner's keening, climbing for as long as it takes her.
+    KeenMourner,
+    /// The keening let go, over all who hear it.
+    KeenLoosed,
+    /// A grub's head coming up.
+    NoticeGrub,
+    /// A grub rearing to bite.
+    TellGrub,
+    /// A grub's length going slack.
+    DeathGrub,
+    /// A grub working its jaws.
+    IdleGrub,
+    /// A grub crying out at a blow.
+    HurtGrub,
+    /// A grub going down through the floor.
+    DiveGrub,
+    /// The floor working where a grub is about to come up.
+    RumbleGrub,
+    /// A grub breaking up out of the floor.
+    EruptGrub,
+    /// A slag golem's grate swinging open on its fire.
+    NoticeGolem,
+    /// A slag golem hauling an arm back.
+    TellGolem,
+    /// A slag golem's fire going out and its iron coming down.
+    DeathGolem,
+    /// A slag golem's bellows.
+    IdleGolem,
+    /// A slag golem ringing at a blow.
+    HurtGolem,
+    /// A slag golem heaving both arms up to bring them down.
+    HeaveGolem,
+    /// A slag golem raking slag out of its own belly.
+    StokeGolem,
+    /// A cinder drake's roar.
+    NoticeDrake,
+    /// A cinder drake drawing its neck back to snap.
+    TellDrake,
+    /// A cinder drake's fall.
+    DeathDrake,
+    /// A cinder drake breathing where it lies.
+    IdleDrake,
+    /// A cinder drake crying out at a blow.
+    HurtDrake,
+    /// A cinder drake's wings cracking open before it swoops.
+    BraceDrake,
+    /// A cinder drake drawing breath, the fire climbing in its throat.
+    InhaleDrake,
+    /// A cinder drake's fire, for as long as the breath lasts.
+    BreathDrake,
+    /// A cinder drake calling imps up out of the fire.
+    CallDrake,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 251] = [
+    pub const ALL: [SoundId; 287] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -824,6 +901,42 @@ impl SoundId {
         SoundId::CandleLit,
         SoundId::ChartOpened,
         SoundId::OilWiped,
+        SoundId::NoticeMimic,
+        SoundId::TellMimic,
+        SoundId::DeathMimic,
+        SoundId::IdleMimic,
+        SoundId::HurtMimic,
+        SoundId::NoticeMourner,
+        SoundId::TellMourner,
+        SoundId::DeathMourner,
+        SoundId::IdleMourner,
+        SoundId::HurtMourner,
+        SoundId::KeenMourner,
+        SoundId::KeenLoosed,
+        SoundId::NoticeGrub,
+        SoundId::TellGrub,
+        SoundId::DeathGrub,
+        SoundId::IdleGrub,
+        SoundId::HurtGrub,
+        SoundId::DiveGrub,
+        SoundId::RumbleGrub,
+        SoundId::EruptGrub,
+        SoundId::NoticeGolem,
+        SoundId::TellGolem,
+        SoundId::DeathGolem,
+        SoundId::IdleGolem,
+        SoundId::HurtGolem,
+        SoundId::HeaveGolem,
+        SoundId::StokeGolem,
+        SoundId::NoticeDrake,
+        SoundId::TellDrake,
+        SoundId::DeathDrake,
+        SoundId::IdleDrake,
+        SoundId::HurtDrake,
+        SoundId::BraceDrake,
+        SoundId::InhaleDrake,
+        SoundId::BreathDrake,
+        SoundId::CallDrake,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -1085,6 +1198,42 @@ impl SoundId {
             SoundId::CandleLit => "candle_lit",
             SoundId::ChartOpened => "chart_opened",
             SoundId::OilWiped => "oil_wiped",
+            SoundId::NoticeMimic => "notice_mimic",
+            SoundId::TellMimic => "tell_mimic",
+            SoundId::DeathMimic => "death_mimic",
+            SoundId::IdleMimic => "idle_mimic",
+            SoundId::HurtMimic => "hurt_mimic",
+            SoundId::NoticeMourner => "notice_mourner",
+            SoundId::TellMourner => "tell_mourner",
+            SoundId::DeathMourner => "death_mourner",
+            SoundId::IdleMourner => "idle_mourner",
+            SoundId::HurtMourner => "hurt_mourner",
+            SoundId::KeenMourner => "keen_mourner",
+            SoundId::KeenLoosed => "keen_loosed",
+            SoundId::NoticeGrub => "notice_grub",
+            SoundId::TellGrub => "tell_grub",
+            SoundId::DeathGrub => "death_grub",
+            SoundId::IdleGrub => "idle_grub",
+            SoundId::HurtGrub => "hurt_grub",
+            SoundId::DiveGrub => "dive_grub",
+            SoundId::RumbleGrub => "rumble_grub",
+            SoundId::EruptGrub => "erupt_grub",
+            SoundId::NoticeGolem => "notice_golem",
+            SoundId::TellGolem => "tell_golem",
+            SoundId::DeathGolem => "death_golem",
+            SoundId::IdleGolem => "idle_golem",
+            SoundId::HurtGolem => "hurt_golem",
+            SoundId::HeaveGolem => "heave_golem",
+            SoundId::StokeGolem => "stoke_golem",
+            SoundId::NoticeDrake => "notice_drake",
+            SoundId::TellDrake => "tell_drake",
+            SoundId::DeathDrake => "death_drake",
+            SoundId::IdleDrake => "idle_drake",
+            SoundId::HurtDrake => "hurt_drake",
+            SoundId::BraceDrake => "brace_drake",
+            SoundId::InhaleDrake => "inhale_drake",
+            SoundId::BreathDrake => "breath_drake",
+            SoundId::CallDrake => "call_drake",
         }
     }
 
@@ -1396,6 +1545,42 @@ impl SoundId {
             SoundId::CandleLit => flasks::candle_lit(d),
             SoundId::ChartOpened => flasks::chart_opened(d),
             SoundId::OilWiped => flasks::oil_wiped(d),
+            SoundId::NoticeMimic => mimic::notice_mimic(d),
+            SoundId::TellMimic => mimic::tell_mimic(d),
+            SoundId::DeathMimic => mimic::death_mimic(d),
+            SoundId::IdleMimic => mimic::idle_mimic(d),
+            SoundId::HurtMimic => mimic::hurt_mimic(d),
+            SoundId::NoticeMourner => mourner::notice_mourner(d),
+            SoundId::TellMourner => mourner::tell_mourner(d),
+            SoundId::DeathMourner => mourner::death_mourner(d),
+            SoundId::IdleMourner => mourner::idle_mourner(d),
+            SoundId::HurtMourner => mourner::hurt_mourner(d),
+            SoundId::KeenMourner => mourner::keen_mourner(d),
+            SoundId::KeenLoosed => mourner::keen_loosed(d),
+            SoundId::NoticeGrub => grub::notice_grub(d),
+            SoundId::TellGrub => grub::tell_grub(d),
+            SoundId::DeathGrub => grub::death_grub(d),
+            SoundId::IdleGrub => grub::idle_grub(d),
+            SoundId::HurtGrub => grub::hurt_grub(d),
+            SoundId::DiveGrub => grub::dive_grub(d),
+            SoundId::RumbleGrub => grub::rumble_grub(d),
+            SoundId::EruptGrub => grub::erupt_grub(d),
+            SoundId::NoticeGolem => golem::notice_golem(d),
+            SoundId::TellGolem => golem::tell_golem(d),
+            SoundId::DeathGolem => golem::death_golem(d),
+            SoundId::IdleGolem => golem::idle_golem(d),
+            SoundId::HurtGolem => golem::hurt_golem(d),
+            SoundId::HeaveGolem => golem::heave_golem(d),
+            SoundId::StokeGolem => golem::stoke_golem(d),
+            SoundId::NoticeDrake => drake::notice_drake(d),
+            SoundId::TellDrake => drake::tell_drake(d),
+            SoundId::DeathDrake => drake::death_drake(d),
+            SoundId::IdleDrake => drake::idle_drake(d),
+            SoundId::HurtDrake => drake::hurt_drake(d),
+            SoundId::BraceDrake => drake::brace_drake(d),
+            SoundId::InhaleDrake => drake::inhale_drake(d),
+            SoundId::BreathDrake => drake::breath_drake(d),
+            SoundId::CallDrake => drake::call_drake(d),
         };
         finish(raw, self.level())
     }

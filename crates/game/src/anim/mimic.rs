@@ -1,0 +1,76 @@
+//! How a mimic stands and moves. Each function answers for it where
+//! [`super`] asks every kind in turn; see the one of the same name there for
+//! what is asked.
+
+use super::*;
+
+// STAND-IN: every pose of the mimic's is another's.
+const LIKE: EnemyKind = EnemyKind::Rat;
+
+pub(super) fn stand() -> Pose {
+    super::stand(LIKE)
+}
+
+pub(super) fn drawn_back() -> Pose {
+    super::drawn_back(LIKE)
+}
+
+pub(super) fn landed() -> Pose {
+    super::landed(LIKE)
+}
+
+pub(super) fn carried_through() -> Pose {
+    super::carried_through(LIKE)
+}
+
+pub(super) fn reeling() -> Pose {
+    super::reeling(LIKE)
+}
+
+pub(super) fn gait() -> Gait {
+    super::gait(LIKE)
+}
+
+pub(super) fn run_gait() -> Gait {
+    super::run_gait(LIKE)
+}
+
+/// Walking, given what the walk every kind shares makes of it.
+pub(super) fn walking(_pose: Pose, _gait: &Gait, phase: f32) -> Pose {
+    super::walk(LIKE, phase)
+}
+
+/// Running a player down, given what the run every kind shares makes of it.
+pub(super) fn running(_pose: Pose, _gait: &Gait, phase: f32) -> Pose {
+    super::run(LIKE, phase)
+}
+
+pub(super) fn gathered() -> Pose {
+    super::gathered(LIKE)
+}
+
+pub(super) fn braced() -> Pose {
+    super::braced(LIKE)
+}
+
+/// Rushing, `gone` tiles of the way; `phase` is where its stride then is.
+pub(super) fn charging(gone: f32, _phase: f32) -> Pose {
+    super::charging(LIKE, gone)
+}
+
+pub(super) fn worked_up(feat: Feat) -> Pose {
+    super::worked_up(LIKE, feat)
+}
+
+pub(super) fn let_go(feat: Feat) -> Pose {
+    super::let_go(LIKE, feat)
+}
+
+/// Standing about, given its stand with a breath in it.
+pub(super) fn idle(_pose: Pose, clock: f32) -> Pose {
+    super::idle(LIKE, clock)
+}
+
+pub(super) fn dying(from: Pose, p: f32) -> Pose {
+    super::dying(LIKE, from, p)
+}

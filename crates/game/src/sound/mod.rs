@@ -538,6 +538,42 @@ pub fn tier(id: SoundId) -> f32 {
         // The gaoler: a man-sized thing's voice; his hook told of as any
         // feat is, over any tell, and biting as a crash does.
         IdleGaoler => -6.0 + ambience::LEVEL,
+        NoticeMimic => 0.0,
+        TellMimic => -3.0,
+        DeathMimic => 0.0,
+        IdleMimic => -11.0 + ambience::LEVEL,
+        HurtMimic => -3.0,
+        NoticeMourner => 0.0,
+        TellMourner => -3.0,
+        DeathMourner => 0.0,
+        IdleMourner => -6.0 + ambience::LEVEL,
+        HurtMourner => -3.0,
+        KeenMourner => 2.0,
+        KeenLoosed => 1.0,
+        NoticeGrub => 0.0,
+        TellGrub => -3.0,
+        DeathGrub => 0.0,
+        IdleGrub => -7.0 + ambience::LEVEL,
+        HurtGrub => -3.0,
+        DiveGrub => 2.0,
+        RumbleGrub => 3.0,
+        EruptGrub => 3.0,
+        NoticeGolem => 1.0,
+        TellGolem => -3.0,
+        DeathGolem => 4.0,
+        IdleGolem => -6.0 + ambience::LEVEL,
+        HurtGolem => -3.0,
+        HeaveGolem => 2.0,
+        StokeGolem => 2.0,
+        NoticeDrake => 4.0,
+        TellDrake => -2.0,
+        DeathDrake => 4.0,
+        IdleDrake => -5.0 + ambience::LEVEL,
+        HurtDrake => -2.0,
+        BraceDrake => 3.0,
+        InhaleDrake => 3.0,
+        BreathDrake => 4.0,
+        CallDrake => 2.0,
         TellGaoler => -3.0,
         NoticeGaoler | DeathGaoler => 0.0,
         HookWhirl => 2.0,
@@ -828,6 +864,35 @@ fn is_voice(id: SoundId) -> bool {
             | IdleBroodmother
             | TellTroll
             | IdleTroll
+            | NoticeMimic
+            | TellMimic
+            | DeathMimic
+            | IdleMimic
+            | HurtMimic
+            | NoticeMourner
+            | TellMourner
+            | DeathMourner
+            | IdleMourner
+            | HurtMourner
+            | KeenMourner
+            | NoticeGrub
+            | TellGrub
+            | DeathGrub
+            | IdleGrub
+            | HurtGrub
+            | NoticeGolem
+            | TellGolem
+            | DeathGolem
+            | IdleGolem
+            | HurtGolem
+            | NoticeDrake
+            | TellDrake
+            | DeathDrake
+            | IdleDrake
+            | HurtDrake
+            | BraceDrake
+            | InhaleDrake
+            | CallDrake
     )
 }
 
@@ -1548,6 +1613,10 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     Feat::Lob => kind.lob().map(|l| l.tell),
                     Feat::Hook => kind.hook().map(|h| h.tell),
                     Feat::Blink => kind.blink().map(|b| b.tell),
+                    Feat::Keen => kind.keen().map(|k| k.tell),
+                    Feat::Dive => kind.burrow().map(|b| b.dive),
+                    Feat::Erupt => kind.burrow().map(|b| b.tell),
+                    Feat::Breath => kind.breath().map(|b| b.tell),
                 };
                 out.extend(tell.map(|call| call.cue().at(pos)));
             }
@@ -1561,6 +1630,11 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                     Feat::Hook => kind.hook().map(|h| h.sound),
                     // Told by its own event, once it is out.
                     Feat::Blink => None,
+                    Feat::Keen => kind.keen().map(|k| k.sound),
+                    // It is gone: what is heard next is where it comes up.
+                    Feat::Dive => None,
+                    Feat::Erupt => kind.burrow().map(|b| b.sound),
+                    Feat::Breath => kind.breath().map(|b| b.sound),
                 };
                 out.extend(sound.map(|call| call.cue().at(pos)));
             }
@@ -5368,7 +5442,7 @@ mod tests {
         let kinds = EnemyKind::ALL;
         let props = every!(PropKind: Barrel, Crate, Urn, Table, Chair, Shelf, Coffer, Reliquary);
         let shots = every!(ShotKind: Arrow, Bolt, Bullet, Dart);
-        let feats = every!(Feat: Slam, Spell, Summons, Lob, Hook, Blink);
+        let feats = every!(Feat: Slam, Spell, Summons, Lob, Hook, Blink, Keen, Dive, Erupt, Breath);
         let refusals = every!(Refusal: Cooldown, Stamina, Mana, Weapon, Target);
         let strokes = every!(Stroke {
             Light: [1, 2, 3].map(|step| Stroke::Light { step }),

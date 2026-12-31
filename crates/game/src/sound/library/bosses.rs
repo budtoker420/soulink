@@ -1134,6 +1134,10 @@ mod tests {
                 Feat::Lob => kind.lob().unwrap().tell,
                 Feat::Hook => kind.hook().unwrap().tell,
                 Feat::Blink => kind.blink().unwrap().tell,
+                Feat::Keen => kind.keen().unwrap().tell,
+                Feat::Dive => kind.burrow().unwrap().dive,
+                Feat::Erupt => kind.burrow().unwrap().tell,
+                Feat::Breath => kind.breath().unwrap().tell,
             };
             for v in 0..call.id.variants() {
                 let xs = call.id.render(v);

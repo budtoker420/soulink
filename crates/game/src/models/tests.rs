@@ -12,7 +12,10 @@ fn budget(m: Model) -> usize {
         | Model::TombGuardian
         | Model::BoneAbbot
         | Model::Broodmother
-        | Model::CaveTroll => 2000,
+        | Model::CaveTroll
+        | Model::SlagGolem => 2000,
+        Model::CinderDrake => 2600,
+        Model::Mimic | Model::Mourner | Model::Grub => 1600,
         Model::Skeleton | Model::Rat | Model::Ghoul | Model::Bloat | Model::Wight => 1600,
         Model::Spider => 1600,
         Model::Imp => 1600,

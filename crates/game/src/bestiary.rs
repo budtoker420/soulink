@@ -12,7 +12,8 @@
 
 use crate::{
     combat::{
-        Blink, Burst, Charge, EnemyStats, Feat, Guard, Hook, Lob, Skirmish, Slam, Spell, Summons,
+        Ambush, Blink, Breath, Burrow, Burst, Charge, Embers, EnemyStats, Feat, Guard, Hook, Keen,
+        Lob, Skirmish, Slam, Spell, Summons,
     },
     growth,
     models::{self, Rig},
@@ -56,6 +57,17 @@ pub enum EnemyKind {
     /// Throws a hook on a chain at a player who stands off and hauls them
     /// in to its cleaver.
     Gaoler,
+    /// Passes for a chest until somebody comes near enough to bite.
+    Mimic,
+    /// Keens for the rest of the pack, which mends and quickens them.
+    Mourner,
+    /// Goes under the floor and comes up beneath the player.
+    Grub,
+    /// The Burning Deep's sub-boss: throws slag, and leaves the floor
+    /// burning where it slams it.
+    SlagGolem,
+    /// The Burning Deep's boss: breathes fire, swoops, and calls up imps.
+    CinderDrake,
 }
 
 /// Where a kind stands among the enemies of a layer: what a floor puts it
@@ -136,6 +148,14 @@ pub struct EnemyDef {
     pub hook: Option<Hook>,
     /// How it blinks out from under whoever closes with it, if it does.
     pub blink: Option<Blink>,
+    /// How it lies in wait as something else, if it does.
+    pub ambush: Option<Ambush>,
+    /// How it keens for the pack, if it does.
+    pub keen: Option<Keen>,
+    /// How it goes under the floor, if it does.
+    pub burrow: Option<Burrow>,
+    /// The fire it breathes, if it does.
+    pub breath: Option<Breath>,
     /// What a Big Game Hunter's trophy may be taken from it as, for a boss
     /// (see [`crate::loot::trophy`]).
     pub trophies: &'static [&'static str],
@@ -191,6 +211,10 @@ const SKELETON: EnemyDef = EnemyDef {
     lob: None,
     hook: None,
     blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
     trophies: &[],
     wields: true,
     xp: growth::SKELETON_XP,
@@ -250,6 +274,10 @@ const RAT: EnemyDef = EnemyDef {
     lob: None,
     hook: None,
     blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
     trophies: &[],
     wields: false,
     xp: growth::RAT_XP,
@@ -317,6 +345,10 @@ const GHOUL: EnemyDef = EnemyDef {
     lob: None,
     hook: None,
     blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
     trophies: &[],
     wields: false,
     xp: growth::GHOUL_XP,
@@ -383,6 +415,10 @@ const BLOAT: EnemyDef = EnemyDef {
     lob: None,
     hook: None,
     blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
     trophies: &[],
     wields: false,
     xp: growth::BLOAT_XP,
@@ -451,6 +487,10 @@ const BRUTE: EnemyDef = EnemyDef {
     lob: None,
     hook: None,
     blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
     trophies: &[],
     wields: false,
     xp: growth::SUB_BOSS_XP,
@@ -518,6 +558,10 @@ const LORD: EnemyDef = EnemyDef {
     lob: None,
     hook: None,
     blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
     trophies: &[
         "Horn",
         "Crown",
@@ -581,6 +625,7 @@ const TOMB_GUARDIAN: EnemyDef = EnemyDef {
         damage: 1.15,
         recover: 1.5,
         wait: 6.0,
+        embers: None,
         tell: Call::new(SoundId::HeaveGuardian),
         sound: Call::new(SoundId::Slam),
     }),
@@ -591,6 +636,10 @@ const TOMB_GUARDIAN: EnemyDef = EnemyDef {
     lob: None,
     hook: None,
     blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
     trophies: &[],
     wields: false,
     xp: growth::SUB_BOSS_XP,
@@ -670,6 +719,10 @@ const BONE_ABBOT: EnemyDef = EnemyDef {
     lob: None,
     hook: None,
     blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
     trophies: &["Skull", "Jaw", "Finger", "Rosary", "Mitre", "Crozier"],
     wields: false,
     xp: growth::BOSS_XP,
@@ -745,6 +798,10 @@ const BROODMOTHER: EnemyDef = EnemyDef {
     lob: None,
     hook: None,
     blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
     trophies: &[],
     wields: false,
     xp: growth::SUB_BOSS_XP,
@@ -811,6 +868,7 @@ const CAVE_TROLL: EnemyDef = EnemyDef {
         damage: 1.1,
         recover: 1.2,
         wait: 7.0,
+        embers: None,
         tell: Call::new(SoundId::HeaveTroll),
         sound: Call::new(SoundId::Slam).rate(0.86).gain(1.1),
     }),
@@ -821,6 +879,10 @@ const CAVE_TROLL: EnemyDef = EnemyDef {
     lob: None,
     hook: None,
     blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
     trophies: &["Tusk", "Tooth", "Knuckle", "Hide", "Ear", "Heart"],
     wields: false,
     xp: growth::BOSS_XP,
@@ -886,6 +948,10 @@ const WIGHT: EnemyDef = EnemyDef {
     lob: None,
     hook: None,
     blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
     trophies: &[],
     wields: false,
     xp: growth::WIGHT_XP,
@@ -950,6 +1016,10 @@ const SPIDER: EnemyDef = EnemyDef {
     lob: None,
     hook: None,
     blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
     trophies: &[],
     wields: false,
     xp: growth::SPIDER_XP,
@@ -1013,6 +1083,7 @@ const IMP: EnemyDef = EnemyDef {
     lob: Some(Lob {
         nearest: 2.0,
         furthest: 7.5,
+        aloof: true,
         windup: 0.8,
         flight: 0.85,
         radius: 0.75,
@@ -1037,6 +1108,10 @@ const IMP: EnemyDef = EnemyDef {
         tell: Call::new(SoundId::DrawInImp),
         sound: Call::new(SoundId::TauntImp),
     }),
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
     trophies: &[],
     wields: false,
     xp: growth::IMP_XP,
@@ -1107,6 +1182,10 @@ const GAOLER: EnemyDef = EnemyDef {
         sound: Call::new(SoundId::HookThrow),
     }),
     blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
     trophies: &[],
     wields: false,
     xp: growth::GAOLER_XP,
@@ -1132,6 +1211,402 @@ const GAOLER: EnemyDef = EnemyDef {
     },
 };
 
+/// A chest that is not one. It stands where a chest might, and nothing gives
+/// it away but that it breathes: it lets whoever wants what is in it come to
+/// within reach of its teeth. Once up it is a thing on short legs that bounds
+/// after them and bites, and it has swallowed enough over the years to be
+/// worth the opening.
+const MIMIC: EnemyDef = EnemyDef {
+    name: "Mimic",
+    rank: Rank::Ordinary,
+    share: [0.0, 0.0, 0.0, 0.0],
+    pack: None,
+    stats: EnemyStats {
+        max_health: 62.0,
+        damage: 24.0,
+        speed: 1.5,
+        radius: 0.28,
+        reach: 0.45,
+        windup: 0.5,
+        recover: 0.9,
+        notice: 1.25,
+        half_arc: degrees(55.0),
+        poise: 26.0,
+        run: 2.4,
+    },
+    charge: None,
+    sidestep: None,
+    burst: None,
+    slam: None,
+    spell: None,
+    summons: None,
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: None,
+    blink: None,
+    ambush: Some(Ambush { damage: 1.4 }),
+    keen: None,
+    burrow: None,
+    breath: None,
+    trophies: &[],
+    wields: false,
+    xp: growth::MIMIC_XP,
+    pay: purse::MIMIC_PAY,
+    luck: 2.0,
+    rig: &models::MIMIC_RIG,
+    sheds: Effect::Splinter,
+    voice: Voice {
+        hit: SoundId::HitFlesh,
+        notice: SoundId::NoticeMimic,
+        tell: Call::new(SoundId::TellMimic),
+        death: SoundId::DeathMimic,
+        swing: Call::new(SoundId::SwingLight).rate(0.8).gain(0.7),
+        brace: SoundId::NoticeMimic,
+        rush: Call::new(SoundId::Rush),
+        blade: None,
+        crash: Call::new(SoundId::Crash),
+        sidestep: Call::new(SoundId::Scrabble),
+        hurt: Call::new(SoundId::HurtMimic),
+        idle: Call::new(SoundId::IdleMimic),
+        step: Call::new(SoundId::StepClaw).rate(0.9),
+        stride: 0.55,
+    },
+};
+
+/// Whoever wept over the Crypt's dead has not stopped. She does not fight if
+/// there is anyone to fight for her: she hangs back behind the pack and keens,
+/// and what hears it mends and comes on faster. She is slight, and a blow
+/// that staggers her stops it, so she is the one to reach first. Left alone she
+/// comes on with her nails.
+const MOURNER: EnemyDef = EnemyDef {
+    name: "Mourner",
+    rank: Rank::Ordinary,
+    share: [0.0, 0.0, 0.0, 0.0],
+    pack: None,
+    stats: EnemyStats {
+        max_health: 44.0,
+        damage: 15.0,
+        speed: 1.4,
+        radius: 0.24,
+        reach: 0.45,
+        windup: 0.5,
+        recover: 0.9,
+        notice: 9.0,
+        half_arc: degrees(50.0),
+        poise: 12.0,
+        run: 2.0,
+    },
+    charge: None,
+    sidestep: None,
+    burst: None,
+    slam: None,
+    spell: None,
+    summons: None,
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: None,
+    blink: None,
+    ambush: None,
+    keen: Some(Keen {
+        radius: 6.0,
+        windup: 1.4,
+        mend: 0.25,
+        haste: 1.25,
+        lasts: 5.0,
+        recover: 0.8,
+        wait: 7.0,
+        tell: Call::new(SoundId::KeenMourner),
+        sound: Call::new(SoundId::KeenLoosed),
+    }),
+    burrow: None,
+    breath: None,
+    trophies: &[],
+    wields: false,
+    xp: growth::MOURNER_XP,
+    pay: purse::MOURNER_PAY,
+    luck: 1.0,
+    rig: &models::MOURNER_RIG,
+    sheds: Effect::Bone,
+    voice: Voice {
+        hit: SoundId::HitBone,
+        notice: SoundId::NoticeMourner,
+        tell: Call::new(SoundId::TellMourner),
+        death: SoundId::DeathMourner,
+        swing: Call::new(SoundId::SwingLight).rate(1.05).gain(0.6),
+        brace: SoundId::NoticeMourner,
+        rush: Call::new(SoundId::Rush),
+        blade: None,
+        crash: Call::new(SoundId::Crash),
+        sidestep: Call::new(SoundId::Scrabble),
+        hurt: Call::new(SoundId::HurtMourner),
+        idle: Call::new(SoundId::IdleMourner),
+        step: Call::new(SoundId::StepBone).rate(0.8).gain(0.5),
+        stride: 0.6,
+    },
+};
+
+/// What made the smaller holes in the Caves, as thick as a man and as long. It
+/// is slow over the floor and quick under it: from across a room it goes down,
+/// follows the player's feet, and comes up where they stand. The stone works
+/// before it does, and it lies in the open a good while after, which is when it
+/// is killed.
+const GRUB: EnemyDef = EnemyDef {
+    name: "Grub",
+    rank: Rank::Ordinary,
+    share: [0.0, 0.0, 0.0, 0.0],
+    pack: None,
+    stats: EnemyStats {
+        max_health: 64.0,
+        damage: 22.0,
+        speed: 1.1,
+        radius: 0.3,
+        reach: 0.5,
+        windup: 0.55,
+        recover: 0.9,
+        notice: 8.0,
+        half_arc: degrees(50.0),
+        poise: 24.0,
+        run: 1.6,
+    },
+    charge: None,
+    sidestep: None,
+    burst: None,
+    slam: None,
+    spell: None,
+    summons: None,
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: None,
+    blink: None,
+    ambush: None,
+    keen: None,
+    burrow: Some(Burrow {
+        nearest: 1.8,
+        furthest: 8.0,
+        windup: 0.6,
+        speed: 3.4,
+        longest: 2.5,
+        warning: 0.7,
+        radius: 0.8,
+        damage: 1.25,
+        recover: 1.4,
+        wait: 5.0,
+        dive: Call::new(SoundId::DiveGrub),
+        tell: Call::new(SoundId::RumbleGrub),
+        sound: Call::new(SoundId::EruptGrub),
+    }),
+    breath: None,
+    trophies: &[],
+    wields: false,
+    xp: growth::GRUB_XP,
+    pay: purse::GRUB_PAY,
+    luck: 1.0,
+    rig: &models::GRUB_RIG,
+    sheds: Effect::Ichor,
+    voice: Voice {
+        hit: SoundId::HitFlesh,
+        notice: SoundId::NoticeGrub,
+        tell: Call::new(SoundId::TellGrub),
+        death: SoundId::DeathGrub,
+        swing: Call::new(SoundId::SwingHeavy).rate(1.05).gain(0.7),
+        brace: SoundId::NoticeGrub,
+        rush: Call::new(SoundId::Rush),
+        blade: None,
+        crash: Call::new(SoundId::Crash),
+        sidestep: Call::new(SoundId::Scrabble),
+        hurt: Call::new(SoundId::HurtGrub),
+        idle: Call::new(SoundId::IdleGrub),
+        step: Call::new(SoundId::Scrabble).rate(0.8).gain(0.4),
+        stride: 0.5,
+    },
+};
+
+/// A furnace somebody gave arms and legs, still stoked. It comes on at a walk
+/// and never stops: at a player who stands off it throws what it rakes out of
+/// its own belly, and close to it brings both fists down, and the floor round it
+/// is alight for a while after. No fire harms it.
+const SLAG_GOLEM: EnemyDef = EnemyDef {
+    name: "Slag Golem",
+    rank: Rank::SubBoss,
+    share: [0.0, 0.0, 0.0, 0.0],
+    pack: None,
+    stats: EnemyStats {
+        max_health: 680.0,
+        damage: 45.0,
+        speed: 1.0,
+        radius: 0.42,
+        reach: 0.75,
+        windup: 0.95,
+        recover: 1.2,
+        notice: 10.0,
+        half_arc: degrees(70.0),
+        poise: 130.0,
+        run: 1.7,
+    },
+    charge: None,
+    sidestep: None,
+    burst: None,
+    slam: Some(Slam {
+        windup: 1.15,
+        radius: 2.0,
+        damage: 1.1,
+        recover: 1.5,
+        wait: 7.0,
+        embers: Some(Embers {
+            radius: 1.6,
+            burn: 0.25,
+            lasts: 3.5,
+        }),
+        tell: Call::new(SoundId::HeaveGolem),
+        sound: Call::new(SoundId::Slam).rate(0.92),
+    }),
+    spell: None,
+    summons: None,
+    guard: None,
+    skirmish: None,
+    lob: Some(Lob {
+        nearest: 2.6,
+        furthest: 8.0,
+        aloof: false,
+        windup: 1.0,
+        flight: 0.9,
+        radius: 0.8,
+        damage: 0.8,
+        burn: 0.25,
+        lasts: 4.0,
+        recover: 0.8,
+        wait: 4.5,
+        tell: Call::new(SoundId::StokeGolem),
+        sound: Call::new(SoundId::GobLands).rate(0.88),
+    }),
+    hook: None,
+    blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: None,
+    trophies: &[],
+    wields: false,
+    xp: growth::SUB_BOSS_XP,
+    pay: purse::SUB_BOSS_PAY,
+    luck: 4.0,
+    rig: &models::SLAG_GOLEM_RIG,
+    sheds: Effect::Spark,
+    voice: Voice {
+        hit: SoundId::HitArmour,
+        notice: SoundId::NoticeGolem,
+        tell: Call::new(SoundId::TellGolem),
+        death: SoundId::DeathGolem,
+        swing: Call::new(SoundId::SwingHeavy).rate(0.82),
+        brace: SoundId::NoticeGolem,
+        rush: Call::new(SoundId::Rush),
+        blade: None,
+        crash: Call::new(SoundId::Crash),
+        sidestep: Call::new(SoundId::Scrabble),
+        hurt: Call::new(SoundId::HurtGolem),
+        idle: Call::new(SoundId::IdleGolem),
+        step: Call::new(SoundId::StepGiant).rate(0.95),
+        stride: 0.7,
+    },
+};
+
+/// What the Burning Deep burns round: a wyvern, on two legs and the knuckles
+/// of its wings. It draws breath, and then for a second and a half pours fire
+/// over a third of the room, turning after the player no faster than they can
+/// walk round it. From further off it swoops, and twice as it fails it has imps
+/// up out of the fire. No fire harms it.
+const CINDER_DRAKE: EnemyDef = EnemyDef {
+    name: "Cinder Drake",
+    rank: Rank::Boss,
+    share: [0.0, 0.0, 0.0, 0.0],
+    pack: None,
+    stats: EnemyStats {
+        max_health: 1450.0,
+        damage: 56.0,
+        speed: 1.5,
+        radius: 0.45,
+        reach: 0.85,
+        windup: 0.7,
+        recover: 0.95,
+        notice: 12.0,
+        half_arc: degrees(75.0),
+        poise: 145.0,
+        run: 2.3,
+    },
+    charge: Some(Charge {
+        nearest: 3.4,
+        furthest: 8.5,
+        brace: 0.75,
+        speed: 8.5,
+        distance: 9.5,
+        damage: 1.2,
+        recover: 1.1,
+        wait: 7.0,
+        crash: 1.2,
+    }),
+    sidestep: None,
+    burst: None,
+    slam: None,
+    spell: None,
+    summons: Some(Summons {
+        kind: EnemyKind::Imp,
+        count: 2,
+        at: &[0.66, 0.33],
+        windup: 1.2,
+        recover: 0.6,
+        tell: Call::new(SoundId::CallDrake),
+        sound: Call::new(SoundId::GobLands),
+    }),
+    guard: None,
+    skirmish: None,
+    lob: None,
+    hook: None,
+    blink: None,
+    ambush: None,
+    keen: None,
+    burrow: None,
+    breath: Some(Breath {
+        nearest: 0.9,
+        furthest: 4.0,
+        windup: 0.9,
+        lasts: 1.6,
+        reach: 4.4,
+        half_arc: degrees(22.0),
+        turn: degrees(50.0),
+        burn: 0.22,
+        recover: 1.2,
+        wait: 6.5,
+        tell: Call::new(SoundId::InhaleDrake),
+        sound: Call::new(SoundId::BreathDrake),
+    }),
+    trophies: &["Horn", "Tooth", "Jaw", "Hide", "Heart", "Severed Claw"],
+    wields: false,
+    xp: growth::BOSS_XP,
+    pay: purse::BOSS_PAY,
+    luck: 5.0,
+    rig: &models::CINDER_DRAKE_RIG,
+    sheds: Effect::Blood,
+    voice: Voice {
+        hit: SoundId::HitFlesh,
+        notice: SoundId::NoticeDrake,
+        tell: Call::new(SoundId::TellDrake),
+        death: SoundId::DeathDrake,
+        swing: Call::new(SoundId::SwingHeavy).rate(0.86),
+        brace: SoundId::BraceDrake,
+        rush: Call::new(SoundId::Rush).rate(0.82),
+        blade: None,
+        crash: Call::new(SoundId::Crash).rate(0.9),
+        sidestep: Call::new(SoundId::Scrabble),
+        hurt: Call::new(SoundId::HurtDrake),
+        idle: Call::new(SoundId::IdleDrake),
+        step: Call::new(SoundId::StepGiant).rate(0.98).gain(1.1),
+        stride: 0.8,
+    },
+};
+
 impl EnemyKind {
     /// Whether it is one of the dead, up and about: they take a Skeleton for
     /// one of their own.
@@ -1144,11 +1619,20 @@ impl EnemyKind {
                 | EnemyKind::TombGuardian
                 | EnemyKind::BoneAbbot
                 | EnemyKind::Wight
+                | EnemyKind::Mourner
+        )
+    }
+
+    /// Whether no fire harms it: it comes of the fire itself.
+    pub fn is_fireproof(self) -> bool {
+        matches!(
+            self,
+            EnemyKind::Imp | EnemyKind::SlagGolem | EnemyKind::CinderDrake
         )
     }
 
     /// Every kind, in the order they are declared.
-    pub const ALL: [EnemyKind; 14] = [
+    pub const ALL: [EnemyKind; 19] = [
         EnemyKind::Skeleton,
         EnemyKind::Rat,
         EnemyKind::Ghoul,
@@ -1163,6 +1647,11 @@ impl EnemyKind {
         EnemyKind::Spider,
         EnemyKind::Imp,
         EnemyKind::Gaoler,
+        EnemyKind::Mimic,
+        EnemyKind::Mourner,
+        EnemyKind::Grub,
+        EnemyKind::SlagGolem,
+        EnemyKind::CinderDrake,
     ];
 
     /// The kind's row.
@@ -1182,6 +1671,11 @@ impl EnemyKind {
             EnemyKind::Spider => &SPIDER,
             EnemyKind::Imp => &IMP,
             EnemyKind::Gaoler => &GAOLER,
+            EnemyKind::Mimic => &MIMIC,
+            EnemyKind::Mourner => &MOURNER,
+            EnemyKind::Grub => &GRUB,
+            EnemyKind::SlagGolem => &SLAG_GOLEM,
+            EnemyKind::CinderDrake => &CINDER_DRAKE,
         }
     }
 
@@ -1264,6 +1758,22 @@ impl EnemyKind {
         self.def().blink
     }
 
+    pub fn ambush(self) -> Option<Ambush> {
+        self.def().ambush
+    }
+
+    pub fn keen(self) -> Option<Keen> {
+        self.def().keen
+    }
+
+    pub fn burrow(self) -> Option<Burrow> {
+        self.def().burrow
+    }
+
+    pub fn breath(self) -> Option<Breath> {
+        self.def().breath
+    }
+
     /// Seconds this kind works up to `feat` for, if it has it.
     pub fn feat_windup(self, feat: Feat) -> Option<f32> {
         match feat {
@@ -1273,6 +1783,10 @@ impl EnemyKind {
             Feat::Lob => self.lob().map(|l| l.windup),
             Feat::Hook => self.hook().map(|h| h.windup),
             Feat::Blink => self.blink().map(|b| b.windup),
+            Feat::Keen => self.keen().map(|k| k.windup),
+            Feat::Dive => self.burrow().map(|b| b.windup),
+            Feat::Erupt => self.burrow().map(|b| b.warning),
+            Feat::Breath => self.breath().map(|b| b.windup),
         }
     }
 
@@ -1285,6 +1799,11 @@ impl EnemyKind {
             Feat::Lob => self.lob().map(|l| l.recover),
             Feat::Hook => self.hook().map(|h| h.recover),
             Feat::Blink => self.blink().map(|b| b.recover),
+            Feat::Keen => self.keen().map(|k| k.recover),
+            // It is under the floor, and spent once it is up again.
+            Feat::Dive => None,
+            Feat::Erupt => self.burrow().map(|b| b.recover),
+            Feat::Breath => self.breath().map(|b| b.recover),
         }
     }
 
@@ -1389,7 +1908,12 @@ mod tests {
             | EnemyKind::Wight
             | EnemyKind::Spider
             | EnemyKind::Imp
-            | EnemyKind::Gaoler => 14,
+            | EnemyKind::Gaoler
+            | EnemyKind::Mimic
+            | EnemyKind::Mourner
+            | EnemyKind::Grub
+            | EnemyKind::SlagGolem
+            | EnemyKind::CinderDrake => 19,
         };
         assert_eq!(EnemyKind::ALL.len(), count(EnemyKind::ALL[0]));
         for (i, kind) in EnemyKind::ALL.into_iter().enumerate() {
@@ -1417,10 +1941,13 @@ mod tests {
             );
             assert!(def.xp > 0 && def.luck >= 1.0, "{kind:?}");
             let everywhere = def.rank == Rank::Ordinary;
+            // STAND-IN: no floor puts these anywhere yet.
+            let unborn = def.share.iter().all(|&s| s == 0.0);
             assert!(
-                def.share.iter().all(|&s| (0.0..=1.0).contains(&s))
-                    && def.share.iter().any(|&s| s > 0.0)
-                    && (!everywhere || def.share.iter().all(|&s| s > 0.0)),
+                unborn
+                    || def.share.iter().all(|&s| (0.0..=1.0).contains(&s))
+                        && def.share.iter().any(|&s| s > 0.0)
+                        && (!everywhere || def.share.iter().all(|&s| s > 0.0)),
                 "{kind:?}"
             );
             // Only a boss leaves a trophy.
@@ -1528,6 +2055,9 @@ mod tests {
                     def.skirmish.is_some(),
                     def.lob.is_some(),
                     def.hook.is_some(),
+                    def.ambush.is_some(),
+                    def.keen.is_some(),
+                    def.burrow.is_some(),
                 ];
                 assert!(tricks.iter().filter(|&&t| t).count() <= 1, "{kind:?}");
             }
@@ -1566,6 +2096,13 @@ mod tests {
                 def.lob.map(|l| l.sound),
                 def.hook.map(|h| h.tell),
                 def.hook.map(|h| h.sound),
+                def.keen.map(|k| k.tell),
+                def.keen.map(|k| k.sound),
+                def.burrow.map(|b| b.dive),
+                def.burrow.map(|b| b.tell),
+                def.burrow.map(|b| b.sound),
+                def.breath.map(|b| b.tell),
+                def.breath.map(|b| b.sound),
             ]
             .into_iter()
             .flatten()

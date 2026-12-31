@@ -365,17 +365,29 @@ pub enum Feat {
     /// Going from where it stands and coming out somewhere else (see
     /// [`Blink`]).
     Blink,
+    /// Keening for the rest of the pack (see [`Keen`]).
+    Keen,
+    /// Going under the floor (see [`Burrow`]).
+    Dive,
+    /// Breaking up out of it.
+    Erupt,
+    /// Breathing fire (see [`Breath`]).
+    Breath,
 }
 
 impl Feat {
     #[cfg(test)]
-    pub const ALL: [Feat; 6] = [
+    pub const ALL: [Feat; 10] = [
         Feat::Slam,
         Feat::Spell,
         Feat::Summons,
         Feat::Lob,
         Feat::Hook,
         Feat::Blink,
+        Feat::Keen,
+        Feat::Dive,
+        Feat::Erupt,
+        Feat::Breath,
     ];
 }
 
@@ -396,6 +408,8 @@ pub struct Slam {
     pub recover: f32,
     /// Seconds after one before it can make another.
     pub wait: f32,
+    /// The fire it leaves on the floor, if it does.
+    pub embers: Option<Embers>,
     /// What it sounds like heaving itself up, and landing.
     pub tell: Call,
     pub sound: Call,
@@ -500,6 +514,9 @@ pub struct Lob {
     pub nearest: f32,
     /// ...and no further than this, in sight.
     pub furthest: f32,
+    /// Whether it keeps its distance to do it, backing off from whoever
+    /// closes; one that does not comes on between one lob and the next.
+    pub aloof: bool,
     /// Seconds it gathers the fire first.
     pub windup: f32,
     /// Seconds the gob is in the air: the time to step out from under it.
@@ -645,11 +662,11 @@ pub struct Lobbed {
 
 /// A patch of floor on fire (see [`Lob`]). Every [`BLAZE_BEAT`] seconds
 /// from when it was lit it burns whatever stands on it, the player and
-/// enemies alike, bar the kind that lit it. It is no blow: nothing guards
+/// enemies alike, bar those that no fire harms. It is no blow: nothing guards
 /// against it, though armour turns its share and a dodge passes through.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Blaze {
-    /// The kind that lit it, which it does not burn.
+    /// The kind that lit it.
     pub kind: EnemyKind,
     pub pos: Vec2,
     /// How far from its middle it burns, in tiles, to the nearest side of a
@@ -795,6 +812,11 @@ pub enum Mind {
     /// Its hook is out (see [`Hook`] and [`Enemy::chain`]), flying or
     /// hauling the player in; `t` is how long it has been.
     Hauling { t: f32 },
+    /// Breathing fire (see [`Breath`]) until `t` reaches its `lasts`.
+    Breathing { t: f32 },
+    /// Under the floor and making for the player (see [`Burrow`]); `t` is
+    /// how long it has been. Only one in [`Combat::under`] is ever here.
+    Tunnelling { t: f32 },
     /// The player has been out of its lair for [`LAIR_GRACE`] (see [`Lair`]):
     /// it has let them go and is making for where it waits, in haste (see [`LAIR_HASTE`]), and once
     /// there it mends (see [`LAIR_MEND`]) until it is whole, and then waits
@@ -900,6 +922,16 @@ pub struct Enemy {
     /// How many times it has blinked: where it comes out next is picked by
     /// this and its seed.
     pub blinked: u32,
+    /// Seconds until she can keen again (see [`Keen::wait`]).
+    pub keen_wait: f32,
+    /// Seconds until it can go under the floor again (see
+    /// [`Burrow::wait`]).
+    pub burrow_wait: f32,
+    /// Seconds until it can breathe fire again (see [`Breath::wait`]).
+    pub breath_wait: f32,
+    /// Seconds it is still quickened for, having heard a mourner (see
+    /// [`Keen`]).
+    pub quickened: f32,
     /// It is a floor's boss and the player is out of its room (see
     /// [`Lair`]): nothing harms it. Told afresh at every tick.
     pub warded: bool,
@@ -983,6 +1015,10 @@ impl Enemy {
             chain: None,
             blink_wait: 0.0,
             blinked: 0,
+            keen_wait: 0.0,
+            burrow_wait: 0.0,
+            breath_wait: 0.0,
+            quickened: 0.0,
             warded: false,
             // The Necromancer's.
             marked: 0.0,
@@ -4294,6 +4330,10 @@ impl<G: TileGrid> TileGrid for Pen<'_, G> {
 /// Everything that fights on one floor, and the player's own fighting state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Combat {
+    /// Those that have gone under the floor (see [`Burrow`]), out of
+    /// [`Combat::enemies`] until they come up: nothing sees or strikes them
+    /// there.
+    pub under: Vec<Enemy>,
     pub enemies: Vec<Enemy>,
     /// Chests on this floor, open or shut: solid either way.
     pub chests: Vec<Chest>,
@@ -6360,6 +6400,8 @@ impl Combat {
                         Feat::Summons => 0.0,
                         // Its eyes on them until it is gone.
                         Feat::Blink => 1.0,
+                        Feat::Keen | Feat::Dive | Feat::Erupt => 0.0,
+                        Feat::Breath => AIMING,
                     };
                     if t < windup * follows {
                         e.face(offset);
@@ -6552,8 +6594,14 @@ impl Combat {
                             });
                             e.mind = Mind::Hauling { t: 0.0 };
                         }
+                        // STAND-IN: nothing starts one of these yet.
+                        Feat::Keen | Feat::Dive | Feat::Erupt | Feat::Breath => {
+                            e.mind = Mind::Chasing;
+                        }
                     }
                 }
+                // STAND-IN: nothing is ever here yet.
+                Mind::Breathing { .. } | Mind::Tunnelling { .. } => e.mind = Mind::Chasing,
                 Mind::Hauling { t } => {
                     let (Some(hook), Some(mut chain)) = (e.kind.hook(), e.chain) else {
                         e.chain = None;
@@ -6709,7 +6757,7 @@ impl Combat {
     /// Carries every gob of fire in the air a little further, and brings
     /// down each whose flight is over (see [`Lob`]): it bursts over
     /// whatever its fire reaches in plain sight of where it lands, the
-    /// player, their allies and enemies alike bar the kind that threw it,
+    /// player, their allies and enemies alike bar those no fire harms,
     /// and leaves that floor burning (see [`Blaze`]). The player meets the
     /// landing as they do a bolt's blast: it can be dodged through, blocked
     /// or parried, and armour turns its share. Walls stop it.
@@ -6763,7 +6811,7 @@ impl Combat {
             }
             for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
                 let offset = e.pos - pos;
-                if e.kind == lob.kind
+                if e.kind.is_fireproof()
                     || offset.length() - e.stats.radius > lob.radius
                     || !line_of_sight(grid, pos, e.pos)
                 {
@@ -6792,7 +6840,7 @@ impl Combat {
     /// Burns every patch of floor on fire a little lower, and at each beat
     /// (see [`BLAZE_BEAT`]) takes its toll of whatever stands on it in
     /// plain sight of its middle: the player, their allies and enemies
-    /// alike, bar the kind that lit it. It is no blow: no guard meets it
+    /// alike, bar those no fire harms. It is no blow: no guard meets it
     /// and nothing answers it, it shoves and unsteadies no one, and it
     /// passes a player early in a dodge; armour turns its share. What it
     /// kills is slain as by any blow, though by no weapon.
@@ -6840,7 +6888,7 @@ impl Combat {
                 }
             }
             for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
-                if e.kind == blaze.kind || !on_it(e.pos, e.stats.radius) {
+                if e.kind.is_fireproof() || !on_it(e.pos, e.stats.radius) {
                     continue;
                 }
                 let blow = Blow {
@@ -16567,6 +16615,11 @@ mod lair_on_real_floors {
 /// How the wight, the spider, the imp and the gaoler fight.
 #[cfg(test)]
 mod newcomers;
+
+// What the mimic, the mourner, the grub, the slag golem and the cinder drake
+// do.
+pub mod arrivals;
+pub use arrivals::{Ambush, Breath, Burrow, Embers, Keen};
 
 /// What the trained passives do.
 pub mod rules;

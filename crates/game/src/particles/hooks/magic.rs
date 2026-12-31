@@ -406,7 +406,13 @@ impl World {
                     let tint = colour(BLINKING_LIGHT);
                     out.burst_in(Effect::Drawn, at, middle - at, one, tint);
                 }
-                Feat::Slam | Feat::Lob | Feat::Hook => {}
+                Feat::Slam
+                | Feat::Lob
+                | Feat::Hook
+                | Feat::Keen
+                | Feat::Dive
+                | Feat::Erupt
+                | Feat::Breath => {}
             }
         }
     }

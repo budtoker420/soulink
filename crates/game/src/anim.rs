@@ -24,6 +24,12 @@ use crate::{
     poison::Lasting,
 };
 
+mod cinder_drake;
+mod grub;
+mod mimic;
+mod mourner;
+mod slag_golem;
+
 /// How much bigger an elite stands than its ordinary kind.
 pub const ELITE_SCALE: f32 = 1.15;
 /// An elite is told apart by its size and the gear it wears (see
@@ -799,6 +805,11 @@ fn stand(who: impl Into<Figure>) -> Pose {
     let who: Figure = who.into();
     let kind = who.kind;
     let pose = match kind {
+        EnemyKind::Mimic => mimic::stand(),
+        EnemyKind::Mourner => mourner::stand(),
+        EnemyKind::Grub => grub::stand(),
+        EnemyKind::SlagGolem => slag_golem::stand(),
+        EnemyKind::CinderDrake => cinder_drake::stand(),
         EnemyKind::Wight => Pose {
             // Slumped on its feet, the shield hanging down its left side,
             // the sword's point at the floor.
@@ -905,6 +916,11 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
     let kind = who.kind;
     let base = stand(who);
     let pose = match kind {
+        EnemyKind::Mimic => mimic::drawn_back(),
+        EnemyKind::Mourner => mourner::drawn_back(),
+        EnemyKind::Grub => grub::drawn_back(),
+        EnemyKind::SlagGolem => slag_golem::drawn_back(),
+        EnemyKind::CinderDrake => cinder_drake::drawn_back(),
         EnemyKind::Wight => Pose {
             // The sword heaved up and back over its shoulder, and the
             // shield swung out to its left like a door, all of it open.
@@ -1048,6 +1064,11 @@ fn landed(who: impl Into<Figure>) -> Pose {
     let kind = who.kind;
     let base = stand(who);
     let pose = match kind {
+        EnemyKind::Mimic => mimic::landed(),
+        EnemyKind::Mourner => mourner::landed(),
+        EnemyKind::Grub => grub::landed(),
+        EnemyKind::SlagGolem => slag_golem::landed(),
+        EnemyKind::CinderDrake => cinder_drake::landed(),
         EnemyKind::Wight => Pose {
             // Its whole weight dropped in behind the edge, the shield flung
             // back past its side.
@@ -1187,6 +1208,11 @@ fn carried_through(who: impl Into<Figure>) -> Pose {
     let kind = who.kind;
     let hit = landed(who);
     let pose = match kind {
+        EnemyKind::Mimic => mimic::carried_through(),
+        EnemyKind::Mourner => mourner::carried_through(),
+        EnemyKind::Grub => grub::carried_through(),
+        EnemyKind::SlagGolem => slag_golem::carried_through(),
+        EnemyKind::CinderDrake => cinder_drake::carried_through(),
         EnemyKind::Wight => Pose {
             advance: 0.16,
             bow: 0.54,
@@ -1289,6 +1315,11 @@ fn reeling(who: impl Into<Figure>) -> Pose {
     let kind = who.kind;
     let base = stand(who);
     let pose = match kind {
+        EnemyKind::Mimic => mimic::reeling(),
+        EnemyKind::Mourner => mourner::reeling(),
+        EnemyKind::Grub => grub::reeling(),
+        EnemyKind::SlagGolem => slag_golem::reeling(),
+        EnemyKind::CinderDrake => cinder_drake::reeling(),
         EnemyKind::Wight => Pose {
             // Its guard beaten open: the shield thrown out wide with the
             // arm it is strapped to and dragging it round, nothing before
@@ -1568,6 +1599,11 @@ struct Gait {
 
 fn gait(kind: EnemyKind) -> Gait {
     match kind {
+        EnemyKind::Mimic => mimic::gait(),
+        EnemyKind::Mourner => mourner::gait(),
+        EnemyKind::Grub => grub::gait(),
+        EnemyKind::SlagGolem => slag_golem::gait(),
+        EnemyKind::CinderDrake => cinder_drake::gait(),
         EnemyKind::Wight => Gait {
             // A heavy, level tread, all of it kept behind the shield.
             stride: 0.5,
@@ -1694,6 +1730,11 @@ fn gait(kind: EnemyKind) -> Gait {
 /// already its run.
 fn run_gait(kind: EnemyKind) -> Gait {
     match kind {
+        EnemyKind::Mimic => mimic::run_gait(),
+        EnemyKind::Mourner => mourner::run_gait(),
+        EnemyKind::Grub => grub::run_gait(),
+        EnemyKind::SlagGolem => slag_golem::run_gait(),
+        EnemyKind::CinderDrake => cinder_drake::run_gait(),
         EnemyKind::Wight => Gait {
             stride: 0.62,
             knee: 0.85,
@@ -1879,6 +1920,11 @@ fn walk(who: impl Into<Figure>, phase: f32) -> Pose {
     pose.roll += gait.rock * s;
     pose.bow += gait.lean;
     match kind {
+        EnemyKind::Mimic => pose = mimic::walking(pose, &gait, phase),
+        EnemyKind::Mourner => pose = mourner::walking(pose, &gait, phase),
+        EnemyKind::Grub => pose = grub::walking(pose, &gait, phase),
+        EnemyKind::SlagGolem => pose = slag_golem::walking(pose, &gait, phase),
+        EnemyKind::CinderDrake => pose = cinder_drake::walking(pose, &gait, phase),
         EnemyKind::Wight => pose = behind_shield(who, &gait, phase),
         EnemyKind::Spider => pose = scuttle([0.0, 1.0], phase),
         // Bobbing along, its hands paddling at its chest.
@@ -1950,6 +1996,11 @@ fn run(who: impl Into<Figure>, phase: f32) -> Pose {
     pose.bow += gait.lean;
     pose.nod -= 0.7 * gait.lean;
     match kind {
+        EnemyKind::Mimic => pose = mimic::running(pose, &gait, phase),
+        EnemyKind::Mourner => pose = mourner::running(pose, &gait, phase),
+        EnemyKind::Grub => pose = grub::running(pose, &gait, phase),
+        EnemyKind::SlagGolem => pose = slag_golem::running(pose, &gait, phase),
+        EnemyKind::CinderDrake => pose = cinder_drake::running(pose, &gait, phase),
         EnemyKind::Wight => pose = behind_shield(who, &gait, phase),
         EnemyKind::Spider => pose = crawl([0.0, 1.0], phase, step_of(&gait), -0.012),
         // Bounding, its claws up over its shoulders and flapping.
@@ -2008,6 +2059,11 @@ fn gathered(who: impl Into<Figure>) -> Pose {
     let base = stand(who);
     let armed = who.hold != Hold::Empty;
     match who.kind {
+        EnemyKind::Mimic => mimic::gathered(),
+        EnemyKind::Mourner => mourner::gathered(),
+        EnemyKind::Grub => grub::gathered(),
+        EnemyKind::SlagGolem => slag_golem::gathered(),
+        EnemyKind::CinderDrake => cinder_drake::gathered(),
         EnemyKind::Wight => Pose {
             // Sinking down behind the shield.
             bow: 0.16,
@@ -2123,6 +2179,11 @@ fn braced(who: impl Into<Figure>) -> Pose {
     let base = stand(who);
     let armed = who.hold != Hold::Empty;
     match who.kind {
+        EnemyKind::Mimic => mimic::braced(),
+        EnemyKind::Mourner => mourner::braced(),
+        EnemyKind::Grub => grub::braced(),
+        EnemyKind::SlagGolem => slag_golem::braced(),
+        EnemyKind::CinderDrake => cinder_drake::braced(),
         EnemyKind::Wight => Pose {
             // Its shoulder set to the back of it.
             bow: 0.3,
@@ -2237,6 +2298,8 @@ fn bracing(who: impl Into<Figure>, from: Pose, p: f32, clock: f32) -> Pose {
     let set = smooth((p - GATHER) / (TRACKING - GATHER));
     let mut pose = from.mix(gathered(who), gather).mix(braced(who), set);
     match who.kind {
+        EnemyKind::Mimic | EnemyKind::Mourner | EnemyKind::Grub => {}
+        EnemyKind::SlagGolem | EnemyKind::CinderDrake => {}
         EnemyKind::Wight => {}
         EnemyKind::Spider => {}
         // Its rump going from side to side, like a cat's.
@@ -2288,6 +2351,11 @@ fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
     let phase = gone * run_cadence(kind, 1.0);
     let base = stand(who);
     let rush = match kind {
+        EnemyKind::Mimic => mimic::charging(gone, phase),
+        EnemyKind::Mourner => mourner::charging(gone, phase),
+        EnemyKind::Grub => grub::charging(gone, phase),
+        EnemyKind::SlagGolem => slag_golem::charging(gone, phase),
+        EnemyKind::CinderDrake => cinder_drake::charging(gone, phase),
         EnemyKind::Wight => Pose {
             advance: 0.06,
             ..run(who, phase)
@@ -2375,6 +2443,14 @@ fn charging(who: impl Into<Figure>, gone: f32) -> Pose {
 fn worked_up(who: impl Into<Figure>, feat: Feat) -> Pose {
     let who: Figure = who.into();
     let back = drawn_back(who);
+    match who.kind {
+        EnemyKind::Mimic => return mimic::worked_up(feat),
+        EnemyKind::Mourner => return mourner::worked_up(feat),
+        EnemyKind::Grub => return grub::worked_up(feat),
+        EnemyKind::SlagGolem => return slag_golem::worked_up(feat),
+        EnemyKind::CinderDrake => return cinder_drake::worked_up(feat),
+        _ => {}
+    }
     match (who.kind, feat) {
         // Leant right back with the fire held up behind its head in one
         // hand, the other marking where it is to go.
@@ -2390,6 +2466,7 @@ fn worked_up(who: impl Into<Figure>, feat: Feat) -> Pose {
             ..stand(who)
         },
         (_, Feat::Lob) => worked_up(who, Feat::Spell),
+        (_, Feat::Keen | Feat::Dive | Feat::Erupt | Feat::Breath) => gathered(who),
         // Balled up on its haunches as small as it goes, its arms folded in
         // and its chin tucked down, the crown of its head to the player.
         (EnemyKind::Imp, Feat::Blink) => Pose {
@@ -2490,6 +2567,14 @@ fn worked_up(who: impl Into<Figure>, feat: Feat) -> Pose {
 fn let_go(who: impl Into<Figure>, feat: Feat) -> Pose {
     let who: Figure = who.into();
     let hit = landed(who);
+    match who.kind {
+        EnemyKind::Mimic => return mimic::let_go(feat),
+        EnemyKind::Mourner => return mourner::let_go(feat),
+        EnemyKind::Grub => return grub::let_go(feat),
+        EnemyKind::SlagGolem => return slag_golem::let_go(feat),
+        EnemyKind::CinderDrake => return cinder_drake::let_go(feat),
+        _ => {}
+    }
     match (who.kind, feat) {
         // The arm come right over and let go at the top of its reach, up on
         // its toes behind it.
@@ -2505,6 +2590,7 @@ fn let_go(who: impl Into<Figure>, feat: Feat) -> Pose {
             ..stand(who)
         },
         (_, Feat::Lob) => let_go(who, Feat::Spell),
+        (_, Feat::Keen | Feat::Dive | Feat::Erupt | Feat::Breath) => stand(who),
         // Here it is: up on the toes of one foot with the other kicked out
         // at the player, both arms flung up wide and its head thrown back,
         // laughing.
@@ -2823,6 +2909,11 @@ fn idle(who: impl Into<Figure>, clock: f32) -> Pose {
         arm.swing += 0.03 * breath;
     }
     match kind {
+        EnemyKind::Mimic => pose = mimic::idle(pose, clock),
+        EnemyKind::Mourner => pose = mourner::idle(pose, clock),
+        EnemyKind::Grub => pose = grub::idle(pose, clock),
+        EnemyKind::SlagGolem => pose = slag_golem::idle(pose, clock),
+        EnemyKind::CinderDrake => pose = cinder_drake::idle(pose, clock),
         EnemyKind::Wight => {
             // It does not breathe. Its head turns a little way, slowly, as
             // if it had forgotten what for, and the shield drags at it.
@@ -3056,6 +3147,11 @@ fn swelling(from: Pose, p: f32, clock: f32) -> Pose {
 fn dying(kind: EnemyKind, from: Pose, p: f32) -> Pose {
     let p = p.clamp(0.0, 1.0);
     match kind {
+        EnemyKind::Mimic => mimic::dying(from, p),
+        EnemyKind::Mourner => mourner::dying(from, p),
+        EnemyKind::Grub => grub::dying(from, p),
+        EnemyKind::SlagGolem => slag_golem::dying(from, p),
+        EnemyKind::CinderDrake => cinder_drake::dying(from, p),
         EnemyKind::Wight => {
             // Down on its knees, and over on its back with its arms wide,
             // the shield flat on the floor beside it.
@@ -3295,6 +3391,13 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
         }
         Mind::Staggered { t, length } => staggered(who, rest(who), t, length),
         Mind::Hauling { t } => hauling(who, enemy.chain.is_some_and(|c| c.caught), t, clock),
+        // Its fire pouring out of it, `p` of the way through the breath.
+        Mind::Breathing { t } => {
+            let p = kind.breath().map_or(1.0, |b| (t / b.lasts).clamp(0.0, 1.0));
+            cinder_drake::breathing(p, clock)
+        }
+        // Under the floor, where nothing sees it.
+        Mind::Tunnelling { .. } => stand(who),
         Mind::Swelling { .. } => swelling(stand(who), enemy.swell_progress().unwrap_or(0.0), clock),
         Mind::Dying { t } => dying(kind, rest(who), t / DEATH_TIME),
     };
@@ -3309,7 +3412,7 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
 }
 
 /// The poses [`named`] knows.
-pub const POSE_NAMES: [&str; 38] = [
+pub const POSE_NAMES: [&str; 45] = [
     "stand",
     "walk",
     "stride",
@@ -3348,6 +3451,13 @@ pub const POSE_NAMES: [&str; 38] = [
     "hook",
     "haul",
     "drag",
+    "keen-up",
+    "keen",
+    "dive-up",
+    "dive",
+    "erupt",
+    "breath-up",
+    "breath",
 ];
 
 /// One of a kind's poses by name (see [`POSE_NAMES`]), for looking at it
@@ -3415,6 +3525,13 @@ pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
         "hook" => let_go(who, Feat::Hook),
         "haul" => hauling(who, true, 0.0, 0.0),
         "drag" => dragging(who, ready, 0.5, 1.5, 0.0),
+        "keen-up" => worked_up(who, Feat::Keen),
+        "keen" => let_go(who, Feat::Keen),
+        "dive-up" => worked_up(who, Feat::Dive),
+        "dive" => let_go(who, Feat::Dive),
+        "erupt" => let_go(who, Feat::Erupt),
+        "breath-up" => worked_up(who, Feat::Breath),
+        "breath" => let_go(who, Feat::Breath),
         _ => return None,
     })
 }

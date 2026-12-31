@@ -34,21 +34,26 @@ pub mod bone_abbot;
 pub mod broodmother;
 pub mod brute;
 pub mod cave_troll;
+pub mod cinder_drake;
 pub mod clutter;
 pub mod fire;
 pub mod gaoler;
 pub mod gear;
 pub mod ghoul;
+pub mod grub;
 pub mod imp;
 pub mod lord;
 pub mod makes;
 mod materials;
+pub mod mimic;
+pub mod mourner;
 pub mod panels;
 pub mod props;
 pub mod rat;
 pub mod regalia;
 mod roots;
 pub mod skeleton;
+pub mod slag_golem;
 pub mod spider;
 mod strata;
 pub mod tomb_guardian;
@@ -65,19 +70,24 @@ pub use self::{
     broodmother::broodmother_skin,
     brute::brute_skin,
     cave_troll::cave_troll_skin,
+    cinder_drake::cinder_drake_skin,
     clutter::clutter,
     fire::fire,
     gaoler::gaoler_skin,
     gear::gear,
     ghoul::ghoul_skin,
+    grub::grub_skin,
     imp::imp_skin,
     lord::lord_skin,
     materials::{bone, cloth, flesh, iron, leather, plain, steel, wood},
+    mimic::mimic_skin,
+    mourner::mourner_skin,
     props::props,
     rat::rat_skin,
     regalia::regalia,
     roots::roots,
     skeleton::skeleton_skin,
+    slag_golem::slag_golem_skin,
     spider::spider_skin,
     strata::{
         boards, boards_2, boards_3, cave_ceiling, cave_floor, cave_floor_2, cave_floor_3,
@@ -342,9 +352,19 @@ pub mod layer {
     pub const SKIN_IMP: u32 = 81;
     /// The gaoler's skin, and his hook's and chain's.
     pub const SKIN_GAOLER: u32 = 82;
+    /// The mimic's skin.
+    pub const SKIN_MIMIC: u32 = 83;
+    /// The mourner's skin.
+    pub const SKIN_MOURNER: u32 = 84;
+    /// The grub's skin.
+    pub const SKIN_GRUB: u32 = 85;
+    /// The slag golem's skin.
+    pub const SKIN_SLAG_GOLEM: u32 = 86;
+    /// The cinder drake's skin.
+    pub const SKIN_CINDER_DRAKE: u32 = 87;
     /// How many layers are painted one way only: the first of the makes
     /// ([`MADE`]) follows them.
-    pub const ONCE: u32 = 83;
+    pub const ONCE: u32 = 88;
     /// The finishes and sheets that weapons and armour are made of, each of
     /// which is painted once more for every rarity, so that a better thing
     /// is of better stuff and better kept (see [`super::makes`]). Their
@@ -560,6 +580,15 @@ const PAINTED_ONCE: [Layer; layer::ONCE as usize] = [
     Layer::patched(layer::SKIN_SPIDER, "skin-spider", spider_skin),
     Layer::patched(layer::SKIN_IMP, "skin-imp", imp_skin),
     Layer::patched(layer::SKIN_GAOLER, "skin-gaoler", gaoler_skin),
+    Layer::patched(layer::SKIN_MIMIC, "skin-mimic", mimic_skin),
+    Layer::patched(layer::SKIN_MOURNER, "skin-mourner", mourner_skin),
+    Layer::patched(layer::SKIN_GRUB, "skin-grub", grub_skin),
+    Layer::patched(layer::SKIN_SLAG_GOLEM, "skin-slag-golem", slag_golem_skin),
+    Layer::patched(
+        layer::SKIN_CINDER_DRAKE,
+        "skin-cinder-drake",
+        cinder_drake_skin,
+    ),
 ];
 
 /// Every layer, in the order of their numbers: those painted once, and
