@@ -63,9 +63,8 @@ pub const SPIDER_PAY: Pay = Pay::new(0.16, 1, 5);
 pub const IMP_PAY: Pay = Pay::new(0.4, 1, 5);
 /// A gaoler, who has the keys and something put by.
 pub const GAOLER_PAY: Pay = Pay::new(0.5, 2, 6);
-/// A mimic, which has eaten those who came to open it: always, and as a
-/// chest does.
-pub const MIMIC_PAY: Pay = Pay::new(1.0, 4, 10);
+/// A mimic: little, for it always holds an item as well.
+pub const MIMIC_PAY: Pay = Pay::new(0.3, 1, 4);
 /// A mourner, as a bloat.
 pub const MOURNER_PAY: Pay = Pay::new(0.4, 2, 5);
 /// A grub: what is left of whoever it came up under.

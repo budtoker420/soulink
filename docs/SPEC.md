@@ -1121,7 +1121,7 @@ once, and leaves the character stronger for some minutes after.
 
   | | Skeleton | Rats | Ghoul | Bloat | Wight | Spiders | Imp | Gaoler | Mimic | Mourner | Grub |
   |---|---|---|---|---|---|---|---|---|---|---|---|
-  | The Cellars | 26 | 11 | 22 | 10 | 6 | 4 | 2 | 10 | 4 | 3 | 2 |
+  | The Cellars | 28 | 11 | 22 | 10 | 6 | 4 | 2 | 10 | 2 | 3 | 2 |
   | The Crypt | 33 | 6 | 10 | 8 | 18 | 3 | 2 | 3 | 2 | 13 | 2 |
   | The Caves | 10 | 17 | 21 | 9 | 3 | 18 | 2 | 2 | 2 | 2 | 14 |
   | The Burning Deep | 19 | 5 | 16 | 20 | 6 | 3 | 16 | 4 | 3 | 4 | 4 |
@@ -1191,7 +1191,7 @@ once, and leaves the character stronger for some minutes after.
   | Radius | 0.28 | 0.24 | 0.3 |
   | Notices within | 1.25 | 9 | 8 |
   | Experience | 16 | 14 | 16 |
-  | Coin | 4 to 10, always | 2 to 5, 2 times in 5 | 2 to 6, 2 in 5 |
+  | Coin | 1 to 4, 3 times in 10 | 2 to 5, 2 times in 5 | 2 to 6, 2 in 5 |
   | Its trick | Passes for a chest | Mends and quickens the pack | Goes under the floor |
 
   - **The Mimic** passes for a shut chest until someone comes for what is in
@@ -1212,7 +1212,7 @@ once, and leaves the character stronger for some minutes after.
     tiles, comes no nearer than 5 by herself, and keens: 1.4 s, climbing,
     and every such enemy that near gets back a quarter of its full health
     and moves and strikes 1.25 times as fast for 5 s. She is spent for 0.8 s
-    and waits 7 s for the next. It does nothing for herself, another
+    and waits 7 s for the next. She does nothing for herself, another
     mourner, a sub-boss or a boss, nor for one that has noticed nobody. A
     stagger stops it. Alone, or in reach, she comes on with her nails.
   - **The Grub.** From 1.8 to 8 tiles off in sight of the player it goes

@@ -34,9 +34,9 @@ pub enum EnemyKind {
     Ghoul,
     /// Slow, fat with gas, and bursts when it is slain.
     Bloat,
-    /// The sub-boss of the Cellars and the Burning Deep.
+    /// The sub-boss of the Cellars.
     Brute,
-    /// The boss of the Cellars and the Burning Deep.
+    /// The boss of the Cellars.
     Lord,
     /// The Crypt's sub-boss: slow, plated in stone, and slams the floor.
     TombGuardian,
@@ -189,7 +189,7 @@ const fn degrees(d: f32) -> f32 {
 const SKELETON: EnemyDef = EnemyDef {
     name: "Skeleton",
     rank: Rank::Ordinary,
-    share: [0.26, 0.33, 0.10, 0.19],
+    share: [0.28, 0.33, 0.10, 0.19],
     pack: None,
     stats: EnemyStats {
         max_health: 53.0,
@@ -1661,7 +1661,7 @@ const GAOLER: EnemyDef = EnemyDef {
 const MIMIC: EnemyDef = EnemyDef {
     name: "Mimic",
     rank: Rank::Ordinary,
-    share: [0.04, 0.02, 0.02, 0.03],
+    share: [0.02, 0.02, 0.02, 0.03],
     pack: None,
     stats: EnemyStats {
         max_health: 62.0,
@@ -2759,14 +2759,14 @@ mod tests {
             let expected = match was.unit() {
                 roll if roll < 0.02 => EnemyKind::Grub,
                 roll if roll < 0.05 => EnemyKind::Mourner,
-                roll if roll < 0.09 => EnemyKind::Mimic,
-                roll if roll < 0.19 => EnemyKind::Gaoler,
-                roll if roll < 0.21 => EnemyKind::Imp,
-                roll if roll < 0.25 => EnemyKind::Spider,
-                roll if roll < 0.31 => EnemyKind::Wight,
-                roll if roll < 0.41 => EnemyKind::Bloat,
-                roll if roll < 0.63 => EnemyKind::Ghoul,
-                roll if roll < 0.74 => EnemyKind::Rat,
+                roll if roll < 0.07 => EnemyKind::Mimic,
+                roll if roll < 0.17 => EnemyKind::Gaoler,
+                roll if roll < 0.19 => EnemyKind::Imp,
+                roll if roll < 0.23 => EnemyKind::Spider,
+                roll if roll < 0.29 => EnemyKind::Wight,
+                roll if roll < 0.39 => EnemyKind::Bloat,
+                roll if roll < 0.61 => EnemyKind::Ghoul,
+                roll if roll < 0.72 => EnemyKind::Rat,
                 _ => EnemyKind::Skeleton,
             };
             assert_eq!(
