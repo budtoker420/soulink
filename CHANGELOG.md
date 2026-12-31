@@ -10,6 +10,22 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 31 December 2026
 
+#### Enemies
+
+- **The Burning Deep has masters of its own.** The Slag Golem holds its lesser
+  lair and the Cinder Drake its last, where the Brute and the Lord used to turn
+  up again. The Brute and the Lord keep to the Cellars.
+- **Three new enemies.** The Mimic passes for a shut chest until you come for
+  what is in it, and has always swallowed something. The Mourner hangs back and
+  keens, which mends and quickens the pack in front of her. The Grub goes under
+  the floor and comes up beneath you.
+- **Every enemy has more ways to strike**: two to four more each, out of a jab, a
+  lunge, a sweep, a crush and a second blow on the heels of the first. Each is
+  drawn back in a way of its own. They are harder to read, and not stronger: the
+  damage over a fight is within 12% of what it was.
+- **The Bloat has a new body**: a stitched, split belly lit from inside, one arm
+  swollen and the other down to the bone.
+
 #### Sound
 
 - **Bosses and sub-bosses sound like something to be afraid of.** Their voices
