@@ -17,7 +17,7 @@ use crate::{
     },
     grid::TileGrid,
     interact,
-    items::WeaponKind,
+    items::{ItemId, WeaponKind},
     player,
     races::Race,
     rng::Rng,
@@ -2067,6 +2067,11 @@ pub struct Fighter {
     /// Hits left in which a Venom Vial's coat makes the poison stronger
     /// (see [`crate::poison::COATING`]).
     pub coated: u8,
+    /// Hits left in which Barbed Oil has the weapon in hand cause bleeding.
+    pub oiled: u8,
+    /// What is in the main hand, so that oil is wiped off with a change of
+    /// weapon and with nothing else that is put on.
+    pub hand: Option<ItemId>,
     /// Whether the weapon in hand is a one-handed blade, a sword or a
     /// dagger ([`crate::weapons::WeaponDef::blade`]).
     pub blade: bool,
@@ -2160,6 +2165,8 @@ impl Default for Fighter {
             companions: 1.0,
             venom: 0.0,
             coated: 0,
+            oiled: 0,
+            hand: None,
             blade: false,
             own: false,
             // The Monk's.
@@ -2226,6 +2233,7 @@ impl Fighter {
         self.lunge = None;
         self.unseen = 0.0;
         self.turned = None;
+        (self.coated, self.oiled) = (0, 0);
         self.knack.settle();
     }
 
@@ -4025,6 +4033,8 @@ pub(crate) enum Hit {
 ///
 /// Rending leaves a dose of bleeding in one that was staggered already and
 /// lived, off a direct hit alone, and not off a shot that a rule loosed.
+/// Barbed Oil ([`Fighter::oiled`]) leaves one in anyone who lived through
+/// such a hit, and has one hit fewer left for it.
 ///
 /// Each enchant that had a hand in the blow is told of with an
 /// [`Event::Proc`]: Cruel, Ambush and Giant-slayer when they added to it,
@@ -4140,8 +4150,11 @@ fn strike_as(
     }
     // After the rules have answered, so that none answers this.
     let bleed = crate::poison::Lasting::Bleed;
-    let rends = reeling && how != Hit::Blast && !fighter.knack.hushed;
-    let rent = rends && fighter.lace(enemy, bleed, 1, gear.rending, events);
+    let direct = how != Hit::Blast && !fighter.knack.hushed;
+    let rent = direct && reeling && fighter.lace(enemy, bleed, 1, gear.rending, events);
+    if direct && fighter.oiled > 0 && fighter.lace(enemy, bleed, 1, 1.0, events) {
+        fighter.oiled -= 1;
+    }
     for (worked, enchant) in [
         (gear.leech > 0.0 && dealt > 0.0 && hurt, Enchant::Leeching),
         (gear.cruel > 0.0 && reeling, Enchant::Cruel),
@@ -11971,6 +11984,47 @@ mod tests {
             e.health = 1.0;
         };
         assert_eq!(bled(LIGHT, false, &dying), 0.0);
+    }
+
+    #[test]
+    fn barbed_oil_draws_blood_with_every_direct_hit_until_it_is_spent() {
+        use crate::{combat::rules::BLEED_DOSE, poison::Lasting};
+        let mut f = Fighter {
+            oiled: 3,
+            coated: 2,
+            venom: 1.0,
+            ..Fighter::default()
+        };
+        f.knack.bleed = 20.0;
+        let blow = Blow {
+            damage: 1.0,
+            dir: NORTH,
+            knockback: 0.0,
+            impact: 0.0,
+        };
+        let mut hit = |how: Hit, unbidden: bool, prepare: &dyn Fn(&mut Enemy)| {
+            f.knack.hushed = unbidden;
+            let mut e = dummy(Vec2::new(5.5, 3.5));
+            prepare(&mut e);
+            strike_as(&mut f, &open_room(), &mut e, blow, how, &mut Vec::new());
+            let bleeds = e.ails.get(Lasting::Bleed).map_or(0.0, |on| on.strength);
+            (bleeds, f.oiled, f.coated)
+        };
+        let dose = 20.0 * BLEED_DOSE;
+        // Not off a blast's edge, nor a shot a rule loosed, nor on the dead,
+        // and none of those costs any.
+        assert_eq!(hit(Hit::Blast, false, &|_| {}), (0.0, 3, 2));
+        assert_eq!(hit(Hit::Shot, true, &|_| {}), (0.0, 3, 2));
+        let dying = |e: &mut Enemy| e.health = 0.5;
+        assert_eq!(hit(LIGHT, false, &dying), (0.0, 3, 2));
+        // It shares a blade with venom, and each counts its own hits.
+        assert_eq!(hit(Hit::Shot, false, &|_| {}), (dose, 2, 2));
+        assert_eq!(hit(LIGHT, false, &|_| {}), (dose, 1, 1));
+        assert_eq!(
+            hit(Hit::Swing(Stroke::Finisher), false, &|_| {}),
+            (dose, 0, 0)
+        );
+        assert_eq!(hit(LIGHT, false, &|_| {}), (0.0, 0, 0));
     }
 
     #[test]

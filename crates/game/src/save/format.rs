@@ -169,6 +169,8 @@ pub struct Save {
     pub pitch: f32,
     /// Seconds of sight elixir left.
     pub sight: f32,
+    /// Hits left of what is on the weapon: a Venom Vial's coat, Barbed Oil.
+    pub coats: [u8; 2],
     pub spot: Spot,
     /// They have fallen where they stand, and death is not the end of them
     /// ([`Character::permadeath`] is off): the game carried on from this
@@ -486,6 +488,12 @@ impl Save {
         line("yaw", self.yaw.to_string());
         line("pitch", self.pitch.to_string());
         line("sight", self.sight.to_string());
+        // Written since Barbed Oil came in, and only with something on the
+        // weapon. Any other file reads as it always did and the version
+        // stands.
+        if self.coats != [0; 2] {
+            line("coats", format!("{} {}", self.coats[0], self.coats[1]));
+        }
         // Written since resting came in, and only once a rest has been
         // taken: the floor of the last short one, the layer of the last
         // long one, and the seconds each buff has left. Any other file reads
@@ -1144,6 +1152,15 @@ impl Save {
             yaw: lines.float("yaw")?,
             pitch: lines.float("pitch")?,
             sight: lines.float("sight")?.max(0.0),
+            coats: match lines.opt("coats") {
+                None => [0; 2],
+                Some(value) => {
+                    let mut w = Words::of("coats", value);
+                    let coats = [w.num()?, w.num()?];
+                    w.end()?;
+                    coats
+                }
+            },
             spot,
             fallen: lines.said("fallen", "1")?,
         })
@@ -1347,6 +1364,7 @@ pub(crate) mod tests {
             yaw: 1.5707964,
             pitch: -0.25,
             sight: 12.5,
+            coats: [3, 7],
             fallen: false,
             spot: Spot::Floor(FloorState {
                 fingerprint: 0x0123_4567_89ab_cdef,
@@ -1496,6 +1514,24 @@ pub(crate) mod tests {
         save.character.rests = Rests::default();
         assert_eq!(save.to_text(), old);
         assert_eq!(back.to_text(), old);
+    }
+
+    #[test]
+    fn a_file_from_before_oil_has_nothing_on_the_weapon() {
+        let mut save = sample(Class::Rogue);
+        let text = save.to_text();
+        assert_eq!(Save::parse(&text).unwrap().coats, [3, 7]);
+        let old = text.replace("coats = 3 7\n", "");
+        assert_ne!(old, text);
+        assert_eq!(Save::parse(&old).unwrap().coats, [0; 2]);
+        // And with nothing on it a file is written as it was before.
+        save.coats = [0; 2];
+        assert_eq!(save.to_text(), old);
+        for value in ["", "3", "3 7 1", "-1 7", "3 900", "3 some"] {
+            let bad = text.replace("coats = 3 7", &format!("coats = {value}"));
+            let err = Save::parse(&bad).unwrap_err();
+            assert!(err.starts_with("coats:"), "{value:?}: {err}");
+        }
     }
 
     #[test]

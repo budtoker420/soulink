@@ -681,6 +681,11 @@ impl World {
         if fighter.venom <= 0.0 {
             fighter.coated = 0;
         }
+        let hand = self.character.inventory.equipped(items::Slot::MainHand);
+        let hand = hand.map(|item| item.id);
+        if fighter.hand != hand {
+            (fighter.hand, fighter.oiled) = (hand, 0);
+        }
         fighter.flow = crate::mastery::flow(&self.character);
         // What some skills ask of the weapon in hand: that it is a
         // one-handed blade, or the kind the character has made their own.
@@ -1829,6 +1834,7 @@ impl World {
         };
         hud::draw_vitals(ui, fighter, alarms, weapon);
         hud::draw_belt(ui, &self.character.inventory, self.effects.sight_left());
+        hud::draw_coats(ui, fighter.coated, fighter.oiled);
         hud::draw_rest(ui, &self.rest_view());
         hud::draw_skills(ui, fighter);
         hud::draw_perk_lights(ui, &self.perk_lights);

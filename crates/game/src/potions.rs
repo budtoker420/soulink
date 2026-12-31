@@ -11,7 +11,7 @@ use engine::{InputState, KeyCode, glam::Vec2};
 use crate::{
     combat::Fighter,
     items::{BELT_SIZE, Character, Consumable, ItemKind, Place},
-    poison::COATED_HITS,
+    poison::{COATED_HITS, OILED_HITS},
 };
 
 /// Seconds a sight elixir lasts, counted in play: it stands still while the
@@ -242,8 +242,15 @@ pub fn drink(
                 .ok_or("Your stamina is full")?;
             Ok(format!("{name}  +{gain} stamina"))
         }
-        // STAND-IN: the oil's.
-        Consumable::BarbedOil => Err("It does nothing yet"),
+        Consumable::BarbedOil => {
+            if fighter.oiled >= OILED_HITS {
+                return Err("The weapon is oiled already");
+            }
+            fighter.oiled = OILED_HITS;
+            Ok(format!(
+                "{name}  your next {OILED_HITS} hits cause bleeding"
+            ))
+        }
         // As for the smoke bomb: each is the world's to see to.
         Consumable::FrostFlask => Err("A frost flask is thrown, not drunk"),
         Consumable::BlackCandle => Err("A black candle is lit, not drunk"),
@@ -285,6 +292,26 @@ fn restore(value: &mut f32, max: f32, amount: u32) -> Option<u32> {
     let before = shown(*value);
     *value = (*value + amount as f32).min(max);
     Some((shown(*value) - before) as u32)
+}
+
+/// Puts one `what` in the first cell of the belt, in place of whatever was
+/// there.
+#[cfg(test)]
+pub(crate) fn on_the_belt(world: &mut crate::world::World, what: Consumable) {
+    use crate::items::{Attributes, Item, ItemId, Rarity};
+    let inventory = &mut world.character.inventory;
+    let _ = inventory.take(Place::Belt(0));
+    let item = Item {
+        id: ItemId(900),
+        name: what.def().name.to_string(),
+        rarity: Rarity::Common,
+        kind: ItemKind::Consumable(what),
+        bonuses: Attributes::ZERO,
+        item_level: 1,
+        enchants: Vec::new(),
+        modifiers: Vec::new(),
+    };
+    assert!(inventory.restore(Place::Belt(0), item));
 }
 
 #[cfg(test)]
@@ -488,6 +515,42 @@ mod tests {
         (f.stamina, f.health) = (0.0, 0.0);
         assert_eq!(again(&mut f), Drink::Refused("You are dead"));
         assert!(ch.inventory.get(Place::Belt(0)).is_some());
+    }
+
+    #[test]
+    fn oil_goes_on_any_weapon_until_it_is_changed_or_the_wearer_falls() {
+        for class in Class::ALL {
+            let mut world = World::with_class(Run::new(1), class);
+            on_the_belt(&mut world, Consumable::BarbedOil);
+            let got = world.drink_belt(0);
+            assert!(matches!(got, Drink::Drank(_)), "{class:?}: {got:?}");
+            assert_eq!(world.combat.fighter.oiled, OILED_HITS);
+            // Fresh, it wants no more; part gone, it is made up to the full.
+            on_the_belt(&mut world, Consumable::BarbedOil);
+            let got = world.drink_belt(0);
+            assert_eq!(got, Drink::Refused("The weapon is oiled already"));
+            assert!(world.character.inventory.get(Place::Belt(0)).is_some());
+            world.combat.fighter.oiled = 3;
+            assert!(matches!(world.drink_belt(0), Drink::Drank(_)));
+            assert_eq!(world.combat.fighter.oiled, OILED_HITS);
+            // It stays on through a change of anything else.
+            let chest = Place::Equipped(crate::items::Slot::Chest);
+            let _ = world.character.inventory.take(chest);
+            world.apply_gear();
+            assert_eq!(world.combat.fighter.oiled, OILED_HITS, "{class:?}");
+            // Another weapon has none, even one of the same kind.
+            let hand = Place::Equipped(crate::items::Slot::MainHand);
+            let mut other = world.character.inventory.take(hand).unwrap();
+            other.id = ItemId(901);
+            assert!(world.character.inventory.restore(hand, other));
+            world.apply_gear();
+            assert_eq!(world.combat.fighter.oiled, 0, "{class:?}");
+            // And neither oil nor venom outlasts a fall.
+            let fighter = &mut world.combat.fighter;
+            (fighter.oiled, fighter.coated) = (5, 5);
+            fighter.rise();
+            assert_eq!((fighter.oiled, fighter.coated), (0, 0));
+        }
     }
 
     #[test]

@@ -1460,6 +1460,12 @@ pub(crate) const WELL: Color = Color::rgb8(20, 18, 15);
 const KEY_EMPTY: Color = Color::rgb8(82, 76, 62);
 /// The sight elixir's mark: the mossy green of its liquid, muted.
 const TEXT_SIGHT: Color = Color::rgb8(150, 170, 112);
+/// The hits left of the venom's coat and of the oil's: its yellower green,
+/// and old blood.
+const TEXT_COATS: [Color; 2] = [Color::rgb8(176, 172, 92), Color::rgb8(190, 98, 82)];
+/// From the sight elixir's mark up to the venom's and down to the oil's, at
+/// the design size.
+const COAT_STEP: f32 = icons::GRID + 1.0;
 
 /// Where the belt strip goes on a `w` x `h` screen: bottom centre, clear
 /// of the vitals on the left and well below the prompt and notice lines.
@@ -1473,6 +1479,9 @@ pub struct BeltLayout {
     pub keys_y: f32,
     /// The sight elixir's mark, right of the frame: its icon and time.
     pub mark: Rect,
+    /// The marks of what is on the weapon, over and under the elixir's: the
+    /// venom's coat and the oil.
+    pub coats: [Rect; 2],
 }
 
 impl BeltLayout {
@@ -1510,11 +1519,15 @@ impl BeltLayout {
             wells,
             keys_y,
             mark,
+            coats: [-1.0, 1.0].map(|row| Rect {
+                y: mark.y + row * COAT_STEP * k,
+                ..mark
+            }),
         }
     }
 
     /// Everything the strip may draw on: the frame and its end caps, the key
-    /// numbers and the sight elixir's mark.
+    /// numbers and the marks beside it.
     #[cfg(test)]
     pub fn bounds(&self, k: f32) -> Rect {
         let caps = self.frame.inset(-2.0 * k);
@@ -1524,7 +1537,8 @@ impl BeltLayout {
             self.frame.w,
             GLYPH_HEIGHT as f32 * k,
         );
-        union(union(caps, keys), self.mark)
+        let marks = union(self.coats[0], self.coats[1]);
+        union(union(caps, keys), marks)
     }
 }
 
@@ -1578,6 +1592,35 @@ pub fn draw_belt(ui: &mut Ui, inventory: &Inventory, sight_left: f32) {
         let ty = (m.center().y - GLYPH_HEIGHT as f32 * k / 2.0).round();
         let tx = m.x + icons::GRID * k + 3.0 * k;
         ui.text(tx, ty, s, TEXT_SIGHT, &sight_time(sight_left));
+    }
+}
+
+/// What is on the weapon in hand, beside the belt as the sight elixir's mark
+/// is: for a Venom Vial's coat and for Barbed Oil, while either lasts, its
+/// picture and how many hits are left of it.
+pub fn draw_coats(ui: &mut Ui, coated: u8, oiled: u8) {
+    let s = scale(ui);
+    let k = s as f32;
+    let marks = BeltLayout::new(ui.width(), ui.height()).coats;
+    let coats = [
+        (Consumable::VenomVial, coated),
+        (Consumable::BarbedOil, oiled),
+    ];
+    for (((what, left), m), color) in coats.into_iter().zip(marks).zip(TEXT_COATS) {
+        if left > 0 {
+            icons::draw(
+                ui,
+                icons::Icon::Potion(what),
+                m.x,
+                m.y,
+                k,
+                color,
+                Style::Full,
+            );
+            let ty = (m.center().y - GLYPH_HEIGHT as f32 * k / 2.0).round();
+            let tx = m.x + icons::GRID * k + 3.0 * k;
+            ui.text(tx, ty, s, color, &left.to_string());
+        }
     }
 }
 
@@ -2720,6 +2763,25 @@ mod tests {
         }
         assert_eq!(sight_time(12.3), "13s");
         assert_eq!(sight_time(potions::SIGHT_TIME), "30s");
+    }
+
+    #[test]
+    fn what_is_on_the_weapon_shows_beside_the_belt_while_it_lasts() {
+        for (w, h) in HUD_SIZES {
+            let count = |coated: u8, oiled: u8| {
+                let mut ui = Ui::new(w, h);
+                draw_coats(&mut ui, coated, oiled);
+                ui.quad_count()
+            };
+            assert_eq!(count(0, 0), 0);
+            let (venom, oil) = (count(12, 0), count(0, 12));
+            assert!(venom > 0 && oil > 0);
+            assert_eq!(count(12, 12), venom + oil);
+            // Neither on the other, nor on the sight elixir's between them.
+            let l = BeltLayout::new(w, h);
+            let [venom, oil] = l.coats;
+            assert!(venom.bottom() <= l.mark.y && l.mark.bottom() <= oil.y);
+        }
     }
 
     #[test]

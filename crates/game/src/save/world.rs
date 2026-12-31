@@ -20,7 +20,7 @@ use crate::{
     grid::TileGrid,
     ground::GroundItem,
     items::ItemIds,
-    player,
+    player, poison,
     potions::Effects,
     run::Run,
     shop,
@@ -109,6 +109,7 @@ impl World {
             yaw: self.player.yaw,
             pitch: self.player.pitch,
             sight: self.effects.sight_left(),
+            coats: [self.combat.fighter.coated, self.combat.fighter.oiled],
             spot,
             fallen,
         })
@@ -318,6 +319,12 @@ impl World {
         fighter.health = save.health.clamp(1.0, fighter.max_health.max(1.0));
         fighter.mana = save.mana.clamp(0.0, fighter.max_mana.max(0.0));
         fighter.stamina = save.stamina.clamp(0.0, fighter.max_stamina.max(0.0));
+        // On the weapon that is in hand by now, and no more than one flask's.
+        let [coated, oiled] = save.coats;
+        if fighter.venom > 0.0 {
+            fighter.coated = coated.min(poison::COATED_HITS);
+        }
+        fighter.oiled = oiled.min(poison::OILED_HITS);
         world.character.health = fighter.health.ceil() as u32;
         world.character.mana = fighter.mana as u32;
 
@@ -643,6 +650,23 @@ mod tests {
         // It fades in, and saving it again says the same thing.
         assert_eq!(back.phase, Phase::Arriving { t: 0.0 });
         assert_eq!(back.to_save(5), world.to_save(5));
+    }
+
+    #[test]
+    fn what_is_left_on_the_weapon_comes_back() {
+        for (class, venom) in [(Class::Rogue, 5), (Class::Barbarian, 0)] {
+            let mut world = World::with_class(Run::at_depth(6, 7), class);
+            (world.combat.fighter.coated, world.combat.fighter.oiled) = (venom, 9);
+            let back = through_a_file(&world);
+            let fighter = &back.combat.fighter;
+            assert_eq!((fighter.coated, fighter.oiled), (venom, 9), "{class:?}");
+            // No more than a flask gives, and venom on no other class's.
+            let mut save = world.to_save(5).unwrap();
+            save.coats = [200, 200];
+            let fighter = World::from_save(&save).combat.fighter;
+            let coat = if venom > 0 { poison::COATED_HITS } else { 0 };
+            assert_eq!((fighter.coated, fighter.oiled), (coat, poison::OILED_HITS));
+        }
     }
 
     #[test]
