@@ -1219,6 +1219,16 @@ impl World {
                 } => self
                     .flashes
                     .push(actors::Flash::new(actors::FlashKind::Slam(*kind), *pos)),
+                Event::EnemyFeatDone {
+                    kind,
+                    feat: combat::Feat::Keen,
+                    pos,
+                } => {
+                    if let Some(keen) = kind.keen() {
+                        let ring = actors::FlashKind::Keen(keen.radius);
+                        self.flashes.push(actors::Flash::new(ring, *pos));
+                    }
+                }
                 Event::OutOfMana => self.fizzle = FIZZLE_TIME,
                 Event::OutOfStamina => self.winded = WINDED_TIME,
                 Event::Perk { sigil, .. } => self.perk_lights.light(*sigil),
@@ -4788,14 +4798,28 @@ mod tests {
                 radius: 1.5,
             },
             Event::FrostBurst { pos: there },
+            Event::EnemyFeatDone {
+                kind: combat::EnemyKind::Mourner,
+                feat: combat::Feat::Keen,
+                pos: there,
+            },
         ];
         run_ticks(&mut world, &[], 1);
-        use actors::FlashKind::{Blast, Mark, Nova, Slammed, Unbound, Venom};
-        let all = [Unbound, Mark, Slammed, Venom, Blast(1.5), Nova];
-        assert_eq!(kinds(&world), all);
+        use actors::FlashKind::{Blast, Keen, Mark, Nova, Slammed, Unbound, Venom};
+        let heard = combat::EnemyKind::Mourner.keen().unwrap().radius;
+        let lit = [
+            Unbound,
+            Mark,
+            Slammed,
+            Venom,
+            Blast(1.5),
+            Nova,
+            Keen(heard),
+        ];
+        assert_eq!(kinds(&world), lit);
         assert_eq!(crate::frost::REACH, crate::combat::NOVA_RADIUS);
         assert!(world.flashes.iter().all(|f| f.pos == there));
-        run_ticks(&mut world, &[], ticks_for(Unbound.life()) + 30);
+        run_ticks(&mut world, &[], ticks_for(Keen(heard).life()) + 30);
         assert!(world.flashes.is_empty());
         // A blink flashes at either end of its step.
         run_ticks(&mut world, &[SKILL_KEYS[1]], 1);

@@ -520,6 +520,45 @@ fn a_caster_gathers_light_and_what_it_calls_up_rises_in_it() {
 }
 
 #[test]
+fn her_keening_goes_out_to_those_it_quickens_and_shows_on_them_after() {
+    let keen = EnemyKind::Mourner.keen().unwrap();
+    let mut combat = Combat::new();
+    // Herself, one who hears her now, one who heard another, and one who
+    // hears nothing.
+    for (kind, at, quickened) in [
+        (EnemyKind::Mourner, FOE, keen.lasts),
+        (EnemyKind::Ghoul, FOE + Vec2::X, keen.lasts),
+        (EnemyKind::Ghoul, FOE - Vec2::X, 0.5 * keen.lasts),
+        (EnemyKind::Ghoul, FOE + Vec2::Y, 0.0),
+    ] {
+        let mut e = Enemy::new(kind, false, 1, at);
+        e.quickened = quickened;
+        combat.enemies.push(e);
+    }
+    let done = Event::EnemyFeatDone {
+        kind: EnemyKind::Mourner,
+        feat: Feat::Keen,
+        pos: FOE,
+    };
+    let p = seen_by(&me(), &[done], &combat);
+    let [ask] = p.asked[..] else {
+        panic!("{:?}", p.asked);
+    };
+    assert!(ask.effect == Effect::Drawn && ask.dir.x > 0.8, "{ask:?}");
+
+    let after = |quickened: f32| {
+        let mut world = quiet(Class::Barbarian);
+        let foe = world.player.pos + world.player.forward() * 1.5;
+        let mut e = Enemy::new(EnemyKind::Ghoul, false, 1, foe);
+        e.quickened = quickened;
+        world.combat.enemies.push(e);
+        motes(&mut world, Effect::Charm, Some(colour(KEENED_LIGHT)), 4.0)
+    };
+    assert!((2..=14).contains(&after(keen.lasts)));
+    assert_eq!(after(0.0), 0);
+}
+
+#[test]
 fn a_surge_is_drawn_in_from_the_slain_and_mending_shows_in_the_draught() {
     let mut world = quiet(Class::Mage);
     let foe = world.player.pos + world.player.forward();

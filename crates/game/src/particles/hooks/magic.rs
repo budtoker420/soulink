@@ -62,6 +62,13 @@ const BLINKING_LIGHT: u32 = 0xe8862a;
 /// Motes a second off the head of an enemy a Death Mark is on.
 const MARKED: f32 = 1.5;
 
+/// Motes a second off an enemy quickened by a mourner's keening, their
+/// colour, and the strength of what goes to each from her as she lets it
+/// go: six or so.
+const KEENED: f32 = 1.5;
+const KEENED_LIGHT: u32 = 0xb4a2c6;
+const KEENED_GIFT: f32 = 1.5;
+
 /// Motes a second round a boss that has let the player go and is mending at
 /// home: some two dozen for all of its health. And how many more as it is
 /// whole again.
@@ -292,6 +299,21 @@ impl Particles {
         self.burst_in(Effect::Draught, over(at, high), Vec3::Y, one, tint);
     }
 
+    /// A mourner of `kind` at `pos` letting her keening go: motes out of her
+    /// mouth to everyone whom it has just quickened.
+    pub(super) fn keened(&mut self, kind: EnemyKind, pos: Vec2, combat: &Combat) {
+        let Some(keen) = kind.keen() else { return };
+        let mouth = over(pos, 1.5 * chest_height(kind));
+        for e in &combat.enemies {
+            // Only this tick's: the rest had it from another.
+            if e.pos != pos && e.quickened > keen.lasts - 0.05 {
+                let way = over(e.pos, chest_height(e.kind)) - mouth;
+                let tint = colour(KEENED_LIGHT);
+                self.burst_in(Effect::Drawn, mouth, 1.5 * way, KEENED_GIFT, tint);
+            }
+        }
+    }
+
     /// The dead a caster of spells has called up at `pos`, coming up out of
     /// the floor. What others call comes of its own accord, in no light.
     pub(super) fn called_up(&mut self, kind: EnemyKind, feat: Feat, combat: &Combat) {
@@ -308,8 +330,8 @@ impl Particles {
 impl World {
     /// What magic goes on by itself near the player: enchanted things on the
     /// floor, Vigil mending them, the doors a sight elixir has shown, an
-    /// enemy working up to a spell, a call or a blink, a Death Mark, and a boss
-    /// mending at home.
+    /// enemy working up to a spell, a call or a blink, a Death Mark, a
+    /// mourner's keening on whoever heard it, and a boss mending at home.
     pub(super) fn stir_magic(&mut self, near: impl Fn(Vec2) -> bool, dt: f32) {
         let (me, forward) = (self.player.pos, self.player.forward());
         let sighted = self.effects.sight_active();
@@ -368,6 +390,23 @@ impl World {
                 let one = 1.0 / Effect::Raise.def().count;
                 let at = over(e.pos, 1.5 * chest_height(e.kind));
                 out.burst(Effect::Raise, at, Vec3::Y, one);
+            }
+        }
+
+        for e in self.combat.enemies.iter().filter(|e| e.quickened > 0.0) {
+            let seen = e.is_alive() && e.pos.distance_squared(me) < FAR * FAR;
+            if seen && out.due(KEENED, dt) {
+                let turn = Vec2::from_angle(out.between(0.0, std::f32::consts::TAU));
+                let at = e.pos + turn * e.stats.radius;
+                let one = 1.0 / Effect::Charm.def().count;
+                let tint = colour(KEENED_LIGHT);
+                out.burst_in(
+                    Effect::Charm,
+                    over(at, chest_height(e.kind)),
+                    Vec3::Y,
+                    one,
+                    tint,
+                );
             }
         }
 

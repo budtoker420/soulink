@@ -51,6 +51,10 @@ pub const BLEED_TINT: Vec3 = Vec3::new(0.86, 0.4, 0.34);
 /// What a chilled one comes to: rimed over, a blue brighter than life that
 /// nothing else down there is.
 pub const CHILL_TINT: Vec3 = Vec3::new(0.62, 0.92, 1.4);
+/// What one that has heard a mourner's keening comes to: paler than life and
+/// violet with it, a colour nothing else down here goes. It fades over the
+/// last second of it.
+pub const KEENED_TINT: Vec3 = Vec3::new(1.4, 0.95, 1.62);
 /// Seconds before a Death Mark runs out that it begins to fade.
 const MARK_FADES: f32 = 2.0;
 /// What a slain bloat's skin comes to as it is about to burst: lit sickly
@@ -4336,6 +4340,7 @@ pub fn enemy_parts(
     } else {
         // Under what else may be wrong with it, which must still be seen.
         tint = tint.lerp(tint * MARK_TINT, mark_strength(enemy));
+        tint = tint.lerp(KEENED_TINT, 0.8 * enemy.quickened.clamp(0.0, 1.0));
         if let Some(p) = enemy.swell_progress() {
             // The skin stretched thin, what is under it glowing through in
             // quickening throbs.
@@ -4898,6 +4903,30 @@ mod tests {
         let mut hurt = plain;
         (hurt.marked, hurt.hurt) = (DEATH_MARK_TIME, HURT_TIME);
         assert_eq!(enemy_parts(&hurt, 1.0, 0.0, 0).1, HURT_TINT);
+    }
+
+    #[test]
+    fn those_who_heard_her_keening_are_pale_violet_till_it_runs_out() {
+        let tint = |seconds: f32| {
+            let mut e = enemy(EnemyKind::Ghoul, Mind::Idle);
+            e.quickened = seconds;
+            enemy_parts(&e, 1.0, 0.0, 0).1
+        };
+        let heard = tint(5.0);
+        assert!(heard.z > heard.x && heard.x > heard.y, "{heard}");
+        assert_eq!(heard, tint(1.0));
+        assert!(tint(0.5).z < heard.z && tint(0.0) == Vec3::ONE);
+        // Not to be taken for anything else that may be on one.
+        for other in [
+            POISON_TINT,
+            BLEED_TINT,
+            CHILL_TINT,
+            MARK_TINT,
+            HURT_TINT,
+            SWELL_TINT,
+        ] {
+            assert!(KEENED_TINT.distance(other) > 0.6, "{other}");
+        }
     }
 
     #[test]

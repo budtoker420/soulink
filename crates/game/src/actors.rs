@@ -128,6 +128,14 @@ const BLAST_FLASH_TIME: f32 = 0.35;
 const BLAST_LIGHT: Vec3 = Vec3::new(2.2, 2.1, 2.0);
 const BLAST_LIGHT_REACH: f32 = 1.8;
 const BLAST_GLOW: Vec3 = Vec3::new(3.0, 1.8, 1.0);
+/// Seconds a mourner's keening is seen going out, its light, how far that
+/// reaches against how far she is heard, and its motes' own colour: the
+/// pale violet that those who hear it turn ([`anim::KEENED_TINT`]). Slower
+/// than a blast, for it hurts nobody.
+const KEEN_FLASH_TIME: f32 = 0.7;
+const KEEN_LIGHT: Vec3 = Vec3::new(1.7, 1.45, 2.1);
+const KEEN_LIGHT_REACH: f32 = 0.9;
+const KEEN_GLOW: Vec3 = Vec3::new(1.9, 1.0, 0.75);
 /// How far from its middle a burst's rings set off, and how high: one at
 /// the belly that stays up, and one that falls to the floor.
 const BURST_RING_START: f32 = 0.25;
@@ -174,6 +182,9 @@ pub enum FlashKind {
     /// A blast that a passive of the player's sets off, which reaches this
     /// many tiles: pale, with one ring along the floor out to there.
     Blast(f32),
+    /// A mourner's keening let go (see [`crate::combat::Keen`]), heard this
+    /// many tiles off: one pale ring along the floor out to there.
+    Keen(f32),
 }
 
 impl FlashKind {
@@ -193,6 +204,7 @@ impl FlashKind {
             FlashKind::Vanished => VANISHED_FLASH_TIME,
             FlashKind::Appeared => APPEARED_FLASH_TIME,
             FlashKind::Blast(_) => BLAST_FLASH_TIME,
+            FlashKind::Keen(_) => KEEN_FLASH_TIME,
         }
     }
 
@@ -212,6 +224,7 @@ impl FlashKind {
             FlashKind::Vanished => (VANISHED_LIGHT, VANISHED_LIGHT_RADIUS),
             FlashKind::Appeared => (APPEARED_LIGHT, APPEARED_LIGHT_RADIUS),
             FlashKind::Blast(radius) => (BLAST_LIGHT, BLAST_LIGHT_REACH * radius),
+            FlashKind::Keen(radius) => (KEEN_LIGHT, KEEN_LIGHT_REACH * radius),
         }
     }
 
@@ -224,7 +237,7 @@ impl FlashKind {
             FlashKind::Slam(kind) => kind.slam().map(|s| s.radius),
             FlashKind::Unbound => Some(UNBIND_RADIUS),
             FlashKind::Slammed => Some(SLAMMED_REACH),
-            FlashKind::Blast(radius) => Some(radius),
+            FlashKind::Blast(radius) | FlashKind::Keen(radius) => Some(radius),
             FlashKind::Bolt
             | FlashKind::Blink
             | FlashKind::Muzzle
@@ -312,6 +325,11 @@ fn draw_flash(scene: &mut Scene, models: &ModelSet, flash: &Flash) {
         FlashKind::Blast(_) => (
             BURST_RING_START,
             BLAST_GLOW,
+            &[(BURST_RING_HIGH, NOVA_RING_LOW)],
+        ),
+        FlashKind::Keen(_) => (
+            BURST_RING_START,
+            KEEN_GLOW,
             &[(BURST_RING_HIGH, NOVA_RING_LOW)],
         ),
         FlashKind::Slam(_) => (

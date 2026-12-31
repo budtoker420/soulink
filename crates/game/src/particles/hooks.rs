@@ -245,6 +245,11 @@ impl Particles {
                     self.round(Effect::Dust, pos, 0.5 * radius, 0.05, 0.8);
                     self.round(Effect::Chip, pos, 0.4 * radius, 0.03, 0.3);
                 }
+                Event::EnemyFeatDone {
+                    kind,
+                    feat: Feat::Keen,
+                    pos,
+                } => self.keened(kind, pos, combat),
                 Event::EnemyFeatDone { kind, feat, .. } => self.called_up(kind, feat, combat),
                 // A blow turned by a shield: a few chips off the wood and a
                 // spark or two off the iron, thrown back at who struck it.
