@@ -1152,6 +1152,30 @@ once, and leaves the character stronger for some minutes after.
   any other, but by no weapon or spell, so nothing worn answers it. A bloat
   slain by a burst swells and bursts in its turn. It breaks no props. A
   game saved while one swells carries on with the rest of its fuse.
+- **(proposed)** **More than one way to strike.** Beside its plain blow
+  every kind has two to four others, each of one of five manners, drawn back
+  in a way of its own so that the player can tell which is coming:
+
+  | Manner | What it is | Its answer |
+  |---|---|---|
+  | Jab | Short, quick, about half the plain blow, and seldom alone | Hold the guard: another follows |
+  | Lunge | Begun up to 1 tile further off and carried in along one line; long to get over | A step aside |
+  | Sweep | Wide, up to 150 degrees either side | Back off or guard: there is no stepping round it |
+  | Crush | Slow, narrow, up to 1.4 times the plain blow | Be elsewhere |
+  | Double | Straight on the heels of another, with no recovery between | Getting clear after the first stops it |
+
+  - What is next is settled as the last blow is over, by the enemy's own seed
+    and how many it has struck, so the same fight goes the same way twice.
+    Three to five in ten are the plain blow, by kind. The damage it deals for
+    the time it spends striking is within 12% of what the plain blow alone
+    gives, so a kind is harder to read and not stronger.
+  - A second blow comes only if the player is still within 0.6 tiles of its
+    reach and the first was not its undoing: a parry or a stagger ends it. A
+    lunge from too close in is a plain blow instead.
+  - They are worked out from what it has in hand, its depth and whether it is
+    an elite, as its plain blow is. One that shoots only shoots, and the
+    player's allies keep to their plain blow.
+  - Which kind has which, and by what each differs, is in `bestiary.rs`.
 - **(proposed)** **Three that are not where you think.** The ninth to the
   eleventh ordinary kinds, scaled by depth and elites as any other, with no
   weapon but their own. On the first floor:
