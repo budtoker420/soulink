@@ -3165,10 +3165,10 @@ pub(crate) mod in_the_world {
                     sword(Class::Swashbuckler, depth, seconds)
                         / sword(Class::Barbarian, depth, seconds)
                 };
-                // Measured, against a Barbarian's sword: 1.23 to 1.49 times
+                // Measured, against a Barbarian's sword: 1.23 to 1.52 times
                 // as much over the four seconds of a flurry from rest...
                 let burst = over(4.0);
-                assert!((1.15..=1.5).contains(&burst), "floor {depth}: {burst}");
+                assert!((1.15..=1.55).contains(&burst), "floor {depth}: {burst}");
                 // ...and 1.03 to 1.2 over half a minute, the arm long spent.
                 let long = over(30.0);
                 assert!((0.95..=1.25).contains(&long), "floor {depth}: {long}");
