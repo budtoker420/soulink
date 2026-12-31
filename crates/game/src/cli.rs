@@ -184,7 +184,7 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         throw, and blink-up and blink one gathered in to
                         blink and flung open where it comes out; keen,
                         dive, erupt and breath are the mourner's, the grub's
-                        and the drake's own; jab,
+                        and the drake's own, and idle a mimic shut; jab,
                         lunge, sweep, crush and double are its other blows,
                         each also with -up and -through); without
                         --model, with --swing: picture an active skill instead of a
