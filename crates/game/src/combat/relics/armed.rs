@@ -215,6 +215,20 @@ mod tests {
     }
 
     #[test]
+    fn a_volley_of_homewards_strikes_once_an_arrow_on_the_way_back() {
+        let mut c = with(Relic::Homeward, WeaponKind::Bow);
+        c.fighter.learn([Some(Skill::Volley), None]);
+        // Against the player, where every arrow finds it, and all of them
+        // are in it together as they come back.
+        c.enemies.push(foe(EnemyKind::Brute, before(0.8)));
+        rules::tests::skill(&mut c, Skill::Volley.def().slot);
+        go(&mut c, Controls::default(), 1.0);
+        let all = VOLLEY_ARROWS as f32 * 10.0;
+        nearly(lost(&c)[0], all * (1.0 + HOMEWARD_SHARE));
+        assert!(c.shots.is_empty());
+    }
+
+    #[test]
     fn an_arrow_of_homewards_comes_to_where_the_player_has_gone() {
         let mut c = with(Relic::Homeward, WeaponKind::Bow);
         let (g, mut events) = (super::super::super::rules::tests::hall(), Vec::new());

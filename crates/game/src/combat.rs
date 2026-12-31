@@ -878,9 +878,11 @@ pub struct Enemy {
     /// It has just noticed the player, or been struck unawares, and has yet
     /// to rouse those near it (see [`ALARM`]).
     pub alarm: bool,
-    /// The last piercing shot to pass through it (see [`Shot::pierce`]),
-    /// which does not strike it again; 0 for none.
-    pub pierced: u32,
+    /// The last piercing shots to pass through it (see [`Shot::pierce`]),
+    /// the latest first, which do not strike it again; 0 for none.
+    /// shortcut: a ninth in it at once has the first strike again; no bow
+    /// looses more than a Volley's five together.
+    pub pierced: [u32; 8],
     /// The floor it was made for (see [`enemy_stats`]).
     pub depth: u32,
     /// Seconds until it can slam the floor again (see [`Slam::wait`]).
@@ -1011,7 +1013,7 @@ impl Enemy {
             sidestep_wait: 0.0,
             spent: false,
             alarm: false,
-            pierced: 0,
+            pierced: [0; 8],
             depth,
             slam_wait: 0.0,
             spell_wait: 0.0,
@@ -5429,7 +5431,7 @@ impl Combat {
     /// floor if it is a piercing one: spent on a wall after that, it is no
     /// miss.
     fn pierced_any(&self, shot: &Shot) -> bool {
-        shot.passed || shot.pierce != 0 && self.enemies.iter().any(|e| e.pierced == shot.pierce)
+        shot.passed || shot.pierce != 0 && self.enemies.iter().any(|e| e.pierced.contains(&shot.pierce))
     }
 
     /// Looses a shot of `kind` from the player along `forward`.
@@ -5633,7 +5635,7 @@ impl Combat {
                     .enumerate()
                     .filter(|(_, e)| e.is_alive())
                     // A piercing shot has already been through some.
-                    .filter(|(_, e)| shot.pierce == 0 || e.pierced != shot.pierce)
+                    .filter(|(_, e)| shot.pierce == 0 || !e.pierced.contains(&shot.pierce))
                     .map(|(i, e)| (i, e.pos.distance(next) - e.stats.radius))
                     .filter(|&(_, gap)| gap <= SHOT_RADIUS)
                     .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -5665,7 +5667,9 @@ impl Combat {
                     if shot.pierce != 0 {
                         // Through it and on: this one will not be struck
                         // again, and the next in line may be.
-                        self.enemies[i].pierced = shot.pierce;
+                        let through = &mut self.enemies[i].pierced;
+                        through.rotate_right(1);
+                        through[0] = shot.pierce;
                         events.push(Event::ShotHit {
                             kind: shot.kind,
                             pos: shot.pos,
@@ -15070,7 +15074,7 @@ mod skill_landings {
                 "{}",
                 e.health
             );
-            assert_eq!(e.pierced, 1);
+            assert_eq!(e.pierced[0], 1);
         }
         // The next one is a shot of its own and strikes them again.
         land(&mut c, &g, Skill::PiercingShot);

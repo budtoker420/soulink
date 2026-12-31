@@ -87,7 +87,7 @@ impl Combat {
         if shot.skill != Some(Skill::PiercingShot) || !self.fighter.has(Twist::ThroughAndThrough) {
             return 1.0;
         }
-        let been = |e: &&Enemy| e.pierced == shot.pierce;
+        let been = |e: &&Enemy| e.pierced.contains(&shot.pierce);
         let through = self.enemies.iter().filter(been).count();
         if through > 0 {
             let at = Some(shot.pos);
