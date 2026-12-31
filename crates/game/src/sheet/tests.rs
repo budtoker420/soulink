@@ -940,11 +940,12 @@ fn bracing_says_how_much_each_potion_carried_wards_for() {
         bracing.reaches.iter().map(of).collect::<Vec<_>>()
     };
     assert_eq!(said(&ch), []);
-    // An elixir is no potion of that kind.
+    // An elixir is no potion of that kind, nor is a tonic.
     for (id, what) in [
         (2, Consumable::HealthPotion(40)),
         (3, Consumable::ManaPotion(20)),
         (4, Consumable::SightElixir),
+        (5, Consumable::FightersTonic),
     ] {
         let vial = charm(id, "Vial", ItemKind::Consumable(what), &[]);
         ch.inventory.add(vial).unwrap();

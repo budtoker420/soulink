@@ -1064,14 +1064,9 @@ mod tests {
                 );
             }
         }
-        for kind in [
-            ItemKind::Trophy,
-            ItemKind::Consumable(crate::items::Consumable::SightElixir),
-            ItemKind::Consumable(crate::items::Consumable::Waystone),
-            ItemKind::Consumable(crate::items::Consumable::SmokeBomb),
-            ItemKind::Consumable(crate::items::Consumable::VenomVial),
-        ] {
-            assert!(pool(&kind).is_empty());
+        assert!(pool(&ItemKind::Trophy).is_empty());
+        for what in crate::items::Consumable::KINDS {
+            assert!(pool(&ItemKind::Consumable(what)).is_empty(), "{what:?}");
         }
     }
 

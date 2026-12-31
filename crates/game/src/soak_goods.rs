@@ -145,8 +145,10 @@ fn account(before: &Before, after: &BTreeMap<u32, (At, Item)>, world: &World, wh
                     item.is_consumable() && before.dealing.is_none(),
                     "{what}: lost {item:?} from {place:?}"
                 );
+                // One dragged from the pack may land on the belt and be used
+                // there in one tick.
                 assert!(
-                    matches!(place, Place::Belt(_)),
+                    matches!(place, Place::Belt(_)) || before.held == Some(*place),
                     "{what}: used {item:?} at {place:?}"
                 );
             }
@@ -203,6 +205,8 @@ struct Before {
     floor: (u32, bool),
     dealing: Option<Keeper>,
     paused: bool,
+    /// What the inventory screen has in hand.
+    held: Option<Place>,
 }
 
 impl Before {
@@ -222,6 +226,7 @@ impl Before {
             floor: (world.run.depth, world.town.is_some()),
             dealing: world.dealing.and_then(Role::keeper),
             paused: world.inventory_open || world.character_open,
+            held: world.screen.held(),
         }
     }
 }
@@ -366,6 +371,10 @@ fn act(world: &mut World, rng: &mut Rng, input: &mut InputState) -> String {
                 if rng.chance(0.4) {
                     let id = world.ids.next();
                     items.push(crate::waystone::stone(id, depth));
+                }
+                if rng.chance(0.4) {
+                    let make = *rng.pick(&loot::FOR_ANYONE);
+                    items.push(make(&mut loot::Smith::new(rng, &mut world.ids, who, depth)));
                 }
                 world.drop_at_feet(items);
                 done.push("finds".to_string());

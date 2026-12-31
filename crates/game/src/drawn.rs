@@ -59,14 +59,24 @@ const WINDOWS: [(u32, u32); 6] = [
     (3440, 1440),
     (1, 1),
 ];
-/// One of each thing a belt can hold, a cell each.
-const BELT: [Consumable; 6] = [
-    Consumable::HealthPotion(40),
-    Consumable::ManaPotion(40),
-    Consumable::SmokeBomb,
-    Consumable::VenomVial,
-    Consumable::SightElixir,
-    Consumable::Waystone,
+/// One of each thing a belt can hold, a cell each, over two belts.
+const BELTS: [[Consumable; 6]; 2] = [
+    [
+        Consumable::HealthPotion(40),
+        Consumable::ManaPotion(40),
+        Consumable::SmokeBomb,
+        Consumable::VenomVial,
+        Consumable::SightElixir,
+        Consumable::Waystone,
+    ],
+    [
+        Consumable::FightersTonic,
+        Consumable::FrostFlask,
+        Consumable::BarbedOil,
+        Consumable::BlackCandle,
+        Consumable::FloorChart,
+        Consumable::HealthPotion(40),
+    ],
 ];
 const BELT_KEYS: [KeyCode; 6] = [
     KeyCode::Digit1,
@@ -393,9 +403,9 @@ impl Sitting {
         self.input.set_cursor_pos(None);
     }
 
-    /// Puts one of each thing in the belt's cells.
-    fn fill_belt(&mut self) {
-        for (cell, what) in BELT.into_iter().enumerate() {
+    /// Puts one of each thing on `belt` in the belt's cells.
+    fn fill_belt(&mut self, belt: [Consumable; 6]) {
+        for (cell, what) in belt.into_iter().enumerate() {
             let at = Place::Belt(cell);
             self.world.character.inventory.clear(at);
             let item = Item {
@@ -518,9 +528,14 @@ impl Sitting {
         self.tap(TRAIT_KEY);
         self.fight(20);
         self.button(MouseButton::Left, false);
-        for key in BELT_KEYS {
-            self.tap(key);
-            self.fight(8);
+        for belt in BELTS {
+            self.fill_belt(belt);
+            // Out of breath, or a tonic is refused.
+            self.world.combat.fighter.stamina = 0.0;
+            for key in BELT_KEYS {
+                self.tap(key);
+                self.fight(8);
+            }
         }
         for i in 0..360 {
             if i % 45 == 0 {
@@ -756,6 +771,10 @@ fn each<T: Sync>(all: &[T], play: impl Fn(usize, &T) + Sync) {
 
 #[test]
 fn every_class_with_every_trait_is_drawn_through_a_fight_a_death_and_the_town() {
+    for what in Consumable::KINDS {
+        let held = |c: &Consumable| c.def().key == what.def().key;
+        assert!(BELTS.iter().flatten().any(held), "{what:?} on no belt");
+    }
     let everyone = everyone();
     assert!(everyone.len() > Class::ALL.len() + Trait::ALL.len());
     // Five goes for each, on another of the five depths each time.
@@ -771,14 +790,14 @@ fn every_class_with_every_trait_is_drawn_through_a_fight_a_death_and_the_town() 
         let depth = [1, 3, 6, 8, 27][turn(n)];
         let world = practised(seed, depth, class, run_trait, weapon);
         let mut at = Sitting::new(world, format!("{what} floor {depth}"), seed);
-        at.fill_belt();
+        at.fill_belt(BELTS[0]);
         at.fight_every_way();
         at.lose_the_raised();
         at.pack_and_map();
         // To town by the waystone, and back to the fight.
         if at.world.portal.is_none() {
             at.world.combat.enemies.clear();
-            at.fill_belt();
+            at.fill_belt(BELTS[0]);
             at.square_up();
             at.tap(BELT_KEYS[5]);
         }
@@ -802,7 +821,7 @@ fn every_class_with_every_trait_is_drawn_through_a_fight_a_death_and_the_town() 
         }
         world.apply_gear();
         let mut at = Sitting::new(world, format!("{what} floor {depth}"), seed);
-        at.fill_belt();
+        at.fill_belt(BELTS[0]);
         at.boss_first = true;
         // First with a guard up, so that it lives to do all it can.
         at.button(MouseButton::Right, true);
@@ -979,7 +998,7 @@ fn a_fight_and_the_town_are_drawn_by_the_gpu_for_every_class() {
         let mut own = screen.take().expect("handed back by the one before");
         Game::setup(&mut at.world, &own.gpu, &mut own.renderer).expect("it is all uploaded");
         at.screen = Some(own);
-        at.fill_belt();
+        at.fill_belt(BELTS[0]);
         at.fight_every_way();
         at.world.begin_with(class, run_trait, None);
         at.ticks(20);

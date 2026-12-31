@@ -34,6 +34,16 @@ const KEYS: [KeyCode; 12] = [
     KeyCode::Digit2,
 ];
 
+/// What is on the belt beside the smoke bomb, each for a second and a half.
+const BY_TURNS: [Consumable; 6] = [
+    Consumable::VenomVial,
+    Consumable::FightersTonic,
+    Consumable::FrostFlask,
+    Consumable::BarbedOil,
+    Consumable::BlackCandle,
+    Consumable::FloorChart,
+];
+
 fn on_the_belt(world: &mut World, cell: usize, what: Consumable) {
     let at = Place::Belt(cell);
     world.character.inventory.clear(at);
@@ -61,7 +71,7 @@ fn brawl(world: &mut World, seconds: f32, rng: &mut Rng, what: &str) -> u32 {
     for tick in 0..(seconds / DT) as u32 {
         if tick % 90 == 0 {
             on_the_belt(world, 0, Consumable::SmokeBomb);
-            on_the_belt(world, 1, Consumable::VenomVial);
+            on_the_belt(world, 1, BY_TURNS[(tick / 90) as usize % BY_TURNS.len()]);
         }
         let me = world.player.pos;
         let near = |p: Vec2| p.distance_squared(me);
