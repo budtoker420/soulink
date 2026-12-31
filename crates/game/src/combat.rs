@@ -4065,7 +4065,7 @@ fn strike_as(
         blow.damage += gear.runed.max(0.0);
     }
     let brittle = if foe.chilled { gear.brittle } else { 0.0 };
-    blow.impact *= 1.0 + (gear.sunder + brittle).max(0.0);
+    blow.impact *= (1.0 + gear.sunder).max(0.0) * (1.0 + brittle);
     if big {
         blow.damage *= fighter.big_game.max(0.0);
     }
@@ -11871,7 +11871,7 @@ mod tests {
     }
 
     #[test]
-    fn brittle_adds_its_impact_against_the_chilled_and_is_told_of_as_footing_breaks() {
+    fn brittle_multiplies_the_impact_against_the_chilled_and_is_told_of_as_footing_breaks() {
         // The share of its footing a blow worth half of it leaves, and how
         // often Brittle was told of.
         let land = |gear: Gear, chilled: f32| {
@@ -11902,8 +11902,8 @@ mod tests {
             // A sound footing is no more brittle than ever.
             (worn(1.0, 0.0), 0.0, 0.5, 0),
             (worn(0.5, 0.0), 2.0, 0.25, 0),
-            // The two shares of impact add.
-            (worn(0.3, 0.3), 2.0, 0.2, 0),
+            // On top of what a modifier adds.
+            (worn(0.2, 0.5), 2.0, 0.1, 0),
             (worn(1.0, 0.0), 2.0, 0.0, 1),
             // One broken without its help is none of its doing.
             (worn(1.0, 1.0), 0.0, 0.0, 0),

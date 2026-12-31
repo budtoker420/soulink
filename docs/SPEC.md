@@ -1630,9 +1630,9 @@ once, and leaves the character stronger for some minutes after.
     | Resolve | A blow blocked takes that share of each skill's whole wait off what is left of it, once a second at most. Not a parry, not a blow that breaks the guard, and not while Iron Body or Second Nature is up, or either would be ready again before it had run out. | 3 to 6% | 10% |
     | Reaver | A kill gives back that much stamina. | 8 to 15 stamina | 30 |
     | Rending | A direct hit on an enemy already staggered leaves a dose of bleeding (section 4.6) of that share of a passive's strength. Not a blast. | 50 to 100% | 100% |
-    | Brittle | That share more impact against the poise of a chilled enemy; it adds with the impact of modifiers. | 50 to 90% | 90% |
+    | Brittle | That share more impact against the poise of a chilled enemy, on top of what modifiers add. | 50 to 90% | 90% |
     | Rimed | An enemy whose melee blow lands on the player or is blocked is chilled for that long. Not on a parried or dodged blow, and not from arrows or bolts. | 1 to 3 s | 4 s |
-    | Practised | Using a skill gives an Edge of that share to the next blow, the skill's own if it has one. | 15 to 30% | 45% |
+    | Practised | Using a skill gives an Edge of that share to the next blow, the skill's own if it has one, once every 4 s at most. | 15 to 30% | 45% |
     | Bracing | A health or a mana potion drunk gives a Ward of that share of maximum health. | 6 to 12% | 20% |
     | Defiant | That share more damage while a Ward holds. | 15 to 25% | 40% |
     | Pack | The blows of the raised and of a deckhand deal that share more to a staggered enemy. | 20 to 35% | 60% |
@@ -2811,13 +2811,17 @@ once, and leaves the character stronger for some minutes after.
   breath drawn in for stamina given back (Slipstream and Reaver alike), a
   soft tone drawn upwards for Siphoning's mana, and a coin flicked and
   caught for Plunder. A Feint borrows Riposte's ring and Resolve the
-  ratchet, each a tenth lower and slower. What answers a kill waits for its
+  ratchet, each a tenth lower and slower; Practised borrows the ring a
+  little higher, Brittle the rasp a little higher as a chilled footing
+  gives way, and Bracing the breath a little lower, before the swallow.
+  Rimed has the shimmer of a Powersurge, higher and softer, as the frost
+  takes hold. What answers a kill waits for its
   death cry to begin, and a kill that gives coin, stamina and mana at once
   is heard as three small sounds one after another. Each is heard once a
   tick however many did it, and so are two that share a sound. Contagion
-  adds nothing to the sound of the poison or the mark taking hold. The
-  steady enchants (Leeching, Cruel and the like) make no sound, but are
-  seen (Magic shows, below).
+  adds nothing to the sound of the poison or the mark taking hold, nor
+  Rending to the blood's. The steady enchants (Leeching, Cruel, Defiant,
+  Pack and the like) make no sound, but are seen (Magic shows, below).
 - **(proposed)** **The skills are heard**, each in a synthesised voice of
   its own (section 4.6). Whirl is a long round whoosh that starts with
   the skill and is paced by the weapon in hand to be loudest as the blow
@@ -3014,17 +3018,20 @@ once, and leaves the character stronger for some minutes after.
   - *What a blow did* comes off the enemy it was done to: five motes for a
     Riposte or an Ambush, four as Flurry's count fills, three as Thorns
     bite an attacker back, as a blow dodged costs its dealer some footing
-    (Feint) and as one enemy catches another's Contagion, beside the motes
-    of the poison or the mark. The steady enchants let go a mote or two off a
+    (Feint), as frost takes hold of whoever struck (Rimed) and as one enemy
+    catches another's Contagion, beside the motes of the poison or the mark.
+    Rending has none but the blood's own. The steady enchants let go a mote or two off a
     blow they had a hand in: Cruel on the staggered, Giant-slayer on elites
-    and bosses, Berserk from half its full share and Steady at its full
-    share (for a shot, as it is loosed).
+    and bosses, Berserk from half its full share, Steady at its full
+    share (for a shot, as it is loosed), Defiant while a Ward holds, Brittle
+    as it breaks a chilled enemy's footing, and Pack off an ally's blow.
   - *What it gave back* is drawn in to the player, low in the view, from
     whoever it was won from: a mote or two of Leeching while there is health
     to mend, and three each for a kill's stamina (Reaver), mana (Siphoning)
     and coin (Plunder), a tenth of a second and a hand's breadth apart as
     they are heard. A Powersurge's kill draws in four of its violet.
-    Three of Resolve's come in off whoever's blow was blocked.
+    Three of Resolve's come in off whoever's blow was blocked, and three to
+    the player for a skill used (Practised) and a potion drunk (Bracing).
     Slipstream's four stream by low, against the dash.
   - *What stands*: Vigil lets a mote rise low before the player every other
     second while it mends them; a secret door a sight elixir has shown

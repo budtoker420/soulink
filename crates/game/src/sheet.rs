@@ -1293,7 +1293,7 @@ fn enchant_kit(
             if set_up {
                 reaches.push(Reach {
                     what: "Impact on the chilled".to_string(),
-                    effect: percent(traits::boons(ch).impact + worn.share(kind)),
+                    effect: percent(traits::boons(ch).impact * (1.0 + worn.share(kind))),
                     tone: Tone::Good,
                 });
             } else {
@@ -1408,12 +1408,12 @@ impl Figures {
         let magic = runed_text(gear.runed);
         push(None, "Magic on hit", magic, gear.runed, false);
         // A Rogue's own, or what another's passive leaves, off the weapon.
-        let poisons = |(_, rule)| matches!(rule, Rule::On(r) if matches!(r.does, Does::Poison(_)));
-        let venom = if ch.class != Class::Rogue && training::rules(ch).any(poisons) {
-            poison::DOSE * poison::dose(ch).1
-        } else {
-            poison::venom(ch)
-        };
+        let venom =
+            if ch.class != Class::Rogue && leaves(ch, |does| matches!(does, Does::Poison(_))) {
+                poison::DOSE * poison::dose(ch).1
+            } else {
+                poison::venom(ch)
+            };
         push(
             None,
             "Poison",
