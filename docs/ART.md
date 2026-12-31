@@ -54,7 +54,8 @@ say what to aim at when that thing is built.
 
 ### 2.2 Shape
 - Low polygon counts and strong, readable silhouettes: a creature is some
-  800 to 1,600 triangles, a boss up to 2,000, a prop or weapon up to 500.
+  800 to 1,600 triangles, a boss up to 2,000 (2,600 for one with wings), a
+  prop or weapon up to 500.
 - Anything grown or worn round (limbs, skulls, bellies, cloth, turned
   wood) is **smooth-shaded**, so light rolls round it; anything cut or
   forged (stone blocks, plate edges, blades, boxes) keeps hard edges.
