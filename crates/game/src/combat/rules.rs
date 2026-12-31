@@ -184,6 +184,9 @@ pub enum Does {
     Scapegoat,
     /// A Master Stroke's echo ([`Combat::echo_master_stroke`]).
     Again,
+    /// The same blow over again, through this many radians either side
+    /// ([`crate::relics::Relic::Thirdfall`]).
+    Fall(Blow, f32),
     // To the enemy at hand, if it lives.
     Bleed(u8),
     Poison(u8),
@@ -586,7 +589,7 @@ impl Fighter {
         if self.has(Twist::Brawler) {
             share += (BRAWL * self.knack.about.pressed as f32).min(BRAWL_CAP);
         }
-        share += self.mist() + self.overchannelled(how);
+        share += self.mist() + self.overchannelled(how) + self.toll;
         share
     }
 
@@ -714,7 +717,7 @@ impl Fighter {
                 true
             }
             Does::Loose if self.is_melee() => false,
-            Does::Vanish(_) | Does::Loose | Does::Again => {
+            Does::Vanish(_) | Does::Loose | Does::Again | Does::Fall(..) => {
                 self.put_off(does, told, 0.0);
                 true
             }
@@ -1055,6 +1058,11 @@ impl Combat {
                     }
                 }
                 Does::Again => self.echo_master_stroke(grid, player_pos, player_forward, events),
+                Does::Fall(blow, arc) => {
+                    let twist = Twist::Relic(Relic::Thirdfall);
+                    self.fighter.tell(twist, None, events);
+                    self.strike_all_before(grid, player_pos, deed.dir, arc, blow, events);
+                }
                 Does::Scapegoat => self.crew.make_way(events),
                 _ => {}
             }

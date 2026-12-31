@@ -23,6 +23,7 @@ use crate::{
     enchants::{CONTAGION_RADIUS, Enchant},
     grid::TileGrid,
     items::Character,
+    relics::Relic,
     traits,
     weapons::WeaponKind,
 };
@@ -264,6 +265,10 @@ pub fn tick(enemies: &mut [Enemy], fighter: &mut Fighter, dt: f32, events: &mut 
         if enemy.is_beyond_harm() {
             continue;
         }
+        let open = fighter.has(Twist::Relic(Relic::OpenVein));
+        if open && let Some(on) = &mut enemy.ails.0[Lasting::Bleed as usize] {
+            on.left = Lasting::Bleed.def().longest;
+        }
         let (mut toll, mut poison, mut blood) = (0.0, 0.0, 0.0);
         enemy.ails.run(dt, |what, health| {
             toll += health;
@@ -303,12 +308,18 @@ pub fn tick(enemies: &mut [Enemy], fighter: &mut Fighter, dt: f32, events: &mut 
 
 impl Fighter {
     /// Gives `enemy` a dose of `what` worth `strength`, as many of them as
-    /// its row says counting, or [`LONG_DOSES`] of poison with Long Goodbye.
+    /// its row says counting, or [`LONG_DOSES`] of poison with Long Goodbye
+    /// and [`OPEN_DOSES`] of bleeding with the Open Vein Dirk.
     pub fn dose(&self, enemy: &mut Enemy, what: Lasting, strength: f32, events: &mut Vec<Event>) {
         let few = what.def().doses;
         let long = what == Lasting::Poison && self.has(Twist::LongGoodbye);
         let was = enemy.ails.get(what).map_or(0.0, |on| on.strength);
-        let doses = if long { LONG_DOSES } else { few };
+        let open = what == Lasting::Bleed && self.has(Twist::Relic(Relic::OpenVein));
+        let doses = match (long, open) {
+            (true, _) => LONG_DOSES,
+            (_, true) => OPEN_DOSES,
+            _ => few,
+        };
         enemy.ails.dose_to(what, strength, doses);
         let on = enemy.ails.get(what);
         // Told of from the first dose past what anyone's would hold.
@@ -349,6 +360,9 @@ pub fn envenom(fighter: &mut Fighter, enemy: &mut Enemy, events: &mut Vec<Event>
 pub const DOSE: f32 = 0.04;
 /// How many doses poison grows by for one with Long Goodbye.
 pub const LONG_DOSES: f32 = 8.0;
+/// How many doses bleeding grows by off the Open Vein Dirk, which never lets
+/// it stop.
+pub const OPEN_DOSES: f32 = 7.0;
 /// How many times as hard poison bites the staggered for one with Festering.
 pub const FESTER: f32 = 3.0;
 /// How many times as strong a dose is off a blade coated from a Venom Vial.

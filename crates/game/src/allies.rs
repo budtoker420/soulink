@@ -1222,6 +1222,7 @@ mod tests {
             practised: false,
             skill: None,
             unbidden: false,
+            homeward: false,
             by: None,
         });
         let events = wait(&mut c, ME, 0.5);

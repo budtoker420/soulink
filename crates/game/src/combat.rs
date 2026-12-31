@@ -1729,6 +1729,8 @@ pub struct Shot {
     /// Loosed by a rule and not by the player's own hand
     /// ([`rules::Does::Loose`]): nothing it does sets off another.
     pub unbidden: bool,
+    /// On its way back to the player ([`crate::relics::Relic::Homeward`]).
+    pub homeward: bool,
     /// Whom a death by it is put down to. `None` for one the player loosed.
     pub by: Option<Slayer>,
 }
@@ -2051,6 +2053,9 @@ pub struct Fighter {
     /// What gets past the guard and the armour is multiplied by this (a
     /// bargain; 1 without).
     pub harm: f32,
+    /// The share of damage the coin carried adds to every blow (a relic's,
+    /// [`crate::purse::toll`]; 0 without).
+    pub toll: f32,
     /// The share of the damage the player's blows deal that comes back to
     /// them as health (a trait, see [`crate::traits::life_steal`]; 0
     /// without).
@@ -2206,6 +2211,7 @@ impl Default for Fighter {
             mana_regen: 1.0,
             health_regen: 0.0,
             healing: 1.0,
+            toll: 0.0,
             harm: 1.0,
             life_steal: 0.0,
             big_game: 1.0,
@@ -5029,6 +5035,10 @@ impl Combat {
         events: &mut Vec<Event>,
     ) {
         let weapon = self.fighter.weapon;
+        let blow = Blow {
+            damage: blow.damage * self.fighter.unthird(),
+            ..blow
+        };
         let forward = forward.try_normalize().unwrap_or(Vec2::NEG_Y);
         let all_round = half_arc >= std::f32::consts::PI - 1e-4;
         let cos_arc = if all_round { -1.0 } else { half_arc.cos() };
@@ -5075,6 +5085,7 @@ impl Combat {
             let f = &mut self.fighter;
             f.flowing = f.flow > 0.0 && f.fresh && !matches!(stroke, Stroke::Heavy { .. });
             f.flurry_hit(events);
+            f.falls_again(blow, half_arc, forward);
             if f.acting.is_none() {
                 f.hurry_master_stroke();
             }
@@ -5434,6 +5445,7 @@ impl Combat {
             practised: false,
             skill: self.fighter.knack.dealing,
             unbidden: false,
+            homeward: false,
             by: None,
         }
     }
@@ -5459,6 +5471,9 @@ impl Combat {
         shots.retain_mut(|shot| {
             self.fighter.knack.dealing = shot.skill;
             self.fighter.knack.hushed = shot.unbidden;
+            if shot.homeward && shot.steer_home(player_pos) {
+                return false;
+            }
             let mut budget = (shot.speed * dt).min(shot.left);
             shot.left -= budget;
             while budget > 0.0 {
@@ -5502,7 +5517,7 @@ impl Combat {
                         kind: shot.kind,
                         pos: shot.pos,
                     });
-                    return false;
+                    return self.turns_home(shot, shot.pos, player_pos, events);
                 }
                 shot.pos = next;
                 if shot.side == Side::Trap {
@@ -5569,7 +5584,9 @@ impl Combat {
                     .map(|(i, _)| i);
                 if let Some(i) = struck {
                     let blow = Blow {
-                        damage: shot.damage * self.gone_through(shot, events),
+                        damage: shot.damage
+                            * self.gone_through(shot, events)
+                            * self.fighter.unsplit(shot),
                         dir: shot.dir,
                         knockback: shot.knockback,
                         impact: shot.impact,
@@ -5611,7 +5628,10 @@ impl Combat {
                         kind: shot.kind,
                         pos: shot.pos,
                     });
-                    return false;
+                    self.split(grid, shot, i, events);
+                    // From the middle of it, and so back through it.
+                    let from = self.enemies[i].pos;
+                    return self.turns_home(shot, from, player_pos, events);
                 }
             }
             if shot.left <= 0.0 {
@@ -5627,7 +5647,7 @@ impl Combat {
                     kind: shot.kind,
                     pos: shot.pos,
                 });
-                return false;
+                return self.turns_home(shot, shot.pos, player_pos, events);
             }
             true
         });
@@ -6341,6 +6361,7 @@ impl Combat {
                             practised: false,
                             skill: None,
                             unbidden: false,
+                            homeward: false,
                             by: Some(Slayer::of(e)),
                         });
                         events.push(Event::EnemyShot {
@@ -6610,6 +6631,7 @@ impl Combat {
                                     practised: false,
                                     skill: None,
                                     unbidden: false,
+                                    homeward: false,
                                     by: Some(Slayer::of(e)),
                                 });
                             }
@@ -11145,6 +11167,7 @@ mod tests {
                 practised: false,
                 skill: None,
                 unbidden: false,
+                homeward: false,
                 by: None,
             });
         };
@@ -13328,6 +13351,7 @@ mod tests {
                 practised: false,
                 skill: None,
                 unbidden: false,
+                homeward: false,
                 by: None,
             });
             drive(&mut c, &g, &mut player, NORTH, Controls::default(), 2.0);

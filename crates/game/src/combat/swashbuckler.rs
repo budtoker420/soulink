@@ -744,6 +744,7 @@ mod tests {
                 practised: false,
                 skill: None,
                 unbidden: false,
+                homeward: false,
                 by: None,
             });
             let events = go(&mut c, &mut pos, NORTH, Controls::default(), 0.2);

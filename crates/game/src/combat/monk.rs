@@ -1061,6 +1061,7 @@ mod passives {
                     practised: false,
                     skill: None,
                     unbidden: false,
+                    homeward: false,
                     by: None,
                 });
                 let (g, mut pos, mut events) = (hall(), HERE, Vec::new());

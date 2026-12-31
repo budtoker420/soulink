@@ -19,8 +19,32 @@ use crate::{
     enchants::{self, Enchant},
     growth::Deed,
     items::Character,
+    relics::Relic,
     rng::Rng,
 };
+
+/// Tollkeeper's Longsword: the coin carried that is worth all of it, the
+/// share of damage that adds, and the part of the purse a blow spills, one in
+/// this many.
+pub const TOLL_FULL: u64 = 1500;
+pub const TOLL_MOST: f32 = 0.3;
+pub const TOLL_SPILT: u64 = 20;
+
+/// The share of damage `ch`'s purse adds to their blows.
+pub fn toll(ch: &Character) -> f32 {
+    if Relic::worn(&ch.inventory) != Some(Relic::Tollkeeper) {
+        return 0.0;
+    }
+    TOLL_MOST * ch.currency.min(TOLL_FULL) as f32 / TOLL_FULL as f32
+}
+
+/// The coin a blow that hurt `ch` spills, gone for good.
+pub fn spilt(ch: &Character) -> u64 {
+    if Relic::worn(&ch.inventory) != Some(Relic::Tollkeeper) {
+        return 0;
+    }
+    ch.currency.div_ceil(TOLL_SPILT)
+}
 
 /// The share of the currency held at death that passes to the next run.
 pub const CARRY_OVER: f32 = 0.05;

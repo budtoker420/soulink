@@ -1135,6 +1135,7 @@ impl World {
         // nothing to fight.
         let mate = crate::traits::has_deckhand(&self.character) && self.town.is_none();
         self.combat.fighter.captain = mate.then_some(self.run.depth.max(1));
+        self.combat.fighter.toll = crate::purse::toll(&self.character);
         let before = self.player.pos;
         let forward = self.player.forward();
         self.events.append(&mut self.thrown);
@@ -1162,8 +1163,10 @@ impl World {
         let mut boss_fell = None;
         let mut died = false;
         let mut refused = None;
+        let mut hurt = false;
         for event in &self.events {
             match event {
+                Event::PlayerHit { damage } => hurt |= *damage > 0.0,
                 Event::EnemyDied { kind, pos, .. } => {
                     self.kills += 1;
                     if kind.is_boss() {
@@ -1261,6 +1264,9 @@ impl World {
         // A skill that would not start says why.
         if let Some((skill, why)) = refused {
             self.notify(why.message(skill));
+        }
+        if hurt {
+            self.spill();
         }
         if let Some(fell) = boss_fell {
             self.open_portal(fell);
@@ -2102,6 +2108,20 @@ impl World {
             .note(i64::try_from(coins).unwrap_or(i64::MAX));
     }
 
+    /// A blow has hurt the player, and a relic of theirs lets some of their
+    /// coin go for it ([`crate::purse::spilt`]).
+    fn spill(&mut self) {
+        let coins = crate::purse::spilt(&self.character);
+        if coins == 0 {
+            return;
+        }
+        self.character.currency = self.character.currency.saturating_sub(coins);
+        self.coin_feed
+            .note(-i64::try_from(coins).unwrap_or(i64::MAX));
+        let relic = crate::sigils::Sigil::Relic;
+        self.perk_lights.light(relic);
+    }
+
     /// Plays the sound of the coin found since the purse held `held`, all of
     /// it as one find.
     fn hear_find(&mut self, held: u64) {
@@ -2873,6 +2893,30 @@ mod tests {
             world.tick(&input, DT);
             input.end_tick();
         }
+    }
+
+    #[test]
+    fn a_blow_that_hurts_a_tollkeeper_spills_their_coin() {
+        let mut world = World::new(Run::new(1));
+        world.combat.enemies.clear();
+        world.character.currency = 1000;
+        let hit = |world: &mut World, damage| {
+            world.thrown.push(Event::PlayerHit { damage });
+            run_ticks(world, &[], 1);
+            world.character.currency
+        };
+        assert_eq!(hit(&mut world, 5.0), 1000);
+        assert!(world.give_relic(Relic::Tollkeeper));
+        // Soaked whole, it hurt no one.
+        assert_eq!(hit(&mut world, 0.0), 1000);
+        assert_eq!(hit(&mut world, 5.0), 950);
+        assert_eq!(world.coin_feed.change, -50);
+        // Their blows are the weaker for it from the next tick.
+        run_ticks(&mut world, &[], 1);
+        assert_eq!(
+            world.combat.fighter.toll,
+            crate::purse::toll(&world.character)
+        );
     }
 
     /// Runs `ticks` ticks clicking attack over and over: F down one tick, up

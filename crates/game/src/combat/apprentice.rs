@@ -182,26 +182,13 @@ impl Combat {
             Attack::Melee => {
                 let arc = weapon.half_arc + MASTER_HEAVY.extra_arc();
                 let blow = weapon.blow(MASTER_HEAVY, Vec2::ZERO);
-                let forward = forward.try_normalize().unwrap_or(Vec2::NEG_Y);
-                for i in 0..self.enemies.len() {
-                    let e = &self.enemies[i];
-                    let offset = e.pos - from;
-                    let toward = offset.try_normalize().unwrap_or(forward);
-                    if !e.is_alive()
-                        || offset.length() - e.stats.radius > weapon.reach
-                        || forward.dot(toward) < arc.cos()
-                        || !line_of_sight(grid, from, e.pos)
-                    {
-                        continue;
-                    }
-                    let blow = Blow {
-                        damage: blow.damage * ECHO_SHARE,
-                        impact: blow.impact * ECHO_SHARE,
-                        knockback: 0.0,
-                        dir: toward,
-                    };
-                    self.strike_and_reap(grid, i, blow, events);
-                }
+                let blow = Blow {
+                    damage: blow.damage * ECHO_SHARE,
+                    impact: blow.impact * ECHO_SHARE,
+                    knockback: 0.0,
+                    ..blow
+                };
+                self.strike_all_before(grid, from, forward, arc, blow, events);
                 return;
             }
             Attack::Ranged => ShotKind::Arrow,
@@ -213,6 +200,36 @@ impl Combat {
         shot.unbidden = true;
         self.shots.push(shot);
         self.shot_fired(kind, events);
+    }
+
+    /// Lands `blow` on everyone in the weapon's reach, within `arc` radians
+    /// either side of `forward` and in plain sight of `from`, as
+    /// [`Combat::strike_and_reap`] does.
+    pub(super) fn strike_all_before(
+        &mut self,
+        grid: &impl TileGrid,
+        from: Vec2,
+        forward: Vec2,
+        arc: f32,
+        blow: Blow,
+        events: &mut Vec<Event>,
+    ) {
+        let reach = self.fighter.weapon.reach;
+        let forward = forward.try_normalize().unwrap_or(Vec2::NEG_Y);
+        // Past a half turn the cosine would come round again.
+        let within = arc.min(std::f32::consts::PI).cos() - 1e-4;
+        for i in 0..self.enemies.len() {
+            let e = &self.enemies[i];
+            let offset = e.pos - from;
+            let dir = offset.try_normalize().unwrap_or(forward);
+            if e.is_alive()
+                && offset.length() - e.stats.radius <= reach
+                && forward.dot(dir) >= within
+                && line_of_sight(grid, from, e.pos)
+            {
+                self.strike_and_reap(grid, i, Blow { dir, ..blow }, events);
+            }
+        }
     }
 }
 

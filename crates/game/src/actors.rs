@@ -1443,6 +1443,7 @@ mod tests {
             practised: false,
             skill: None,
             unbidden: false,
+            homeward: false,
             by: None,
         };
         for dir in [Vec2::NEG_Y, Vec2::X, Vec2::Y, Vec2::new(0.6, -0.8)] {

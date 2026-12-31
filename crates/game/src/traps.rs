@@ -219,6 +219,7 @@ impl Trap {
             practised: false,
             skill: None,
             unbidden: false,
+            homeward: false,
             by: Some(Slayer::DartTrap),
         }
     }
