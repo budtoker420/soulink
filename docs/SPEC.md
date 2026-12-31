@@ -1512,11 +1512,11 @@ once, and leaves the character stronger for some minutes after.
     | Impact against poise | 20 to 40% | 60% | Every weapon, the hands |
     | Hardened hands | 3 to 6 points with bare hands, before Strength, and a bare-handed guard that lets 30% of a blocked blow through, not 60% | none | The hands |
     | Guard (less of a blocked blow gets through) | 5 to 10% | 30% | Shields, chest |
-    | All attributes | 1 to 3 points of each | none | Jewellery |
+    | All attributes | 2 to 4 points of each | none | Jewellery |
     | Maximum health | 10 to 25 points, before any share | none | Shields, shoulders, chest, waist, legs, jewellery |
     | Maximum mana | 4 to 8% | 30% | Staves, wands, foci, the head, cloaks, jewellery |
     | Mana recovery | 6 to 12% | 40% | Foci, the head |
-    | Stamina recovery | 6 to 10% | 35% | Every weapon but a staff or a wand, shields, quivers, chest, waist, legs, feet |
+    | Stamina recovery | 10 to 16% | 50% | Every weapon but a staff or a wand, shields, quivers, chest, waist, legs, feet |
     | Movement speed | 1 to 3% | 8% | Feet, cloaks |
     | Quiet (enemies see and hear the player from nearer) | 15 to 30% | 50% | Cloaks, legs, feet |
     | Skill cooldown | 2 to 4% shorter | 15% | Weapons, the head, shoulders, amulets, trinkets |
@@ -1607,7 +1607,7 @@ once, and leaves the character stronger for some minutes after.
   - **Worn enchants add up.** Only what is equipped counts; what lies in
     the pack does nothing. The same enchant on several worn pieces adds
     together, up to a cap of its own, so two pieces of Practised are worth
-    more than one but no stack of them is worth more than 45%.
+    more than one but no stack of them is worth more than 60%.
   - **What each does.** Ranges are what one piece rolls; the cap is the
     most that counts across everything worn:
 
@@ -1628,11 +1628,11 @@ once, and leaves the character stronger for some minutes after.
     | Slipstream | A blow that passes through a dodge gives back that much stamina, once per dodge. | 10 to 20 stamina | 20 |
     | Feint | An enemy whose melee blow, charge, slam or hook passes through a dodge loses that share of what a parry would cost it: of its whole poise, or of 60 for a sub-boss or a boss. If that breaks its footing it staggers as from any blow. Not for arrows, bolts or anything thrown. | 30 to 50% | 75% |
     | Resolve | A blow blocked takes that share of each skill's whole wait off what is left of it, once a second at most. Not a parry, not a blow that breaks the guard, and not while Iron Body or Second Nature is up, or either would be ready again before it had run out. | 3 to 6% | 10% |
-    | Reaver | A kill gives back that much stamina. | 8 to 15 stamina | 30 |
+    | Reaver | A kill gives back that much stamina. | 12 to 20 stamina | 35 |
     | Rending | A direct hit on an enemy already staggered leaves a dose of bleeding (section 4.6) of that share of a passive's strength. Not a blast. | 50 to 100% | 100% |
     | Brittle | That share more impact against the poise of a chilled enemy, on top of what modifiers add. | 90 to 150% | 150% |
     | Rimed | An enemy whose melee blow lands on the player or is blocked is chilled for that long, one of them every 4 s at most. Not on a parried or dodged blow, and not from arrows or bolts. | 1 to 3 s | 4 s |
-    | Practised | Using a skill gives an Edge of that share to the next blow, the skill's own if it has one, once every 4 s at most. | 15 to 30% | 45% |
+    | Practised | Using a skill gives an Edge of that share to the next blow, the skill's own if it has one, once every 4 s at most. | 30 to 60% | 60% |
     | Bracing | A health or a mana potion drunk gives a Ward of that share of maximum health. | 4 to 8% | 14% |
     | Defiant | That share more damage while a Ward holds. | 15 to 25% | 40% |
     | Pack | The blows of the raised and of a deckhand deal that share more to a staggered enemy. | 30 to 50% | 80% |

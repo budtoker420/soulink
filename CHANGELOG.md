@@ -16,6 +16,10 @@ figures quoted are the ones in force when that day's work landed; the spec
   in all, from 150%. One piece added a third to your damage in a mob, or far
   more, just for being hit, and beat every other line. Pieces you already have
   come down to 20%.
+- **Lines nobody would have picked are worth having**: Reaver gives 12 to 20
+  stamina a kill, up from 8 to 15, and Practised sharpens the blow after a skill
+  by 30 to 60%, up from 15 to 30%. Stamina recovery goes to 10 to 16% a piece,
+  from 6 to 10%, and all attributes to 2 to 4 points, from 1 to 3.
 
 ### 30 December 2026
 
