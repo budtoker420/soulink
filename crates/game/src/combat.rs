@@ -932,6 +932,8 @@ pub struct Enemy {
     /// Seconds it is still quickened for, having heard a mourner (see
     /// [`Keen`]).
     pub quickened: f32,
+    /// Its next blow is the one it has lain in wait for (see [`Ambush`]).
+    pub sprung: bool,
     /// It is a floor's boss and the player is out of its room (see
     /// [`Lair`]): nothing harms it. Told afresh at every tick.
     pub warded: bool,
@@ -1019,6 +1021,7 @@ impl Enemy {
             burrow_wait: 0.0,
             breath_wait: 0.0,
             quickened: 0.0,
+            sprung: false,
             warded: false,
             // The Necromancer's.
             marked: 0.0,
@@ -1338,6 +1341,13 @@ impl Enemy {
         // It has to have seen them a moment before it throws anything.
         self.lob_wait = self.lob_wait.max(FIRST_THROW + own * CHARGE_STAGGER);
         self.hook_wait = self.hook_wait.max(FIRST_THROW + own * CHARGE_STAGGER);
+        for wait in [
+            &mut self.keen_wait,
+            &mut self.burrow_wait,
+            &mut self.breath_wait,
+        ] {
+            *wait = wait.max(FIRST_THROW + own * CHARGE_STAGGER);
+        }
         if let Some(skirmish) = self.kind.skirmish() {
             self.dart_wait = self.dart_after(skirmish) * (0.3 + 0.7 * own);
         }
@@ -4425,6 +4435,7 @@ impl Combat {
         let mut rest: Vec<Enemy> = Vec::new();
         let mut packed: Vec<(u32, u32)> = Vec::new();
         self.enemies.clear();
+        self.under.clear();
         self.chests.clear();
         self.props.clear();
         self.fixed.clear();
@@ -4474,6 +4485,13 @@ impl Combat {
                             }
                         }
                     }
+                    // One that passes for a chest stands where one would.
+                    let mut pos = pos;
+                    if kind.ambush().is_some() {
+                        let (x, y) = arrivals::lurk(floor, (spawn.x, spawn.y), &packed);
+                        packed.push((x, y));
+                        pos = tile_centre((x as i32, y as i32));
+                    }
                     let enemy = Enemy::new(kind, elite, depth, pos);
                     match enemy_weapon(kind, elite, depth, &mut arms) {
                         Some(weapon) => enemy.wielding(weapon),
@@ -4513,6 +4531,9 @@ impl Combat {
         // Give each a facing so a room of idle enemies is not a parade.
         for e in &mut self.enemies {
             e.yaw = rng.range(0.0, std::f32::consts::TAU);
+            if e.disguised() {
+                e.yaw = chest_facing(floor, tile_of(e.pos));
+            }
         }
         self.enemies.append(&mut rest);
     }
@@ -4542,8 +4563,11 @@ impl Combat {
     /// in the air or burning, and every trap is armed again.
     pub fn stand_down(&mut self) {
         let home = self.lair.map(|lair| lair.home);
+        self.enemies.append(&mut self.under);
         for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
             e.mind = Mind::Idle;
+            e.sprung = false;
+            e.quickened = 0.0;
             e.alarm = false;
             e.running = false;
             e.spent = false;
@@ -4565,6 +4589,7 @@ impl Combat {
                 e.charge_wait = 0.0;
                 e.slam_wait = 0.0;
                 e.spell_wait = 0.0;
+                e.breath_wait = 0.0;
             }
             e.prev_pos = e.pos;
         }
@@ -4589,7 +4614,7 @@ impl Combat {
     /// Enemies still fighting.
     #[cfg(test)]
     pub fn alive(&self) -> usize {
-        self.enemies.iter().filter(|e| e.is_alive()).count()
+        self.under.len() + self.enemies.iter().filter(|e| e.is_alive()).count()
     }
 
     /// One simulation tick.
@@ -4612,7 +4637,7 @@ impl Combat {
         if !dt.is_finite() || dt <= 0.0 || !player_pos.is_finite() {
             return;
         }
-        for e in &mut self.enemies {
+        for e in self.enemies.iter_mut().chain(&mut self.under) {
             e.prev_pos = e.pos;
             e.hurt = (e.hurt - dt).max(0.0);
             e.wound = None;
@@ -4697,6 +4722,7 @@ impl Combat {
         }
         self.tick_crew(grid, *player_pos, player_forward, dt, events);
         let haul = self.tick_enemies(grid, *player_pos, player_forward, dt, events);
+        self.tick_under(grid, *player_pos, player_forward, dt, events);
         // En Garde's answer is a landed swing too.
         let answered = |e: &Event| matches!(e, Event::Countered { .. });
         if events[told..].iter().any(answered) {
@@ -4776,10 +4802,12 @@ impl Combat {
     /// them idle, or none there at all. A boss that has let them go (see
     /// [`Mind::Returning`]) has them in mind no longer.
     pub fn unnoticed(&self) -> bool {
-        self.enemies
-            .iter()
-            .filter(|e| e.is_alive())
-            .all(|e| e.mind == Mind::Idle || e.is_returning())
+        self.under.is_empty()
+            && self
+                .enemies
+                .iter()
+                .filter(|e| e.is_alive())
+                .all(|e| e.mind == Mind::Idle || e.is_returning())
     }
 
     /// Everything that stands on the floor and is solid, as a centre and a
@@ -5273,7 +5301,7 @@ impl Combat {
         self.enemies
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.is_alive() && !e.is_beyond_harm())
+            .filter(|(_, e)| e.is_alive() && !e.is_beyond_harm() && !e.disguised())
             .filter_map(|(i, e)| {
                 let offset = e.pos - from;
                 let dist = offset.length();
@@ -5727,6 +5755,13 @@ impl Combat {
             round.or_else(|| (home - from).try_normalize())
         };
         let lobs = &mut self.lobs;
+        let blazes = &mut self.blazes;
+        // Whom a mourner has to keen for, and who has just keened, gone
+        // under the floor or breathed fire.
+        let hunting = arrivals::hunting(&self.enemies);
+        let mut keened: Vec<usize> = Vec::new();
+        let mut divers: Vec<usize> = Vec::new();
+        let mut breaths: Vec<arrivals::Gout> = Vec::new();
         // How far the hooked player is hauled this tick.
         let mut haul = Vec2::ZERO;
         // Which of them have just called others up.
@@ -5740,8 +5775,9 @@ impl Combat {
         let the_player = player_pos;
         for (index, e) in self.enemies.iter_mut().enumerate() {
             let volley = e.volley();
-            // Chilled, less of the tick passes for it.
-            let dt = dt * e.wakefulness();
+            e.quickened = (e.quickened - dt).max(0.0);
+            // Chilled, less of the tick passes for it, and quickened, more.
+            let dt = dt * e.wakefulness() * e.haste();
             // The floor's boss keeps to its room (see [`Lair`]). A player
             // out of it for [`LAIR_GRACE`] is gone: if they left it in the
             // fight, or hurt, it lets them go and makes for where it waits;
@@ -5826,6 +5862,9 @@ impl Combat {
             e.slam_wait = (e.slam_wait - dt).max(0.0);
             e.spell_wait = (e.spell_wait - dt).max(0.0);
             e.lob_wait = (e.lob_wait - dt).max(0.0);
+            e.keen_wait = (e.keen_wait - dt).max(0.0);
+            e.burrow_wait = (e.burrow_wait - dt).max(0.0);
+            e.breath_wait = (e.breath_wait - dt).max(0.0);
             e.hook_wait = (e.hook_wait - dt).max(0.0);
             e.blink_wait = (e.blink_wait - dt).max(0.0);
             e.dart_wait = (e.dart_wait - dt).max(0.0);
@@ -5893,6 +5932,7 @@ impl Combat {
                     e.charge_wait = 0.0;
                     e.slam_wait = 0.0;
                     e.spell_wait = 0.0;
+                    e.breath_wait = 0.0;
                     events.push(Event::EnemyRestored {
                         kind: e.kind,
                         pos: e.pos,
@@ -5919,7 +5959,10 @@ impl Combat {
                     let near = fighter.noticed_by(e.kind);
                     let sees =
                         dist <= e.stats.notice * near && line_of_sight(grid, e.pos, player_pos);
-                    if sees || dist <= HEARING * near || rival.is_some() {
+                    // One lying in wait gives no sign it has heard them.
+                    let hears = dist <= HEARING * near && !e.disguised();
+                    if sees || hears || rival.is_some() {
+                        e.sprung = e.disguised();
                         e.rouse();
                         e.alarm = true;
                         events.push(Event::EnemyNoticed {
@@ -5953,8 +5996,11 @@ impl Combat {
                     });
                     // What it can do beside striking comes first, when it
                     // is ready to.
+                    let company = arrivals::has_company(grid, e, index, &hunting);
                     let feat = if blinks {
                         Some(Feat::Blink)
+                    } else if company && e.keen_wait <= 0.0 {
+                        Some(Feat::Keen)
                     } else if rival.is_some() {
                         None
                     } else if e.calls_now() {
@@ -5965,6 +6011,20 @@ impl Combat {
                             && dist - player::RADIUS <= s.radius * SLAM_FROM
                     }) {
                         Some(Feat::Slam)
+                    } else if e.kind.breath().is_some_and(|b| {
+                        in_sight
+                            && !out
+                            && e.breath_wait <= 0.0
+                            && (b.nearest..=b.furthest).contains(&dist)
+                    }) {
+                        Some(Feat::Breath)
+                    } else if e.kind.burrow().is_some_and(|b| {
+                        in_sight
+                            && e.burrow_wait <= 0.0
+                            && e.knock_left <= 0.0
+                            && (b.nearest..=b.furthest).contains(&dist)
+                    }) {
+                        Some(Feat::Dive)
                     } else if e.kind.spell().is_some_and(|s| {
                         in_sight
                             && e.spell_wait <= 0.0
@@ -6040,14 +6100,20 @@ impl Combat {
                         });
                         continue;
                     }
-                    // One that lobs keeps its distance: it backs away from
-                    // whoever closes with it, facing them, and with them in
-                    // sight comes no nearer than it need. Backed against a
-                    // wall it is in reach soon enough, and claws.
-                    if let Some(lob) = e.kind.lob()
+                    // One that lobs and is shy of the player keeps its
+                    // distance: it backs away from whoever closes with it,
+                    // facing them, and with them in sight comes no nearer
+                    // than it need. Backed against a wall it is in reach
+                    // soon enough, and claws. So does a mourner with
+                    // anyone to fight for her.
+                    let lobs_from = e.kind.lob().filter(|lob| lob.aloof);
+                    let keeps_off = lobs_from
+                        .map(|lob| (lob.nearest + LOB_SHY, lob.furthest * LOB_NEAR))
+                        .or(company.then_some(arrivals::KEENS_FROM));
+                    if let Some((least, most)) = keeps_off
                         && in_sight
                     {
-                        if dist < lob.nearest + LOB_SHY {
+                        if dist < least {
                             e.running = false;
                             if let Some(away) = (-offset).try_normalize() {
                                 let step = away * e.stats.speed * dt;
@@ -6056,7 +6122,7 @@ impl Combat {
                             e.face(offset);
                             continue;
                         }
-                        if dist <= lob.furthest * LOB_NEAR {
+                        if dist <= most {
                             e.running = false;
                             e.face(offset);
                             continue;
@@ -6202,6 +6268,7 @@ impl Combat {
                     }
                     e.mind = Mind::Recovering { t: 0.0 };
                     e.running = false;
+                    let damage = e.stats.damage * e.springs();
                     if let Some(v) = volley {
                         // The shot goes the way it faces, from just ahead
                         // of its body unless a wall is that close.
@@ -6254,7 +6321,7 @@ impl Combat {
                         if caught {
                             wounds.push(Harm {
                                 id: ally.id,
-                                damage: e.stats.damage,
+                                damage,
                             });
                         }
                         e.spring_back(offset, events);
@@ -6272,7 +6339,6 @@ impl Combat {
                         reached,
                     });
                     if reached {
-                        let damage = e.stats.damage;
                         land_on_player(grid, e, fighter, damage, offset, player_forward, events);
                     }
                     e.spring_back(offset, events);
@@ -6453,6 +6519,17 @@ impl Combat {
                                     events,
                                 );
                             }
+                            if let Some(embers) = slam.embers {
+                                blazes.push(Blaze {
+                                    kind: e.kind,
+                                    pos: e.pos,
+                                    radius: embers.radius,
+                                    lasts: embers.lasts,
+                                    left: embers.lasts,
+                                    burn: e.stats.damage * embers.burn,
+                                    beat: BLAZE_BEAT,
+                                });
+                            }
                             e.end_feat(feat, slam.recover);
                         }
                         Feat::Spell => {
@@ -6594,14 +6671,53 @@ impl Combat {
                             });
                             e.mind = Mind::Hauling { t: 0.0 };
                         }
-                        // STAND-IN: nothing starts one of these yet.
-                        Feat::Keen | Feat::Dive | Feat::Erupt | Feat::Breath => {
-                            e.mind = Mind::Chasing;
+                        Feat::Keen => {
+                            let Some(keen) = e.kind.keen() else {
+                                e.mind = Mind::Chasing;
+                                continue;
+                            };
+                            e.keen_wait = keen.wait;
+                            keened.push(index);
+                            e.end_feat(feat, keen.recover);
                         }
+                        Feat::Dive => {
+                            divers.push(index);
+                            e.mind = Mind::Tunnelling { t: 0.0 };
+                        }
+                        Feat::Breath => {
+                            let Some(breath) = e.kind.breath() else {
+                                e.mind = Mind::Chasing;
+                                continue;
+                            };
+                            // From here on, so that one staggered out of it
+                            // does not begin another at once.
+                            e.breath_wait = breath.lasts + breath.wait;
+                            e.mind = Mind::Breathing { t: 0.0 };
+                        }
+                        // Only one in [`Combat::under`] is ever at this.
+                        Feat::Erupt => e.mind = Mind::Chasing,
                     }
                 }
-                // STAND-IN: nothing is ever here yet.
-                Mind::Breathing { .. } | Mind::Tunnelling { .. } => e.mind = Mind::Chasing,
+                Mind::Breathing { t } => {
+                    let Some(breath) = e.kind.breath() else {
+                        e.mind = Mind::Chasing;
+                        continue;
+                    };
+                    e.turn_toward(offset, breath.turn * dt);
+                    let beats = |t: f32| (t / BREATH_BEAT + 1e-3).floor();
+                    let now = t + dt;
+                    if beats(now) > beats(t) {
+                        breaths.push(arrivals::Gout::of(e, breath));
+                    }
+                    if now < breath.lasts {
+                        e.mind = Mind::Breathing { t: now };
+                    } else {
+                        e.end_feat(Feat::Breath, breath.recover);
+                    }
+                }
+                // Out of [`Combat::enemies`] from the tick it gets here:
+                // see [`Combat::tick_under`].
+                Mind::Tunnelling { .. } => {}
                 Mind::Hauling { t } => {
                     let (Some(hook), Some(mut chain)) = (e.kind.hook(), e.chain) else {
                         e.chain = None;
@@ -6751,6 +6867,16 @@ impl Combat {
         for index in callers {
             self.call_up(grid, index, player_pos);
         }
+        for index in keened {
+            self.hearten(grid, index);
+        }
+        for gout in breaths {
+            self.scorch(grid, gout, player_pos, events);
+        }
+        // The last of them first, so that no index is out by one.
+        for index in divers.into_iter().rev() {
+            self.under.push(self.enemies.remove(index));
+        }
         haul
     }
 
@@ -6868,15 +6994,8 @@ impl Combat {
                 at.distance(blaze.pos) - radius <= blaze.radius
                     && line_of_sight(grid, blaze.pos, at)
             };
-            if on_it(player_pos, player::RADIUS)
-                && !self.fighter.is_dead()
-                && !self.fighter.is_invulnerable()
-            {
-                let damage = self.fighter.armoured(blaze.burn);
-                let damage = self.fighter.suffer(damage, events);
-                self.fighter.blame(Some(Slayer::BurningGround));
-                self.fighter.hurt = self.fighter.hurt.max(HURT_TIME * 0.6);
-                events.push(Event::Burned { damage });
+            if on_it(player_pos, player::RADIUS) {
+                self.fighter.burn(blaze.burn, Slayer::BurningGround, events);
             }
             for ally in self.crew.standing() {
                 if on_it(ally.pos, ally.radius) {
@@ -7041,7 +7160,7 @@ impl Combat {
         // A boss whose room the player is out of hears no cry.
         let deaf = self.lair.is_some_and(|lair| !lair.holds(player_pos));
         for e in &mut self.enemies {
-            if e.mind != Mind::Idle || e.lost > 0.0 || (deaf && e.kind.is_boss()) {
+            if e.mind != Mind::Idle || e.lost > 0.0 || e.disguised() || (deaf && e.kind.is_boss()) {
                 continue;
             }
             let near = ALARM * self.fighter.noticed_by(e.kind);
@@ -7191,7 +7310,7 @@ impl Combat {
     fn separate(&mut self, grid: &impl TileGrid) {
         let n = self.enemies.len();
         for i in 0..n {
-            if !self.enemies[i].is_alive() {
+            if !self.enemies[i].is_alive() || self.enemies[i].disguised() {
                 continue;
             }
             let mut push = Vec2::ZERO;
@@ -7203,6 +7322,8 @@ impl Combat {
                 let min = radius + other.stats.radius;
                 let offset = pos - other.pos;
                 let d = offset.length();
+                // A chest gives no ground: whoever is against it does.
+                let share = if other.disguised() { 1.0 } else { 0.5 };
                 if d < min {
                     // Two on the same spot part along a direction that
                     // differs for each, so they do not stay stacked.
@@ -7210,7 +7331,7 @@ impl Combat {
                         offset
                             .try_normalize()
                             .unwrap_or(if i < j { Vec2::X } else { Vec2::NEG_X });
-                    push += away * (min - d) * 0.5;
+                    push += away * (min - d) * share;
                 }
             }
             for (centre, solid) in self.solids() {
@@ -7826,6 +7947,8 @@ mod tests {
             (10, Some(EnemyKind::BoneAbbot)),
             (14, Some(EnemyKind::Broodmother)),
             (15, Some(EnemyKind::CaveTroll)),
+            (17, Some(EnemyKind::SlagGolem)),
+            (20, Some(EnemyKind::CinderDrake)),
         ] {
             let floor = dungeon::generate(
                 11,
@@ -7846,7 +7969,10 @@ mod tests {
                 .iter()
                 .zip(floor.spawns.iter().filter(|s| s.kind.is_hostile()))
             {
-                assert_eq!(e.pos, Vec2::new(s.x as f32 + 0.5, s.y as f32 + 0.5));
+                // But for one that stands where a chest would instead.
+                if !e.disguised() {
+                    assert_eq!(e.pos, Vec2::new(s.x as f32 + 0.5, s.y as f32 + 0.5));
+                }
             }
             assert!(c.enemies.len() >= hostile);
             assert!(
@@ -15402,13 +15528,15 @@ mod lair {
             let called = c.enemies[0].called;
             let up = c.enemies.len();
             assert!(called >= 1 && up > 1, "{kind:?}");
-            play(&mut c, 8.0, |_| OUTSIDE);
+            play(&mut c, 10.0, |_| OUTSIDE);
             assert_eq!(c.enemies[0].health, full);
             assert_eq!(c.enemies[0].called, called);
-            // Those it called are held to no room.
+            // Those it called are held to no room, though an imp has no
+            // need to leave it.
             let (_, lair) = arena();
             assert!(
-                c.enemies[1..].iter().any(|e| !lair.holds(e.pos)),
+                summons.kind.lob().is_some()
+                    || c.enemies[1..].iter().any(|e| !lair.holds(e.pos)),
                 "{kind:?}"
             );
             // Whole again, it has nobody to call until it is hurt that far
@@ -15903,7 +16031,7 @@ mod lair_on_real_floors {
                 );
             }
         }
-        assert_eq!(met.len(), 3, "{met:?}");
+        assert_eq!(met.len(), 4, "{met:?}");
         assert!(closed * 10 >= ways * 9, "{closed} of {ways}");
         // Nothing is much in its way in any of them, so it is far quicker
         // than it has to be.
@@ -16511,6 +16639,7 @@ mod lair_on_real_floors {
                         // On foot, and with its hands.
                         let boss = s.boss_mut();
                         (boss.charge_wait, boss.slam_wait, boss.spell_wait) = (9.0, 9.0, 9.0);
+                        boss.breath_wait = 9.0;
                         s.tick(Controls::default());
                     }
                     let gap = s.boss().pos.distance(s.player);
@@ -16619,6 +16748,7 @@ mod newcomers;
 // What the mimic, the mourner, the grub, the slag golem and the cinder drake
 // do.
 pub mod arrivals;
+use arrivals::BREATH_BEAT;
 pub use arrivals::{Ambush, Breath, Burrow, Embers, Keen};
 
 /// What the trained passives do.

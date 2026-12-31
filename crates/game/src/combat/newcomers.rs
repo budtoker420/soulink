@@ -1,14 +1,14 @@
 use super::*;
 use crate::grid::AsciiGrid;
 
-const DT: f32 = 1.0 / 60.0;
-const NORTH: Vec2 = Vec2::NEG_Y;
-const SOUTH: Vec2 = Vec2::Y;
-const EAST: Vec2 = Vec2::X;
-const WEST: Vec2 = Vec2::NEG_X;
+pub(super) const DT: f32 = 1.0 / 60.0;
+pub(super) const NORTH: Vec2 = Vec2::NEG_Y;
+pub(super) const SOUTH: Vec2 = Vec2::Y;
+pub(super) const EAST: Vec2 = Vec2::X;
+pub(super) const WEST: Vec2 = Vec2::NEG_X;
 
 /// An open hall, fourteen tiles by ten inside its walls.
-fn hall() -> AsciiGrid {
+pub(super) fn hall() -> AsciiGrid {
     let wall = "################";
     let open = "#..............#";
     let mut rows = vec![wall];
@@ -19,7 +19,7 @@ fn hall() -> AsciiGrid {
 
 /// A fight with one enemy of `kind` at `pos`, awake and after the player,
 /// with nothing held back.
-fn awake(kind: EnemyKind, pos: Vec2) -> Combat {
+pub(super) fn awake(kind: EnemyKind, pos: Vec2) -> Combat {
     let mut c = Combat::new();
     let mut e = Enemy::new(kind, false, 1, pos);
     e.mind = Mind::Chasing;
@@ -28,7 +28,7 @@ fn awake(kind: EnemyKind, pos: Vec2) -> Combat {
 }
 
 /// Runs `seconds` with `controls` held, the player facing `forward`.
-fn drive(
+pub(super) fn drive(
     c: &mut Combat,
     grid: &AsciiGrid,
     player: &mut Vec2,
@@ -44,7 +44,7 @@ fn drive(
 }
 
 /// Runs `seconds` with nothing pressed.
-fn wait(
+pub(super) fn wait(
     c: &mut Combat,
     grid: &AsciiGrid,
     player: &mut Vec2,
@@ -56,7 +56,7 @@ fn wait(
 
 /// Runs until `done` says so of the events of one tick, for `limit` seconds
 /// at most, and returns every event up to and with that tick's.
-fn until(
+pub(super) fn until(
     c: &mut Combat,
     grid: &AsciiGrid,
     player: &mut Vec2,
@@ -75,11 +75,11 @@ fn until(
     panic!("it never came: {events:?}");
 }
 
-fn count(events: &[Event], f: impl Fn(&Event) -> bool) -> usize {
+pub(super) fn count(events: &[Event], f: impl Fn(&Event) -> bool) -> usize {
     events.iter().filter(|e| f(e)).count()
 }
 
-fn a_blow(damage: f32, dir: Vec2, impact: f32) -> Blow {
+pub(super) fn a_blow(damage: f32, dir: Vec2, impact: f32) -> Blow {
     Blow {
         damage,
         dir,
@@ -387,7 +387,7 @@ fn a_sword_at_its_front_breaks_the_guard_before_it_does_much_harm() {
 
 // ----- the spider's skirmish -------------------------------------------------
 
-const MIDDLE: Vec2 = Vec2::new(8.0, 6.0);
+pub(super) const MIDDLE: Vec2 = Vec2::new(8.0, 6.0);
 
 /// A spider `off` from the middle of the hall, where the player stands,
 /// with `wait` seconds to its next dart.
@@ -610,7 +610,7 @@ fn landed(e: &Event) -> bool {
     matches!(e, Event::LobLanded { .. })
 }
 
-fn burned(events: &[Event]) -> usize {
+pub(super) fn burned(events: &[Event]) -> usize {
     count(events, |e| matches!(e, Event::Burned { .. }))
 }
 
@@ -926,7 +926,7 @@ fn blinked(e: &Event) -> bool {
     matches!(e, Event::EnemyBlinked { .. })
 }
 
-fn began(e: &Event, what: Feat) -> bool {
+pub(super) fn began(e: &Event, what: Feat) -> bool {
     matches!(e, Event::EnemyFeat { feat, .. } if *feat == what)
 }
 

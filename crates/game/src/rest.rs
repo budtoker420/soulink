@@ -331,17 +331,19 @@ impl World {
     /// them in mind no longer.
     fn disturbed(&self) -> bool {
         let me = self.player.pos;
-        self.combat.enemies.iter().any(|e| {
-            if !e.is_alive() {
-                return false;
-            }
-            match e.mind {
-                Mind::Idle | Mind::Returning { .. } => {
-                    e.pos.distance(me) <= WARY && combat::line_of_sight(&self.floor, me, e.pos)
+        // What passes for a chest passes for one here too.
+        !self.combat.under.is_empty()
+            || self.combat.enemies.iter().any(|e| {
+                if !e.is_alive() || e.disguised() {
+                    return false;
                 }
-                _ => true,
-            }
-        })
+                match e.mind {
+                    Mind::Idle | Mind::Returning { .. } => {
+                        e.pos.distance(me) <= WARY && combat::line_of_sight(&self.floor, me, e.pos)
+                    }
+                    _ => true,
+                }
+            })
     }
 
     /// What the HUD shows of resting right now.

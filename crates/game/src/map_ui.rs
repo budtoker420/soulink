@@ -163,6 +163,8 @@ pub struct MapView<'a, G: TileGrid> {
     pub pos: Vec2,
     pub forward: Vec2,
     pub chests: &'a [Chest],
+    /// Where something only passes for a chest, and is marked as a shut one.
+    pub mimics: Vec<(i32, i32)>,
     /// Where an open portal stands on this floor, if one does.
     pub portal: Option<Vec2>,
     /// The floor's levers.
@@ -444,8 +446,9 @@ fn draw_chests<G: TileGrid>(
 ) {
     let size = (tile * 0.75).round().max(2.0);
     let inset = ((tile - size) / 2.0).round();
-    for chest in view.chests {
-        let (x, y) = chest.tile;
+    let chests = view.chests.iter().map(|c| (c.tile, c.is_open()));
+    let mimics = view.mimics.iter().map(|&tile| (tile, false));
+    for ((x, y), open) in chests.chain(mimics) {
         if !view.explored.is_seen(x, y) {
             continue;
         }
@@ -455,7 +458,7 @@ fn draw_chests<G: TileGrid>(
             size,
             size,
         );
-        let color = if chest.is_open() { CHEST_OPENED } else { CHEST };
+        let color = if open { CHEST_OPENED } else { CHEST };
         if let Some(r) = clip(r, area) {
             ui.rect(r.x, r.y, r.w, r.h, color.with_alpha(alpha));
         }
@@ -730,6 +733,7 @@ mod tests {
             pos,
             forward: Vec2::new(0.0, -1.0),
             chests,
+            mimics: Vec::new(),
             portal: None,
             levers: Vec::new(),
             people: &[],
@@ -1573,6 +1577,7 @@ mod tests {
             pos: world.player.pos,
             forward: world.player.forward(),
             chests: &world.combat.chests,
+            mimics: Vec::new(),
             portal: None,
             levers: Vec::new(),
             people: &[],

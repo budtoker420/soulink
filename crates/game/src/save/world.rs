@@ -144,7 +144,8 @@ impl World {
         // A portal that is shutting is as good as gone.
         let portal = self.portal.filter(|p| !p.shutting);
         let standing = || {
-            let enemies = self.combat.enemies.iter();
+            // One under the floor comes back up where it had got to.
+            let enemies = self.combat.enemies.iter().chain(&self.combat.under);
             enemies.filter(|e| e.is_alive() || e.swell_progress().is_some())
         };
         FloorState {
@@ -952,6 +953,19 @@ mod tests {
         assert!(back.combat.enemies.iter().all(|e| e.loot_seed != seed));
         // And one that has burst is not there to burst again.
         assert_eq!(through_a_file(&back).combat.enemies.len(), others);
+    }
+
+    #[test]
+    fn one_under_the_floor_is_saved_with_the_rest() {
+        let mut world = World::new(Run::new(7));
+        let mut gone = world.combat.enemies.pop().unwrap();
+        gone.mind = Mind::Tunnelling { t: 0.5 };
+        let seed = gone.loot_seed;
+        world.combat.under.push(gone);
+        let back = through_a_file(&world);
+        assert!(back.combat.under.is_empty());
+        let up = back.combat.enemies.iter().find(|e| e.loot_seed == seed);
+        assert_eq!(up.unwrap().mind, Mind::Chasing);
     }
 
     #[test]

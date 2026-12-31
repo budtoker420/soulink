@@ -101,6 +101,8 @@ pub enum Used {
     PackFull,
     /// Opened the chest at this index into [`Combat::chests`].
     OpenedChest(usize),
+    /// Reached for a chest that was none (see [`crate::combat::Ambush`]).
+    Sprung,
     /// Started down the stairs.
     Stairs,
     /// Found the secret door at this tile.
@@ -1614,6 +1616,7 @@ impl World {
             pos: self.player.pos,
             forward: self.player.forward(),
             chests: &self.combat.chests,
+            mimics: self.mimics().map(|e| combat::tile_of(e.pos)).collect(),
             portal: self.portal.as_ref().map(|p| p.pos),
             levers: self.doors.marks(&self.floor),
             people: self.town.as_ref().map_or(&[], |t| t.npcs.as_slice()),
@@ -2248,6 +2251,30 @@ impl World {
         .map(|k| shut[k])
     }
 
+    /// Everything on the floor that is passing for a chest.
+    fn mimics(&self) -> impl Iterator<Item = &combat::Enemy> {
+        self.combat.enemies.iter().filter(|e| e.disguised())
+    }
+
+    /// What the player takes for a shut chest in their reach and is none,
+    /// as an index into [`Combat::enemies`].
+    fn mimic_in_reach(&self) -> Option<usize> {
+        let enemies = &self.combat.enemies;
+        let posing: Vec<usize> = (0..enemies.len())
+            .filter(|&i| enemies[i].disguised())
+            .collect();
+        interact::reaching_for(
+            &self.floor,
+            self.player.pos,
+            self.player.forward(),
+            interact::REACH,
+            posing
+                .iter()
+                .map(|&i| (enemies[i].pos, combat::CHEST_RADIUS)),
+        )
+        .map(|k| posing[k])
+    }
+
     /// The item on the floor the player is reaching for, as an index into
     /// [`Ground::items`].
     pub fn item_in_reach(&self) -> Option<usize> {
@@ -2261,7 +2288,15 @@ impl World {
         if let Some(i) = self.item_in_reach() {
             return Some(self.pick_up(i));
         }
-        self.chest_in_reach().map(|i| self.open_chest(i))
+        if let Some(i) = self.chest_in_reach() {
+            return Some(self.open_chest(i));
+        }
+        self.mimic_in_reach().map(|i| {
+            // Heard and seen with the next tick's events, as this one's
+            // are done with.
+            self.combat.spring(i, self.player.pos, &mut self.thrown);
+            Used::Sprung
+        })
     }
 
     /// What the use key would do to loot right now, as a prompt.
@@ -2270,7 +2305,8 @@ impl World {
             let name = self.ground.get(i).map_or("", |g| g.item.name.as_str());
             return Some(format!("E  Take {name}"));
         }
-        self.chest_in_reach().map(|_| "E  Open chest".to_string())
+        let chest = self.chest_in_reach().or_else(|| self.mimic_in_reach());
+        chest.map(|_| "E  Open chest".to_string())
     }
 
     /// Picks up the item at `index` on the floor: onto the belt if it is a
@@ -3855,6 +3891,37 @@ mod tests {
         // ...then the stairs.
         assert_eq!(world.prompt().as_deref(), Some("E  Descend"));
         assert_eq!(world.use_key(), Used::Stairs);
+    }
+
+    #[test]
+    fn a_mimic_is_a_shut_chest_to_everything_until_it_is_reached_into() {
+        let mut world = calm(3);
+        world.combat.chests.clear();
+        world.combat.props.clear();
+        world.ground.clear();
+        clear_belt(&mut world);
+        let me = world.player.pos;
+        let ahead = world.player.forward();
+        let mut mimic = combat::Enemy::new(combat::EnemyKind::Mimic, false, 1, me + 1.4 * ahead);
+        mimic.loot_seed = 5;
+        world.combat.enemies = vec![mimic];
+        let tile = combat::tile_of(world.combat.enemies[0].pos);
+        let focus = |w: &World| {
+            hud::focused_enemy(&w.combat.enemies, &w.floor, w.player.pos, ahead).is_some()
+        };
+        assert_eq!(world.prompt().as_deref(), Some("E  Open chest"));
+        assert_eq!(world.map_view().mimics, [tile]);
+        assert!(!focus(&world));
+        // Even the rest it would not let them have says nothing.
+        assert_eq!(world.rest_refused(crate::rest::Kind::Short), None);
+        assert_eq!(world.use_key(), Used::Sprung);
+        assert!(!world.combat.enemies[0].disguised() && focus(&world));
+        assert!(world.map_view().mimics.is_empty());
+        assert!(world.rest_refused(crate::rest::Kind::Short).is_some());
+        assert_ne!(world.prompt().as_deref(), Some("E  Open chest"));
+        // It has the bite it lay in wait with, and is heard to wake.
+        world.tick(&InputState::default(), DT);
+        assert!(world.combat.enemies[0].windup_progress().is_some());
     }
 
     #[test]

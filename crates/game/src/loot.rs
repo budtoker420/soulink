@@ -331,6 +331,10 @@ fn drop_count(source: Source, thinning: f32, rng: &mut Rng) -> usize {
             // A boss ends a layer of five floors, so it pays the most.
             Rank::Boss => (4, 0.5, &[0.2]),
             Rank::SubBoss => (2, 0.5, &[]),
+            // What passes for a chest has swallowed what one would hold.
+            Rank::Ordinary if kind.ambush().is_some() => {
+                (1, if elite { 0.35 } else { 0.0 }, &[0.1])
+            }
             Rank::Ordinary if elite => (0, ELITE_DROP_CHANCE * thinning, &[0.2]),
             // One of a pack has its share of the chance, so a pack drops
             // about what one enemy does.
@@ -1555,12 +1559,14 @@ mod tests {
     use dungeon::{GenParams, SpawnKind};
     use std::collections::{HashMap, HashSet};
 
-    const ORDINARY: [EnemyKind; 5] = [
+    const ORDINARY: [EnemyKind; 7] = [
         EnemyKind::Skeleton,
         EnemyKind::Ghoul,
         EnemyKind::Bloat,
         EnemyKind::Imp,
         EnemyKind::Gaoler,
+        EnemyKind::Mourner,
+        EnemyKind::Grub,
     ];
 
     const BREAKABLE: Source = Source::Breakable;
@@ -1948,6 +1954,19 @@ mod tests {
                 .count();
             let share = empty as f32 / n as f32;
             assert!((0.77..0.83).contains(&share), "{kind:?} empty {share}");
+        }
+    }
+
+    #[test]
+    fn a_mimic_holds_what_a_chest_would() {
+        let mimic = |elite| Source::Enemy {
+            kind: EnemyKind::Mimic,
+            elite,
+        };
+        for depth in [1, 12, 40] {
+            let n = 500;
+            assert_eq!(many(mimic(false), depth, Class::Mage, n, 4).len(), n);
+            assert!(many(mimic(true), depth, Class::Mage, n, 4).len() > n);
         }
     }
 

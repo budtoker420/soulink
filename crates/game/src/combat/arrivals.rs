@@ -151,3 +151,320 @@ impl Enemy {
             .map(|(_, p)| p)
     }
 }
+
+/// How near a mourner with anyone to fight for her lets the player come
+/// before she backs off, and how near she comes to them herself, in tiles.
+pub(super) const KEENS_FROM: (f32, f32) = (3.2, 5.0);
+
+/// How near the player's middle one under the floor has to be to come up
+/// beneath them, in tiles.
+const BENEATH: f32 = 0.15;
+
+/// Where one that passes for a chest stands, which the floor put at `at`:
+/// where a chest would, in the nearest corner or else against the nearest
+/// wall (of the tiles [`Floor::prowl`] allows it), and not where one of
+/// `taken` is, on a trap's plate or where a lever is worked from.
+pub(super) fn lurk(floor: &Floor, at: (u32, u32), taken: &[(u32, u32)]) -> (u32, u32) {
+    let walls = |(x, y): (u32, u32)| {
+        [(0, -1), (1, 0), (0, 1), (-1, 0)]
+            .into_iter()
+            .filter(|(dx, dy)| floor.tile(x as i32 + dx, y as i32 + dy) == dungeon::Tile::Wall)
+            .count()
+    };
+    let near = floor.prowl(at.0, at.1);
+    let free = near.into_iter().filter(|tile| {
+        !taken.contains(tile)
+            && floor.traps.iter().all(|t| t.plate != *tile)
+            && floor.gates.iter().all(|g| g.lever.at != *tile)
+    });
+    std::iter::once(at)
+        .chain(free)
+        .enumerate()
+        .max_by_key(|&(nth, tile)| (walls(tile), Reverse(nth)))
+        .map_or(at, |(_, tile)| tile)
+}
+
+/// Every enemy a mourner would keen for, as its index and where it is: the
+/// ordinary ones up and after the player, but for her own kind.
+pub(super) fn hunting(enemies: &[Enemy]) -> Vec<(usize, Vec2)> {
+    enemies
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| heeds(e))
+        .map(|(i, e)| (i, e.pos))
+        .collect()
+}
+
+/// Whether a keening does anything for `e`.
+fn heeds(e: &Enemy) -> bool {
+    e.is_after_the_player() && e.kind.def().rank == Rank::Ordinary && e.kind.keen().is_none()
+}
+
+/// Whether `e`, at `index`, keens and has any of `hunting` near enough to
+/// hear it, in her sight.
+pub(super) fn has_company(
+    grid: &impl TileGrid,
+    e: &Enemy,
+    index: usize,
+    hunting: &[(usize, Vec2)],
+) -> bool {
+    e.kind.keen().is_some_and(|keen| {
+        hunting.iter().any(|&(i, pos)| {
+            i != index && pos.distance(e.pos) <= keen.radius && line_of_sight(grid, e.pos, pos)
+        })
+    })
+}
+
+/// One beat of a breath of fire (see [`BREATH_BEAT`]): where from, which way
+/// and whose.
+pub(super) struct Gout {
+    pos: Vec2,
+    facing: Vec2,
+    breath: Breath,
+    damage: f32,
+    by: Slayer,
+}
+
+impl Gout {
+    pub(super) fn of(e: &Enemy, breath: Breath) -> Gout {
+        Gout {
+            pos: e.pos,
+            facing: e.facing(),
+            breath,
+            damage: e.stats.damage * breath.burn,
+            by: Slayer::of(e),
+        }
+    }
+
+    /// Whether any of a body of `radius` at `at` is in the fire.
+    fn catches(&self, grid: &impl TileGrid, at: Vec2, radius: f32) -> bool {
+        let offset = at - self.pos;
+        let ahead = offset.dot(self.facing);
+        let aside = offset.perp_dot(self.facing).abs();
+        ahead > 0.0
+            && offset.length() - radius <= self.breath.reach
+            && aside <= ahead * self.breath.half_arc.tan() + radius
+            && line_of_sight(grid, self.pos, at)
+    }
+}
+
+impl Enemy {
+    /// How many times as fast it moves and strikes for having heard a
+    /// mourner (see [`Keen::haste`]). It gets up no sooner when it reels.
+    pub(super) fn haste(&self) -> f32 {
+        if self.quickened <= 0.0 || self.is_staggered() {
+            return 1.0;
+        }
+        EnemyKind::Mourner.keen().map_or(1.0, |keen| keen.haste)
+    }
+
+    /// What the blow it is striking now is multiplied by, once: more for the
+    /// one it has lain in wait for (see [`Ambush::damage`]).
+    pub(super) fn springs(&mut self) -> f32 {
+        let sprung = std::mem::take(&mut self.sprung);
+        match self.kind.ambush() {
+            Some(ambush) if sprung => ambush.damage,
+            _ => 1.0,
+        }
+    }
+
+    /// Turns towards `dir` by `most` radians at the most.
+    pub(super) fn turn_toward(&mut self, dir: Vec2, most: f32) {
+        if dir.length_squared() > 1e-8 {
+            let turn = self.facing().angle_to(dir);
+            self.face(Vec2::from_angle(turn.clamp(-most, most)).rotate(self.facing()));
+        }
+    }
+}
+
+impl Fighter {
+    /// Fire takes `burn` of them, which is no blow: no guard meets it and
+    /// nothing answers it, a dodge passes through it early on and armour
+    /// turns its share. `by` is whose it is.
+    pub(super) fn burn(&mut self, burn: f32, by: Slayer, events: &mut Vec<Event>) {
+        if self.is_dead() || self.is_invulnerable() {
+            return;
+        }
+        let damage = self.armoured(burn);
+        let damage = self.suffer(damage, events);
+        self.blame(Some(by));
+        self.hurt = self.hurt.max(HURT_TIME * 0.6);
+        events.push(Event::Burned { damage });
+    }
+}
+
+impl Combat {
+    /// Whoever is after a chest at `index` finds it is none: it wakes, and
+    /// snaps at them there and then (see [`Ambush`]).
+    pub fn spring(&mut self, index: usize, player_pos: Vec2, events: &mut Vec<Event>) {
+        let Some(e) = self.enemies.get_mut(index).filter(|e| e.disguised()) else {
+            return;
+        };
+        e.rouse();
+        e.sprung = true;
+        e.alarm = true;
+        e.face(player_pos - e.pos);
+        e.mind = Mind::WindingUp { t: 0.0 };
+        let (kind, pos) = (e.kind, e.pos);
+        events.push(Event::EnemyNoticed { kind, pos });
+        events.push(Event::EnemyWindup { kind, pos });
+    }
+
+    /// Everyone who hears the mourner at `index` mends and is quickened
+    /// (see [`Keen`]).
+    pub(super) fn hearten(&mut self, grid: &impl TileGrid, index: usize) {
+        let from = self.enemies[index].pos;
+        let Some(keen) = self.enemies[index].kind.keen() else {
+            return;
+        };
+        for (i, e) in self.enemies.iter_mut().enumerate() {
+            if i == index
+                || !heeds(e)
+                || e.pos.distance(from) > keen.radius
+                || !line_of_sight(grid, from, e.pos)
+            {
+                continue;
+            }
+            let whole = e.stats.max_health;
+            e.health = (e.health + keen.mend * whole).min(whole);
+            e.quickened = keen.lasts;
+        }
+    }
+
+    /// One beat of a breath of fire takes its toll of whatever is in it, as
+    /// a burning floor does (see [`Combat::tick_blazes`]).
+    pub(super) fn scorch(
+        &mut self,
+        grid: &impl TileGrid,
+        gout: Gout,
+        player_pos: Vec2,
+        events: &mut Vec<Event>,
+    ) {
+        if gout.catches(grid, player_pos, player::RADIUS) {
+            self.fighter.burn(gout.damage, gout.by, events);
+        }
+        for ally in self.crew.standing() {
+            if gout.catches(grid, ally.pos, ally.radius) {
+                let wound = Harm {
+                    id: ally.id,
+                    damage: gout.damage,
+                };
+                self.crew.wound(wound, events);
+            }
+        }
+        for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
+            if e.kind.is_fireproof() || !gout.catches(grid, e.pos, e.stats.radius) {
+                continue;
+            }
+            let blow = Blow {
+                damage: gout.damage,
+                dir: (e.pos - gout.pos).try_normalize().unwrap_or(gout.facing),
+                knockback: 0.0,
+                impact: 0.0,
+            };
+            strike(grid, e, blow, events);
+        }
+    }
+
+    /// Carries each of [`Combat::under`] on towards the player, round walls
+    /// and whatever is solid, and brings up each that is due (see
+    /// [`Burrow`]): it strikes the player and their allies over it, in plain
+    /// sight of where it comes up, as any blow of its does.
+    pub(super) fn tick_under(
+        &mut self,
+        grid: &impl TileGrid,
+        player_pos: Vec2,
+        player_forward: Vec2,
+        dt: f32,
+        events: &mut Vec<Event>,
+    ) {
+        if self.under.is_empty() {
+            return;
+        }
+        let solids: Vec<(Vec2, f32)> = self.solids().collect();
+        for mut e in std::mem::take(&mut self.under) {
+            let Some(burrow) = e.kind.burrow() else {
+                self.enemies.push(e);
+                continue;
+            };
+            e.quickened = (e.quickened - dt).max(0.0);
+            let dt = dt * e.wakefulness() * e.haste();
+            let offset = player_pos - e.pos;
+            let dist = offset.length();
+            let (kind, pos, radius) = (e.kind, e.pos, e.stats.radius);
+            if let Mind::Tunnelling { t } = e.mind {
+                let t = t + dt;
+                if dist <= BENEATH || t >= burrow.longest {
+                    let feat = Feat::Erupt;
+                    e.mind = Mind::Performing { feat, t: 0.0 };
+                    events.push(Event::EnemyFeat { kind, feat, pos });
+                } else {
+                    e.mind = Mind::Tunnelling { t };
+                    let step = burrow.speed * dt;
+                    let straight = clear_walk(grid, pos, player_pos, radius)
+                        && !solid_in_the_way(&solids, pos, player_pos, radius);
+                    let way = if straight {
+                        Some(offset)
+                    } else {
+                        let next = self.flow.next_step(&solids, pos, radius);
+                        next.map(|next| tile_centre(next) - pos)
+                    };
+                    if let Some(way) = way {
+                        e.face(way);
+                        let delta = way.clamp_length_max(step);
+                        e.pos = collision::move_circle(grid, pos, delta, radius);
+                    }
+                }
+                self.under.push(e);
+                continue;
+            }
+            let t = match e.mind {
+                Mind::Performing { t, .. } => t + dt,
+                _ => burrow.warning,
+            };
+            if t < burrow.warning {
+                let feat = Feat::Erupt;
+                e.mind = Mind::Performing { feat, t };
+                self.under.push(e);
+                continue;
+            }
+            e.face(offset);
+            e.mind = Mind::Chasing;
+            e.burrow_wait = burrow.wait;
+            events.push(Event::EnemyFeatDone {
+                kind,
+                feat: Feat::Erupt,
+                pos,
+            });
+            let damage = e.stats.damage * burrow.damage;
+            for ally in self.crew.standing() {
+                if ally.pos.distance(pos) - ally.radius <= burrow.radius
+                    && line_of_sight(grid, pos, ally.pos)
+                {
+                    let id = ally.id;
+                    self.crew.wound(Harm { id, damage }, events);
+                }
+            }
+            if dist - player::RADIUS <= burrow.radius
+                && !self.fighter.is_dead()
+                && line_of_sight(grid, pos, player_pos)
+            {
+                let fighter = &mut self.fighter;
+                land_on_player(
+                    grid,
+                    &mut e,
+                    fighter,
+                    damage,
+                    offset,
+                    player_forward,
+                    events,
+                );
+            }
+            e.end_feat(Feat::Erupt, burrow.recover);
+            self.enemies.push(e);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

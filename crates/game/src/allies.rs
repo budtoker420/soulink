@@ -589,6 +589,7 @@ fn let_be<G: TileGrid>(e: &Enemy, at: &Around<G>) -> bool {
 fn fair<G: TileGrid>(bond: Bond, e: &Enemy, at: &Around<G>) -> bool {
     e.is_alive()
         && e.rising <= 0.0
+        && !e.disguised()
         && !let_be(e, at)
         // A deckhand starts nothing: it leaves alone what has not noticed
         // anybody, so the player can still pass unseen.

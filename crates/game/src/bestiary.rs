@@ -185,7 +185,7 @@ const fn degrees(d: f32) -> f32 {
 const SKELETON: EnemyDef = EnemyDef {
     name: "Skeleton",
     rank: Rank::Ordinary,
-    share: [0.30, 0.44, 0.13, 0.24],
+    share: [0.26, 0.33, 0.10, 0.19],
     pack: None,
     stats: EnemyStats {
         max_health: 53.0,
@@ -248,7 +248,7 @@ const SKELETON: EnemyDef = EnemyDef {
 const RAT: EnemyDef = EnemyDef {
     name: "Rat",
     rank: Rank::Ordinary,
-    share: [0.12, 0.06, 0.22, 0.05],
+    share: [0.11, 0.06, 0.17, 0.05],
     pack: Some(Pack { least: 3, most: 4 }),
     stats: EnemyStats {
         max_health: 14.0,
@@ -309,7 +309,7 @@ const RAT: EnemyDef = EnemyDef {
 const GHOUL: EnemyDef = EnemyDef {
     name: "Ghoul",
     rank: Rank::Ordinary,
-    share: [0.26, 0.14, 0.30, 0.20],
+    share: [0.22, 0.10, 0.21, 0.16],
     pack: None,
     stats: EnemyStats {
         max_health: 37.0,
@@ -381,7 +381,7 @@ const GHOUL: EnemyDef = EnemyDef {
 const BLOAT: EnemyDef = EnemyDef {
     name: "Bloat",
     rank: Rank::Ordinary,
-    share: [0.10, 0.10, 0.10, 0.22],
+    share: [0.10, 0.08, 0.09, 0.20],
     pack: None,
     stats: EnemyStats {
         max_health: 85.0,
@@ -451,7 +451,7 @@ const BLOAT: EnemyDef = EnemyDef {
 const BRUTE: EnemyDef = EnemyDef {
     name: "Brute",
     rank: Rank::SubBoss,
-    share: [1.0, 0.0, 0.0, 1.0],
+    share: [1.0, 0.0, 0.0, 0.0],
     pack: None,
     stats: EnemyStats {
         max_health: 600.0,
@@ -522,7 +522,7 @@ const BRUTE: EnemyDef = EnemyDef {
 const LORD: EnemyDef = EnemyDef {
     name: "Lord of the Layer",
     rank: Rank::Boss,
-    share: [1.0, 0.0, 0.0, 1.0],
+    share: [1.0, 0.0, 0.0, 0.0],
     pack: None,
     stats: EnemyStats {
         max_health: 1400.0,
@@ -1219,7 +1219,7 @@ const GAOLER: EnemyDef = EnemyDef {
 const MIMIC: EnemyDef = EnemyDef {
     name: "Mimic",
     rank: Rank::Ordinary,
-    share: [0.0, 0.0, 0.0, 0.0],
+    share: [0.04, 0.02, 0.02, 0.03],
     pack: None,
     stats: EnemyStats {
         max_health: 62.0,
@@ -1282,7 +1282,7 @@ const MIMIC: EnemyDef = EnemyDef {
 const MOURNER: EnemyDef = EnemyDef {
     name: "Mourner",
     rank: Rank::Ordinary,
-    share: [0.0, 0.0, 0.0, 0.0],
+    share: [0.03, 0.13, 0.02, 0.04],
     pack: None,
     stats: EnemyStats {
         max_health: 44.0,
@@ -1334,7 +1334,7 @@ const MOURNER: EnemyDef = EnemyDef {
         notice: SoundId::NoticeMourner,
         tell: Call::new(SoundId::TellMourner),
         death: SoundId::DeathMourner,
-        swing: Call::new(SoundId::SwingLight).rate(1.05).gain(0.6),
+        swing: Call::new(SoundId::SwingLight).rate(0.94).gain(0.6),
         brace: SoundId::NoticeMourner,
         rush: Call::new(SoundId::Rush),
         blade: None,
@@ -1355,7 +1355,7 @@ const MOURNER: EnemyDef = EnemyDef {
 const GRUB: EnemyDef = EnemyDef {
     name: "Grub",
     rank: Rank::Ordinary,
-    share: [0.0, 0.0, 0.0, 0.0],
+    share: [0.02, 0.02, 0.14, 0.04],
     pack: None,
     stats: EnemyStats {
         max_health: 64.0,
@@ -1411,7 +1411,7 @@ const GRUB: EnemyDef = EnemyDef {
         notice: SoundId::NoticeGrub,
         tell: Call::new(SoundId::TellGrub),
         death: SoundId::DeathGrub,
-        swing: Call::new(SoundId::SwingHeavy).rate(1.05).gain(0.7),
+        swing: Call::new(SoundId::SwingHeavy).rate(0.99).gain(0.7),
         brace: SoundId::NoticeGrub,
         rush: Call::new(SoundId::Rush),
         blade: None,
@@ -1431,7 +1431,7 @@ const GRUB: EnemyDef = EnemyDef {
 const SLAG_GOLEM: EnemyDef = EnemyDef {
     name: "Slag Golem",
     rank: Rank::SubBoss,
-    share: [0.0, 0.0, 0.0, 0.0],
+    share: [0.0, 0.0, 0.0, 1.0],
     pack: None,
     stats: EnemyStats {
         max_health: 680.0,
@@ -1521,7 +1521,7 @@ const SLAG_GOLEM: EnemyDef = EnemyDef {
 const CINDER_DRAKE: EnemyDef = EnemyDef {
     name: "Cinder Drake",
     rank: Rank::Boss,
-    share: [0.0, 0.0, 0.0, 0.0],
+    share: [0.0, 0.0, 0.0, 1.0],
     pack: None,
     stats: EnemyStats {
         max_health: 1450.0,
@@ -1575,7 +1575,7 @@ const CINDER_DRAKE: EnemyDef = EnemyDef {
         lasts: 1.6,
         reach: 4.4,
         half_arc: degrees(22.0),
-        turn: degrees(50.0),
+        turn: degrees(28.0),
         burn: 0.22,
         recover: 1.2,
         wait: 6.5,
@@ -1941,13 +1941,10 @@ mod tests {
             );
             assert!(def.xp > 0 && def.luck >= 1.0, "{kind:?}");
             let everywhere = def.rank == Rank::Ordinary;
-            // STAND-IN: no floor puts these anywhere yet.
-            let unborn = def.share.iter().all(|&s| s == 0.0);
             assert!(
-                unborn
-                    || def.share.iter().all(|&s| (0.0..=1.0).contains(&s))
-                        && def.share.iter().any(|&s| s > 0.0)
-                        && (!everywhere || def.share.iter().all(|&s| s > 0.0)),
+                def.share.iter().all(|&s| (0.0..=1.0).contains(&s))
+                    && def.share.iter().any(|&s| s > 0.0)
+                    && (!everywhere || def.share.iter().all(|&s| s > 0.0)),
                 "{kind:?}"
             );
             // Only a boss leaves a trophy.
@@ -2154,17 +2151,20 @@ mod tests {
             );
             assert_eq!(rng, untouched, "a lone kind is not rolled for");
 
-            // One draw, as when there were two kinds: a bloat 12 times in
-            // 100, then a ghoul 35, a rat 13, and the rest skeletons.
+            // One draw, as when there were two kinds, from the last listed
+            // back to the first, which has what is left.
             let mut was = untouched.clone();
             let expected = match was.unit() {
-                roll if roll < 0.10 => EnemyKind::Gaoler,
-                roll if roll < 0.12 => EnemyKind::Imp,
-                roll if roll < 0.16 => EnemyKind::Spider,
-                roll if roll < 0.22 => EnemyKind::Wight,
-                roll if roll < 0.32 => EnemyKind::Bloat,
-                roll if roll < 0.58 => EnemyKind::Ghoul,
-                roll if roll < 0.70 => EnemyKind::Rat,
+                roll if roll < 0.02 => EnemyKind::Grub,
+                roll if roll < 0.05 => EnemyKind::Mourner,
+                roll if roll < 0.09 => EnemyKind::Mimic,
+                roll if roll < 0.19 => EnemyKind::Gaoler,
+                roll if roll < 0.21 => EnemyKind::Imp,
+                roll if roll < 0.25 => EnemyKind::Spider,
+                roll if roll < 0.31 => EnemyKind::Wight,
+                roll if roll < 0.41 => EnemyKind::Bloat,
+                roll if roll < 0.63 => EnemyKind::Ghoul,
+                roll if roll < 0.74 => EnemyKind::Rat,
                 _ => EnemyKind::Skeleton,
             };
             assert_eq!(
@@ -2233,12 +2233,12 @@ mod tests {
     }
 
     #[test]
-    fn the_crypt_and_the_caves_have_a_sub_boss_and_a_boss_of_their_own() {
+    fn every_stratum_has_a_sub_boss_and_a_boss_of_its_own() {
         for (depth, sub_boss, boss) in [
             (1, EnemyKind::Brute, EnemyKind::Lord),
             (6, EnemyKind::TombGuardian, EnemyKind::BoneAbbot),
             (11, EnemyKind::Broodmother, EnemyKind::CaveTroll),
-            (16, EnemyKind::Brute, EnemyKind::Lord),
+            (16, EnemyKind::SlagGolem, EnemyKind::CinderDrake),
             (26, EnemyKind::TombGuardian, EnemyKind::BoneAbbot),
         ] {
             let mut rng = Rng::new(1);

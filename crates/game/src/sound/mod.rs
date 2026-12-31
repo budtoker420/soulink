@@ -1813,7 +1813,8 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
 pub fn use_cue(used: Used, chests: &[Chest]) -> Option<Cue> {
     match used {
         // What was taken is heard as what it is made of: see `handle_cue`.
-        Used::Nothing | Used::Took(_) => None,
+        // One that was no chest speaks for itself.
+        Used::Nothing | Used::Took(_) | Used::Sprung => None,
         Used::PackFull | Used::Sealed => Some(Cue::new(SoundId::Deny)),
         Used::OpenedChest(i) => {
             let cue = Cue::new(SoundId::ChestOpen);
@@ -4549,12 +4550,12 @@ mod tests {
                 Hand::Light,
             );
             assert_eq!(blow.len(), 1, "{kind:?}");
-            // The bosses', the bloat's slam, the wight's slow cut and the
-            // gaoler's cleaver.
+            // The bosses', the bloat's slam, the wight's slow cut, the
+            // gaoler's cleaver and the weight of the grub.
             let heavy = kind.is_boss_tier()
                 || matches!(
                     kind,
-                    EnemyKind::Bloat | EnemyKind::Wight | EnemyKind::Gaoler
+                    EnemyKind::Bloat | EnemyKind::Wight | EnemyKind::Gaoler | EnemyKind::Grub
                 );
             assert_eq!(blow[0].id == SoundId::SwingHeavy, heavy, "{kind:?}");
             assert!(blow[0].rate < 1.0 && blow[0].at == Some(p));
@@ -5358,9 +5359,10 @@ mod tests {
                 if kind.charge().is_some() {
                     assert_ne!(tell[0].id, voice.brace, "{kind:?} {feat:?}");
                 }
-                // A spell let go is heard as its shot, and a blink where
-                // it comes out.
-                let heard = usize::from(!matches!(feat, Feat::Spell | Feat::Blink));
+                // A spell let go is heard as its shot, a blink where it
+                // comes out, and what is gone under the floor not at all.
+                let silent = matches!(feat, Feat::Spell | Feat::Blink | Feat::Dive);
+                let heard = usize::from(!silent);
                 assert_eq!(done.len(), heard, "{kind:?} {feat:?}");
                 for cue in &done {
                     assert_eq!(cue.at, Some(p), "{kind:?} {feat:?}");
@@ -5368,7 +5370,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(seen, 8);
+        assert_eq!(seen, 15);
         // The two that slam share the sound of it, the bigger one deeper.
         let slam = |kind| {
             one(Event::EnemyFeatDone {
@@ -5660,6 +5662,7 @@ mod tests {
             PackFull: [Used::PackFull],
             // One that is there, and one that is not.
             OpenedChest: [0, 9].map(Used::OpenedChest),
+            Sprung: [Used::Sprung],
             Stairs: [Used::Stairs],
             SecretDoor: [Used::SecretDoor(2, 2)],
             Sealed: [Used::Sealed],

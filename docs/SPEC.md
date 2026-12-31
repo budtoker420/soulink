@@ -348,8 +348,7 @@ long as the player goes down:
   of the stratum below.
 - An ordinary floor's banner names its stratum. A sub-boss or boss floor
   keeps its warning instead.
-- The Crypt and the Caves have a sub-boss and a boss of their own (section
-  4.4). The Cellars and the Burning Deep share the brute and the lord.
+- Each stratum has a sub-boss and a boss of its own (section 4.4).
 
 ### 4.1c Furnishings
 The dungeon is not bare. Every floor is furnished from its seed, the same
@@ -812,10 +811,10 @@ once, and leaves the character stronger for some minutes after.
   | The Cellars | Brute | Lord of the Layer |
   | The Crypt | Tomb Guardian | Bone Abbot |
   | The Caves | Broodmother | Cave Troll |
-  | The Burning Deep | Brute | Lord of the Layer |
+  | The Burning Deep | Slag Golem | Cinder Drake |
 
   Where this section says only "the sub-boss" and "the boss" with a figure,
-  it is the brute's and the lord's; the other four are set out below.
+  it is the brute's and the lord's; the other six are set out below.
 - **(proposed)** **Health and damage**, on the first floor: a skeleton has
   53 health and a blow of 21, a ghoul 37 and 16, the sub-boss 600 and 44,
   the boss 1,400 and 56. Elites have 2.2 times the health and hit 1.4 times
@@ -951,21 +950,21 @@ once, and leaves the character stronger for some minutes after.
   - A game saved while it is on its way home or mending carries on with it
     on its way home or mending, wherever the player stands.
   - Sub-bosses and every other enemy follow the player wherever they go.
-- **(proposed)** **The masters of the Crypt and the Caves.** Each fights
+- **(proposed)** **The masters of the deeper strata.** Each fights
   in a way of its own. They pay, drop and give experience as the brute and
   the lord do, are as little moved by a blow, and grow with depth alike. On
   the first floor's scale:
 
-  | | Tomb Guardian | Bone Abbot | Broodmother | Cave Troll |
-  |---|---|---|---|---|
-  | Health | 660 | 1,300 | 540 | 1,500 |
-  | Blow | 46 | 50 | 38 | 58 |
-  | Windup, recovery | 0.95 s, 1.2 s | 0.75 s, 1 s | 0.6 s, 0.95 s | 0.85 s, 1 s |
-  | Reach, half-arc | 0.75, 70 | 0.85, 75 | 0.6, 60 | 0.8, 80 |
-  | Speed, running | 1.1, 1.8 | 1.4, 1.9 | 1.7, 2.35 | 1.4, 2.2 |
-  | Poise | 120 | 120 | 80 | 150 |
-  | Notices within | 9 | 12 | 10 | 11 |
-  | Beside its blow | Slam | Spell, summons | Pounce, summons | Charge, slam |
+  | | Tomb Guardian | Bone Abbot | Broodmother | Cave Troll | Slag Golem | Cinder Drake |
+  |---|---|---|---|---|---|---|
+  | Health | 660 | 1,300 | 540 | 1,500 | 680 | 1,450 |
+  | Blow | 46 | 50 | 38 | 58 | 45 | 56 |
+  | Windup, recovery | 0.95 s, 1.2 s | 0.75 s, 1 s | 0.6 s, 0.95 s | 0.85 s, 1 s | 0.95 s, 1.2 s | 0.7 s, 0.95 s |
+  | Reach, half-arc | 0.75, 70 | 0.85, 75 | 0.6, 60 | 0.8, 80 | 0.75, 70 | 0.85, 75 |
+  | Speed, running | 1.1, 1.8 | 1.4, 1.9 | 1.7, 2.35 | 1.4, 2.2 | 1, 1.7 | 1.5, 2.3 |
+  | Poise | 120 | 120 | 80 | 150 | 130 | 145 |
+  | Notices within | 9 | 12 | 10 | 11 | 10 | 12 |
+  | Beside its blow | Slam | Spell, summons | Pounce, summons | Charge, slam | Slam, slag | Breath, swoop, summons |
 
   - *A slam* brings its weight down on the floor once the player is near,
     and the shock runs out all round, so getting behind it is no help. It
@@ -992,6 +991,29 @@ once, and leaves the character stronger for some minutes after.
     5.5 s before the next. The troll charges from 3 to 8.5: 0.8 s, 7 tiles
     a second for at most 9.5, 1.2 times, 1.1 s, 7 s. A wall leaves her
     reeling for 1.3 s and it for 1.5 s.
+  - *The Slag Golem* is a furnace on legs, and keeps coming. Its slam (1.15 s,
+    2 tiles, 1.1 times its blow, spent for 1.5 s, 7 s before the next)
+    leaves the floor round it burning out to 1.6 tiles for 3.5 s, a quarter
+    of its blow every half second, as the imp's fire does. At a player 2.6
+    to 8 tiles off it rakes slag out of its own belly and throws it as an
+    imp lobs: 1 s to gather, 0.9 s in the air, 0.8 times its blow within 0.8
+    tiles, then 4 s of fire at a quarter, 4.5 s between throws. It does not
+    keep its distance between them, as an imp does.
+  - *The Cinder Drake* breathes fire at a player 0.9 to 4 tiles off in
+    plain sight, and only while they are in its room. It draws breath for
+    0.9 s, following them for the first 85% of it, the fire climbing its
+    throat; then for 1.6 s it pours out, 4.4 tiles, over 22 degrees to
+    either side of the way it faces. It turns after them all the while, but
+    only 28 degrees a second, so walking round it close in leaves the fire
+    behind. Every 0.2 s it takes 0.22 of the drake's blow from whatever is
+    in it, the player, their allies and other enemies. It is fire and no
+    blow: no guard meets it, armour turns its share, a dodge passes through
+    it early on and a wall stops it. It is spent for 1.2 s and waits 6.5 s.
+    From 3.4 to 8.5 tiles it swoops, a charge: 0.75 s, 8.5 tiles a second
+    for at most 9.5, 1.2 times its blow, spent for 1.1 s, 7 s before the
+    next, and reeling for 1.2 s off a wall. Two imps come up out of the
+    fire at 66% of its health and at 33%, over 1.2 s.
+  - No fire harms an imp, the golem or the drake.
   - A stagger stops any of these on its way, a summons too, though it is
     tried again.
   - A game saved in the middle of such a fight keeps those called up, and
@@ -1097,12 +1119,12 @@ once, and leaves the character stronger for some minutes after.
   an ordinary enemy, by its stratum (section 4.1d); a rat's place is a
   pack and a spider's a nest:
 
-  | | Skeleton | Rats | Ghoul | Bloat | Wight | Spiders | Imp | Gaoler |
-  |---|---|---|---|---|---|---|---|---|
-  | The Cellars | 30 | 12 | 26 | 10 | 6 | 4 | 2 | 10 |
-  | The Crypt | 44 | 6 | 14 | 10 | 18 | 3 | 2 | 3 |
-  | The Caves | 13 | 22 | 30 | 10 | 3 | 18 | 2 | 2 |
-  | The Burning Deep | 24 | 5 | 20 | 22 | 6 | 3 | 16 | 4 |
+  | | Skeleton | Rats | Ghoul | Bloat | Wight | Spiders | Imp | Gaoler | Mimic | Mourner | Grub |
+  |---|---|---|---|---|---|---|---|---|---|---|---|
+  | The Cellars | 26 | 11 | 22 | 10 | 6 | 4 | 2 | 10 | 4 | 3 | 2 |
+  | The Crypt | 33 | 6 | 10 | 8 | 18 | 3 | 2 | 3 | 2 | 13 | 2 |
+  | The Caves | 10 | 17 | 21 | 9 | 3 | 18 | 2 | 2 | 2 | 2 | 14 |
+  | The Burning Deep | 19 | 5 | 16 | 20 | 6 | 3 | 16 | 4 | 3 | 4 | 4 |
 
 - **The Bloat.** A corpse swollen with gas, the fourth ordinary kind: slow,
   fat and sturdy, bare-handed, with one heavy slow slam; it neither charges
@@ -1130,6 +1152,55 @@ once, and leaves the character stronger for some minutes after.
   any other, but by no weapon or spell, so nothing worn answers it. A bloat
   slain by a burst swells and bursts in its turn. It breaks no props. A
   game saved while one swells carries on with the rest of its fuse.
+- **(proposed)** **Three that are not where you think.** The ninth to the
+  eleventh ordinary kinds, scaled by depth and elites as any other, with no
+  weapon but their own. On the first floor:
+
+  | | Mimic | Mourner | Grub |
+  |---|---|---|---|
+  | Health | 62 | 44 | 64 |
+  | Blow | 24 | 15 | 22 |
+  | Windup, recovery | 0.5 s, 0.9 s | 0.5 s, 0.9 s | 0.55 s, 0.9 s |
+  | Reach, half-arc | 0.45, 55 | 0.45, 50 | 0.5, 50 |
+  | Speed, running | 1.5, 2.4 | 1.4, 2 | 1.1, 1.6 |
+  | Poise | 26 | 12 | 24 |
+  | Radius | 0.28 | 0.24 | 0.3 |
+  | Notices within | 1.25 | 9 | 8 |
+  | Experience | 16 | 14 | 16 |
+  | Coin | 4 to 10, always | 2 to 5, 2 times in 5 | 2 to 6, 2 in 5 |
+  | Its trick | Passes for a chest | Mends and quickens the pack | Goes under the floor |
+
+  - **The Mimic** passes for a shut chest until someone comes for what is in
+    it. It stands where a chest would, in the nearest corner or against the
+    nearest wall to where the floor put it. The use key offers to open it,
+    the map marks it as a chest, the HUD does not name it, no skill finds it,
+    a rest is not refused for it and a raised ally leaves it be. What gives
+    it away is that it breathes: the lid lifts by a hair every so often, and
+    it can be heard, faintly. It hears nothing and no alarm wakes it; it
+    wakes at a body within 1.25 tiles, at a blow, or at being opened, when it
+    snaps there and then. The first blow of one that was not found out
+    first by a blow is 1.4 times its own. It has swallowed what a
+    chest would hold: it always drops an item, an elite sometimes more.
+    One that loses the player passes for a chest again where it stands.
+  - **The Mourner** is one of the dead and will not fight if there is anyone
+    to fight for her. With another ordinary enemy up and after the player
+    within 6 tiles in her sight she backs away from a player nearer than 3.2
+    tiles, comes no nearer than 5 by herself, and keens: 1.4 s, climbing,
+    and every such enemy that near gets back a quarter of its full health
+    and moves and strikes 1.25 times as fast for 5 s. She is spent for 0.8 s
+    and waits 7 s for the next. It does nothing for herself, another
+    mourner, a sub-boss or a boss, nor for one that has noticed nobody. A
+    stagger stops it. Alone, or in reach, she comes on with her nails.
+  - **The Grub.** From 1.8 to 8 tiles off in sight of the player it goes
+    under the floor, over 0.6 s in which it can be struck and staggered out
+    of it. Under it nothing reaches it, and only the stone heaving over it
+    shows where it is. It makes for the player at 3.4 tiles a second, round
+    walls and whatever is solid; beneath them, or after 2.5 s, it stops, the
+    floor over it works for 0.7 s, and it breaks out for 1.25 times its blow
+    to every body of the player's side within 0.8 tiles, which is dodged,
+    blocked or parried as any blow is. A walk from the moment the floor starts to work gets
+    clear. It then lies in the open for 1.4 s and cannot go under again for
+    5. A game saved with one under the floor has it up where it had got to.
 - **(proposed)** **Four that fight their own way.** The fifth to the
   eighth ordinary kinds, each with one trick none of the others has. Depth
   and elites scale them as they do any other, and each keeps what it is
@@ -2061,7 +2132,7 @@ once, and leaves the character stronger for some minutes after.
   - A gift is made of what perks are made of (below), so its shares add
     with theirs and its wards and quickening are the same states. Last
     Stand answers a killing blow before a Skeleton's gift does.
-  - The dead are skeletons, ghouls, bloats, wights, the tomb guardian and
+  - The dead are skeletons, ghouls, bloats, wights, mourners, the tomb guardian and
     the bone abbot. How near an enemy hears the player, and how far an
     alarm carries (section 4.4), go by the race as what it sees does.
   - **(proposed)** No race is to stand more than about a tenth from a

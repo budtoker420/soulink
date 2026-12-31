@@ -867,7 +867,8 @@ impl World {
     /// stands still while time does not move.
     pub(crate) fn hold_still(&mut self) {
         self.player.prev_pos = self.player.pos;
-        for e in &mut self.combat.enemies {
+        let combat = &mut self.combat;
+        for e in combat.enemies.iter_mut().chain(&mut combat.under) {
             e.prev_pos = e.pos;
         }
         self.combat.crew.hold_still();

@@ -332,7 +332,8 @@ impl World {
         self.made = live.made;
         self.combat.put_floor(live.combat);
         // Nobody moved while the player was away.
-        for enemy in &mut self.combat.enemies {
+        let combat = &mut self.combat;
+        for enemy in combat.enemies.iter_mut().chain(&mut combat.under) {
             enemy.prev_pos = enemy.pos;
         }
         self.torches = live.torches;

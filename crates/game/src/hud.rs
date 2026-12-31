@@ -2453,7 +2453,7 @@ pub fn focused_enemy<'a>(
     let forward = forward.try_normalize()?;
     let mut aimed: Option<(f32, &Enemy)> = None;
     let mut hurt: Option<(f32, &Enemy)> = None;
-    for e in enemies.iter().filter(|e| e.is_alive()) {
+    for e in enemies.iter().filter(|e| e.is_alive() && !e.disguised()) {
         let to = e.pos - pos;
         let dist = to.length();
         if dist > SIGHT_RANGE || !combat::line_of_sight(grid, pos, e.pos) {
