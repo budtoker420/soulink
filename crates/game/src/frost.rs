@@ -33,8 +33,9 @@ pub fn lands(combat: &Combat, grid: &impl TileGrid, from: Vec2, forward: Vec2) -
 }
 
 /// Bursts one at `pos` among `enemies`: each that is near it, and that no
-/// wall hides from it, is chilled, or keeps a longer chill it had. Returns
-/// how many it caught.
+/// wall hides from it, is chilled, or keeps a longer chill it had. One that
+/// passes for a chest is not, or the count would give it away. Returns how
+/// many it caught.
 pub fn burst(
     enemies: &mut [Enemy],
     grid: &impl TileGrid,
@@ -45,6 +46,7 @@ pub fn burst(
     for e in enemies {
         if e.is_alive()
             && !e.is_beyond_harm()
+            && !e.disguised()
             && e.pos.distance(pos) <= REACH
             && line_of_sight(grid, pos, e.pos)
         {
@@ -120,9 +122,10 @@ mod tests {
             idle(at),
             Enemy::new(EnemyKind::Lord, false, 1, at),
             Enemy::new(EnemyKind::Lord, false, 1, at),
+            Enemy::new(EnemyKind::Mimic, false, 1, at),
         ];
-        // One that is chilled for longer already, one dead, and a boss on
-        // its way home.
+        // One that is chilled for longer already, one dead, a boss on its
+        // way home, and a mimic nobody has found out.
         foes[2].chilled = 9.0;
         foes[5].mind = Mind::Dying { t: 0.0 };
         foes[7].mind = Mind::Returning { t: 0.0 };
@@ -132,7 +135,7 @@ mod tests {
         assert_eq!(events, [Event::FrostBurst { pos: at }]);
         let chilled: Vec<f32> = foes.iter().map(|e| e.chilled).collect();
         let t = CHILL_TIME;
-        assert_eq!(chilled, [t, t, 9.0, 0.0, 0.0, 0.0, t, 0.0]);
+        assert_eq!(chilled, [t, t, 9.0, 0.0, 0.0, 0.0, t, 0.0, 0.0]);
         // But for that they are as they were: unhurt, and none the wiser.
         for (mut e, mut was) in foes.into_iter().zip(was) {
             (e.chilled, was.chilled) = (0.0, 0.0);
