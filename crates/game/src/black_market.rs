@@ -23,9 +23,9 @@ use crate::{
     gear::Base,
     item_facts,
     items::{Attribute, Attributes, BackKind, Item, ItemIds, ItemKind, Rarity, Slot},
-    loot::{Smith, class_off_hand, mean_bonus},
+    loot::{FOR_ANYONE, Smith, class_off_hand, mean_bonus},
     rng::Rng,
-    shop::{GEAR_RARITY, Keeper, Stock, layer_row, value},
+    shop::{ANYONE_SALT, GEAR_RARITY, Keeper, Stock, layer_row, value},
 };
 
 /// How many pieces of gear the trader lays out at the least, and how many of
@@ -48,7 +48,8 @@ pub const JEWELLER_REFUSES: &str = "\"I know those hands, dear. Off the glass.\"
 
 /// The trader's goods, rolled from `rng` and made for `depth`: potions, a
 /// torch and a lantern (nobody else will sell a Thief one), smoke bombs and
-/// venom vials, two or three of each; then [`PIECES`] pieces of gear for
+/// venom vials, two or three of each, and one or two each of two of the
+/// [`FOR_ANYONE`]; then [`PIECES`] pieces of gear for
 /// the class, [`UNKNOWN`] of them unidentified: two weapons, an off-hand
 /// piece, a cloak, three pieces of armour, a ring, an amulet and a trinket;
 /// then two more pieces, all identified, and two more again for each layer
@@ -56,6 +57,9 @@ pub const JEWELLER_REFUSES: &str = "\"I know those hands, dear. Off the glass.\"
 /// ([`GEAR_RARITY`]).
 pub fn laid_out(rng: &mut Rng, depth: u32, who: Wearer, ids: &mut ItemIds) -> Stock {
     let class = who.kin();
+    // A roll apart, so the rest of the goods come out as they did before
+    // these were sold.
+    let mut apart = Rng::for_floor(rng.clone().next_u64(), depth, ANYONE_SALT);
     let mut smith = Smith::new(rng, ids, who, depth);
     let mut items = Vec::new();
     for _ in 0..smith.rng.int(3, 5) {
@@ -72,6 +76,13 @@ pub fn laid_out(rng: &mut Rng, depth: u32, who: Wearer, ids: &mut ItemIds) -> St
     }
     for _ in 0..smith.rng.int(2, 3) {
         items.push(smith.venom_vial());
+    }
+    let mut others = FOR_ANYONE;
+    apart.shuffle(&mut others);
+    for make in &others[..2] {
+        for _ in 0..apart.int(1, 2) {
+            items.push(make(&mut smith));
+        }
     }
     items.push(smith.torch());
     items.push(smith.lantern());
@@ -232,7 +243,7 @@ mod tests {
         shop::TradeError,
         traits::Trait,
     };
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
 
     fn goods(seed: u64, layer: u32) -> Stock {
         Keeper::Smuggler.for_visit(seed, layer, Class::Rogue, &mut ItemIds::new())
@@ -241,6 +252,7 @@ mod tests {
     #[test]
     fn the_trader_lays_out_what_a_thief_needs_and_some_of_it_unidentified() {
         let mut rarities = [0u32; 5];
+        let mut anyone_seen = [[0u32; 3]; 5];
         for seed in 0..200 {
             for layer in 1..=5 {
                 let stock = goods(seed, layer);
@@ -253,6 +265,21 @@ mod tests {
                 assert!((3..=5).contains(&of(|c| matches!(c, Consumable::HealthPotion(_)))));
                 assert!((2..=3).contains(&of(|c| c == Consumable::SmokeBomb)));
                 assert!((2..=3).contains(&of(|c| c == Consumable::VenomVial)));
+                // One or two each of two of the five for anyone.
+                let anyone = [
+                    of(|c| c == Consumable::FightersTonic),
+                    of(|c| c == Consumable::FrostFlask),
+                    of(|c| c == Consumable::BarbedOil),
+                    of(|c| c == Consumable::BlackCandle),
+                    of(|c| c == Consumable::FloorChart),
+                ];
+                assert!(anyone.iter().all(|&n| n <= 2), "{anyone:?}");
+                assert_eq!(anyone.iter().filter(|&&n| n > 0).count(), 2);
+                for (seen, n) in anyone_seen.iter_mut().zip(anyone) {
+                    seen[n] += 1;
+                }
+                let ids: HashSet<_> = stock.items.iter().map(|i| i.id).collect();
+                assert_eq!(ids.len(), stock.items.len());
                 assert_eq!(count(&|i| i.light().is_some()), 2);
                 let gear = stock
                     .items
@@ -297,6 +324,11 @@ mod tests {
                     assert!(!item.is_consumable() && item.light().is_none());
                 }
             }
+        }
+        // Each of the five two visits in five, one or two of it evenly.
+        for seen in anyone_seen {
+            let near = |n: u32, share: f32| (n as f32 / 1000.0 - share).abs() < 0.06;
+            assert!(near(seen[0], 0.6) && near(seen[1], 0.2) && near(seen[2], 0.2));
         }
         // The unknown may be anything.
         assert!(rarities.iter().all(|&n| n > 0), "{rarities:?}");
