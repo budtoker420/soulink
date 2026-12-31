@@ -1127,6 +1127,7 @@ mod tests {
             (Imp, Feat::Blink),
             (SlagGolem, Feat::Slam),
             (SlagGolem, Feat::Lob),
+            (Mourner, Feat::Keen),
         ] {
             let windup = kind.feat_windup(feat).unwrap();
             let call = match feat {

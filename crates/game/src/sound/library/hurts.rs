@@ -19,7 +19,7 @@ use crate::sound::dsp::*;
 /// The line of a cry of pain about `hz`, over in `seconds`: thrown up at
 /// once to `lift` times its pitch, the mouth wide, then falling away. Now
 /// and then it breaks in the middle and catches again, lower.
-fn pain(d: &mut Dice, hz: f32, seconds: f32, lift: f32, mouth: f32) -> Vec<Key> {
+pub(super) fn pain(d: &mut Dice, hz: f32, seconds: f32, lift: f32, mouth: f32) -> Vec<Key> {
     let (hz, s) = (d.vary(hz, 0.09), d.vary(seconds, 0.14));
     let lift = lift * d.vary(1.0, 0.06);
     let up = d.range(0.018, 0.028);
