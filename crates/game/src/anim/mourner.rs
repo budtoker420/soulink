@@ -65,12 +65,127 @@ pub(super) fn stand() -> Pose {
     }
 }
 
-/// Its blows beside its plain one, each drawn back, landed and carried
-/// through. STAND-IN: every one of them is its plain blow yet.
-pub(super) fn blow(_who: Figure, _manner: Manner) -> Option<[Pose; 3]> {
-    None
+/// Her blows beside her plain one, each drawn back, landed and carried
+/// through.
+pub(super) fn blow(_who: Figure, manner: Manner) -> Option<[Pose; 3]> {
+    Some(match manner {
+        // Both hands folded up by her cheeks like a mantis's; the left put
+        // straight out at whoever's eyes, and the right dropped back for
+        // what comes next.
+        Manner::Jab => {
+            let hit = Pose {
+                advance: 0.12,
+                pitch: -0.06,
+                bow: 0.2,
+                twist: -0.42,
+                nod: -0.06,
+                look: 0.36,
+                arms: [
+                    limb(-0.7, 0.4, 0.4).rolled(1.6),
+                    limb(1.72, -0.08, 0.04).rolled(-2.4),
+                ],
+                hinges: hung(0.4, -0.2, 0.06, 0.08),
+                ..stand()
+            };
+            [
+                Pose {
+                    pitch: 0.05,
+                    bow: 0.04,
+                    twist: 0.42,
+                    nod: 0.12,
+                    look: -0.36,
+                    arms: [
+                        limb(1.05, 0.55, 2.05).rolled(1.6),
+                        limb(0.95, 0.85, 2.1).rolled(-1.6),
+                    ],
+                    hinges: hung(0.2, 0.0, -0.03, 0.0),
+                    ..stand()
+                },
+                hit,
+                Pose {
+                    twist: -0.52,
+                    bow: 0.27,
+                    ..hit
+                },
+            ]
+        }
+        // The left still out in their face, and the right come up from
+        // behind her hip under it, nails first.
+        Manner::Double => {
+            let hit = Pose {
+                advance: 0.14,
+                lift: 0.03,
+                bow: 0.02,
+                twist: 0.42,
+                nod: -0.02,
+                look: -0.3,
+                arms: [
+                    limb(1.5, -0.14, 0.3).rolled(2.4),
+                    limb(0.2, 0.5, 0.6).rolled(-1.2),
+                ],
+                hinges: hung(0.65, 0.02, 0.06, 0.1),
+                ..stand()
+            };
+            [
+                Pose {
+                    advance: 0.08,
+                    pitch: -0.04,
+                    bow: 0.38,
+                    twist: -0.48,
+                    nod: -0.18,
+                    look: 0.5,
+                    arms: [
+                        limb(-0.75, 0.5, 0.3).rolled(1.6),
+                        limb(1.8, -0.1, 0.1).rolled(-2.4),
+                    ],
+                    hinges: hung(0.5, -0.35, 0.02, 0.05),
+                    ..stand()
+                },
+                hit,
+                Pose {
+                    bow: -0.12,
+                    twist: 0.62,
+                    arms: [limb(2.2, -0.3, 0.45).rolled(2.4), hit.arms[1]],
+                    ..hit
+                },
+            ]
+        }
+        // Down on her own skirts with both arms swept up behind her and her
+        // face put forward; and then the whole length of her, hands first.
+        Manner::Lunge => {
+            let hit = Pose {
+                advance: 0.16,
+                lift: 0.06,
+                pitch: -0.3,
+                bow: 0.82,
+                nod: -0.85,
+                arms: palms([limb(2.5, 0.02, 0.05), limb(2.35, 0.06, 0.12)], 2.4),
+                hinges: hung(1.0, -0.45, 0.24, 0.3),
+                ..stand()
+            };
+            [
+                Pose {
+                    advance: -0.14,
+                    pitch: 0.04,
+                    bow: 1.05,
+                    nod: -0.9,
+                    arms: palms([limb(-1.1, 0.62, 0.3), limb(-0.95, 0.7, 0.35)], 1.4),
+                    hinges: hung(0.7, -0.9, -0.06, 0.04),
+                    squash: 0.88,
+                    ..stand()
+                },
+                hit,
+                Pose {
+                    bow: 0.98,
+                    arms: palms([limb(2.0, -0.2, 0.3), limb(1.85, -0.16, 0.4)], 2.0),
+                    hinges: hung(0.5, -0.6, 0.12, 0.2),
+                    ..hit
+                },
+            ]
+        }
+        _ => return None,
+    })
 }
-
 /// Drawn up, one hand of nails right back over her head, the other out
 /// before her to take hold.
 pub(super) fn drawn_back() -> Pose {
@@ -462,6 +577,42 @@ mod tests {
         });
         for p in tops {
             assert!(p.y < 0.36 && p.y > -0.08, "{p}");
+        }
+    }
+
+    #[test]
+    fn her_blows_are_told_apart_and_land_ahead_of_her() {
+        blows::checks::well_struck(
+            KIND,
+            &[
+                (Manner::Jab, part::forearm(part::LEFT)),
+                (Manner::Double, part::forearm(part::RIGHT)),
+                (Manner::Lunge, part::forearm(part::RIGHT)),
+            ],
+        );
+        // Right down for the lunge, where a keening folds her arms.
+        let crown = |name: &str| face(&named(KIND, name).unwrap()).0.y;
+        assert!(crown("lunge-up") < crown("windup") - 0.15);
+    }
+
+    #[test]
+    fn her_hands_go_out_one_after_the_other_or_both_at_once() {
+        let at = |name: &str| wrists(&named(KIND, name).unwrap());
+        let ([_, folded], [_, out]) = (at("jab-up"), at("jab"));
+        assert!(out.z < folded.z - 0.25 && out.z < -0.4, "{folded} {out}");
+        // The left is where the jab left it while the right comes up.
+        let ([low, held], [up, _]) = (at("double-up"), at("double"));
+        assert!(held.distance(out) < 0.16, "{held} {out}");
+        assert!(
+            low.z > 0.05 && up.y > low.y + 0.3 && up.z < -0.35,
+            "{low} {up}"
+        );
+        let (back, thrown) = (at("lunge-up"), at("lunge"));
+        for s in [0, 1] {
+            assert!(
+                back[s].z > 0.05 && thrown[s].z < -0.6,
+                "{back:?} {thrown:?}"
+            );
         }
     }
 }
