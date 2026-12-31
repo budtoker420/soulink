@@ -1086,11 +1086,14 @@ fn what_the_three_builds_are_worth_table() {
 
 /// Each relic against the legendary piece it would have been without its
 /// name, the rest of the kit epic, on everyone who can use it. `RELIC` names
-/// one to print alone. A Tollkeeper carries half of what counts.
+/// one to print alone, and `COIN` sets what is in the purse: half of what
+/// counts to a Tollkeeper unless told.
 #[test]
 #[ignore = "prints what each relic is worth beside a legendary; run it by name with --ignored --nocapture"]
 fn what_each_relic_is_worth_table() {
     let only = std::env::var("RELIC").ok();
+    let coin = std::env::var("COIN").ok().and_then(|n| n.parse().ok());
+    let coin = coin.unwrap_or(crate::purse::TOLL_FULL / 2);
     let relics = Relic::ALL.into_iter();
     let relics = relics.filter(|r| only.as_deref().is_none_or(|key| key == r.def().key));
     let jobs: Vec<(Relic, Class, Scene)> = relics
@@ -1107,7 +1110,7 @@ fn what_each_relic_is_worth_table() {
         let seed = (i / 2 % n) as u64;
         let mut ch = grown[Class::ALL.iter().position(|c| *c == class).unwrap()].clone();
         ch.inventory = balance::kitted(class, Rarity::Epic, DEPTH, seed).inventory;
-        ch.currency = crate::purse::TOLL_FULL / 2;
+        ch.currency = coin;
         let (mut rng, mut ids) = (Rng::new(seed), ItemIds::new());
         let item = if i % 2 == 0 {
             crate::loot::relic(relic, class, DEPTH, &mut rng, &mut ids)
