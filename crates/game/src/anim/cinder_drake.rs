@@ -273,6 +273,11 @@ pub(super) fn uncoil(
             out[part::web(n, side)] = drawn_out(corners, [now[0], now[a], now[b]]);
         }
     }
+    if coils.wheel != 0.0 {
+        for m in out {
+            *m = Mat4::from_rotation_y(coils.wheel) * *m;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -301,6 +306,8 @@ struct Stance {
     /// Where the balls of its feet are.
     feet: [Vec3; 2],
     tail: [[f32; 2]; 3],
+    /// The whole of it as said above wheeled round to its left.
+    wheel: f32,
 }
 
 /// How far over level its neck and its skull were modelled, in degrees.
@@ -321,6 +328,7 @@ impl Stance {
             open: [0.0; 2],
             feet: [leg[2]; 2],
             tail: [[0.0; 2]; 3],
+            wheel: 0.0,
         }
     }
 
@@ -394,6 +402,7 @@ impl Stance {
             jaw: self.jaw,
             tail: self.tail,
             open: self.open,
+            wheel: self.wheel,
         };
         pose
     }
@@ -903,10 +912,206 @@ pub(super) fn breathing(p: f32, clock: f32) -> Pose {
     .pose()
 }
 
-/// Its blows beside its plain one.
-/// STAND-IN: every one of them is its plain blow yet.
-pub(super) fn blow(_who: Figure, _manner: Manner) -> Option<[Pose; 3]> {
-    None
+/// Its blows beside the bite, each drawn back, landed and carried through.
+pub(super) fn blow(_who: Figure, manner: Manner) -> Option<[Pose; 3]> {
+    match manner {
+        Manner::Jab => Some(snap()),
+        Manner::Double => Some(raking()),
+        Manner::Lunge => Some(striking_out()),
+        Manner::Sweep => Some(lashing()),
+        _ => None,
+    }
+}
+
+/// A snap of the jaws: its neck drawn half back, off to one side, and
+/// straight out again, with none of its weight behind it.
+fn snap() -> [Pose; 3] {
+    let ready = Stance::ready();
+    let up = Stance {
+        body: Pose {
+            advance: -0.03,
+            twist: -0.1,
+            ..ready.body
+        },
+        neck: [30.0, 118.0, -14.0],
+        look: [-0.25, 0.1, 0.25],
+        jaw: 0.5,
+        ..ready
+    };
+    let bitten = Stance {
+        body: Pose {
+            advance: 0.1,
+            bow: 0.05,
+            twist: 0.05,
+            ..ready.body
+        },
+        high: -0.02,
+        neck: [20.0, 20.0, -20.0],
+        look: [0.05, 0.0, -0.05],
+        jaw: -0.1,
+        // One hand coming up already, for the claws that follow it.
+        hands: [v(0.66, 0.4, -0.45), ready.hands[LEFT]],
+        ..ready
+    };
+    let back = Stance {
+        neck: [20.0, 30.0, -25.0],
+        look: [0.1, 0.08, -0.05],
+        jaw: 0.1,
+        ..bitten
+    };
+    [up, bitten, back].map(Stance::pose)
+}
+
+/// A wing brought down after the snap: its hand heaved up over its shoulder
+/// with its neck still out where the snap left it, and the claws raked down
+/// and across.
+fn raking() -> [Pose; 3] {
+    let ready = Stance::ready();
+    let up = Stance {
+        body: Pose {
+            advance: 0.05,
+            bow: -0.04,
+            roll: -0.1,
+            twist: -0.15,
+            ..ready.body
+        },
+        high: -0.02,
+        neck: [20.0, 30.0, -10.0],
+        look: [0.15, 0.1, 0.05],
+        jaw: 0.3,
+        hands: [v(0.7, 0.94, -0.46), ready.hands[LEFT]],
+        wings: [SHOWN, ready.wings[LEFT]],
+        open: [0.45, 0.0],
+        tail: [[0.0, -0.1], [0.0, -0.25], [0.0, -0.4]],
+        ..ready
+    };
+    let hit = Stance {
+        body: Pose {
+            advance: 0.16,
+            bow: 0.2,
+            roll: 0.06,
+            twist: 0.3,
+            ..ready.body
+        },
+        high: -0.06,
+        feet: stepped(0.16),
+        neck: [60.0, 60.0, -15.0],
+        look: [-0.05, -0.1, -0.1],
+        jaw: 0.35,
+        hands: [v(0.16, 0.36, -0.95), ready.hands[LEFT]],
+        wings: [LEANT, ready.wings[LEFT]],
+        open: [0.2, 0.0],
+        tail: [[0.0, 0.1], [0.0, 0.25], [0.0, 0.4]],
+        ..ready
+    };
+    let raked = Stance {
+        body: Pose {
+            bow: 0.26,
+            twist: 0.42,
+            ..hit.body
+        },
+        hands: [v(-0.06, 0.1, -0.74), ready.hands[LEFT]],
+        open: [0.1, 0.0],
+        ..hit
+    };
+    [up, hit, raked].map(Stance::pose)
+}
+
+/// The long strike: sunk back on its haunches with its neck coiled close to
+/// the floor under its wings, and then the whole of it thrown out along the
+/// ground, head first and low.
+fn striking_out() -> [Pose; 3] {
+    let ready = Stance::ready();
+    let coiled = Stance {
+        body: Pose {
+            advance: -0.18,
+            bow: 0.12,
+            ..ready.body
+        },
+        high: -0.2,
+        neck: [24.0, 152.0, -8.0],
+        look: [0.0; 3],
+        jaw: 0.25,
+        hands: [v(0.62, 0.085, -0.3), v(0.66, 0.085, -0.24)],
+        wings: [LEANT; 2],
+        open: [0.14, 0.18],
+        feet: [v(0.24, 0.055, 0.18), v(0.25, 0.055, 0.24)],
+        tail: [[0.25, 0.1], [0.2, 0.7], [0.1, 1.5]],
+        ..ready
+    };
+    let thrown = Stance {
+        body: Pose {
+            advance: 0.22,
+            bow: 0.12,
+            ..ready.body
+        },
+        high: -0.08,
+        neck: [-60.0, 0.0, -10.0],
+        jaw: 0.4,
+        hands: [v(0.52, 0.085, 0.12), v(0.55, 0.085, 0.18)],
+        open: [0.2, 0.22],
+        feet: [v(0.22, 0.055, 0.0), v(0.23, 0.055, 0.1)],
+        tail: STREAMING.map(|swept| [0.1, swept]),
+        ..coiled
+    };
+    let shut = Stance {
+        body: Pose {
+            bow: 0.18,
+            ..thrown.body
+        },
+        neck: [-60.0, -10.0, -20.0],
+        look: [0.05, 0.1, 0.12],
+        jaw: -0.1,
+        ..thrown
+    };
+    [coiled, thrown, shut].map(Stance::pose)
+}
+
+/// The tail: wound up round its left side with the blade of it cocked and
+/// its eyes on who it is for, and then the whole beast wheeled about on its
+/// claws and the tail lashed round after it, behind it and out along the
+/// floor in front from its right.
+fn lashing() -> [Pose; 3] {
+    let ready = Stance::ready();
+    let wound = Stance {
+        body: Pose {
+            bow: 0.06,
+            roll: 0.08,
+            twist: -0.2,
+            ..ready.body
+        },
+        high: -0.08,
+        neck: [30.0, 60.0, 5.0],
+        look: [0.2, 0.2, 0.1],
+        jaw: 0.35,
+        open: [0.05, 0.12],
+        tail: [[0.2, -0.72], [0.0, -0.28], [-1.1, 0.44]],
+        wheel: -0.35,
+        ..ready
+    };
+    let lashed = Stance {
+        body: Pose {
+            bow: 0.08,
+            roll: -0.08,
+            twist: 0.2,
+            ..ready.body
+        },
+        high: -0.06,
+        // Its head comes round last, back over its shoulder.
+        look: [-0.5, -0.5, -0.4],
+        jaw: 0.3,
+        open: [0.12, 0.05],
+        tail: [[0.0, 0.76], [0.0, 2.25], [0.0, 4.01]],
+        wheel: 2.0,
+        ..wound
+    };
+    let spent = Stance {
+        look: [-0.55, -0.55, -0.45],
+        tail: [[0.0, 0.94], [0.0, 2.6], [0.0, 4.45]],
+        wheel: 2.7,
+        ..lashed
+    };
+    [wound, lashed, spent].map(Stance::pose)
 }
 
 #[cfg(test)]
@@ -959,6 +1164,7 @@ mod tests {
             "dead",
         ]
         .into_iter()
+        .chain(blows::NAMES.into_iter().flat_map(|(_, poses)| poses))
         .map(|name| (name.into(), named(KIND, name).unwrap()))
         .collect();
         for i in 0..8 {
@@ -1143,5 +1349,34 @@ mod tests {
         assert!(lit(1.0).iter().all(|&g| g > 1.8));
         e.mind = Mind::Dying { t: DEATH_TIME };
         assert_eq!(glow_of(&e, 1.0, 0) * glow_in(&e, part::HEAD), Vec3::ZERO);
+    }
+
+    #[test]
+    fn it_has_a_pose_of_its_own_for_every_blow() {
+        blows::checks::well_struck(
+            KIND,
+            &[
+                (Manner::Sweep, part::TAIL + 2),
+                (Manner::Jab, part::HEAD),
+                (Manner::Double, part::forearm(RIGHT)),
+                (Manner::Lunge, part::HEAD),
+            ],
+        );
+    }
+
+    #[test]
+    fn its_tail_goes_the_whole_way_round_it() {
+        let blade = |pose: Pose| {
+            part_transforms(&joints(), &pose)[part::TAIL + 2].transform_point3(v(-0.5, 0.035, 0.33))
+        };
+        let [wound, lashed, spent] = lashing();
+        let [up, hit, on] = [wound, lashed, spent].map(blade);
+        // Cocked off the floor beside its left shoulder, where it is seen.
+        assert!(up.x < -0.5 && up.z < 0.2 && up.y > 0.2, "{up}");
+        // Round behind it, and out before it from the other side.
+        let behind = blade(wound.mix(lashed, 0.45));
+        assert!(behind.z > 0.9, "{behind}");
+        assert!(hit.x > 0.2 && hit.z < -0.8, "{hit}");
+        assert!(on.x < hit.x - 0.6 && on.z < -0.5, "{on}");
     }
 }

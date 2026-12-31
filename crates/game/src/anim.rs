@@ -755,6 +755,8 @@ pub struct Coils {
     /// How far each wing is spread, right then left: 0 folded, 1 with its
     /// fingers as far apart as they go.
     pub open: [f32; 2],
+    /// The whole of it wheeled round to its left where it stands.
+    pub wheel: f32,
 }
 
 impl Coils {
@@ -763,6 +765,7 @@ impl Coils {
         jaw: 0.0,
         tail: [[0.0; 2]; 3],
         open: [0.0; 2],
+        wheel: 0.0,
     };
 
     fn mix(self, to: Coils, t: f32) -> Coils {
@@ -773,6 +776,7 @@ impl Coils {
             jaw: f(self.jaw, to.jaw),
             tail: [0, 1, 2].map(|i| pair(self.tail[i], to.tail[i])),
             open: pair(self.open, to.open),
+            wheel: f(self.wheel, to.wheel),
         }
     }
 }
