@@ -1503,6 +1503,7 @@ impl Rig {
             Model::Imp => imp_glow,
             Model::SlagGolem => slag_golem_glow,
             Model::CinderDrake => cinder_drake_glow,
+            Model::Bloat => bloat_glow,
             _ => return None,
         };
         let mut art = Art::new(DENSITY);

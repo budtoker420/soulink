@@ -691,7 +691,7 @@ const PROUD: f32 = 0.0022;
 
 /// One triangle that is only light, a colour to each corner, turned to face
 /// `out`.
-fn light(art: &mut Art, corners: [(Vec3, Vec3); 3], out: Vec3) {
+pub(super) fn light(art: &mut Art, corners: [(Vec3, Vec3); 3], out: Vec3) {
     let [a, b, c] = corners;
     let (b, c) = if (b.0 - a.0).cross(c.0 - a.0).dot(out) > 0.0 {
         (b, c)

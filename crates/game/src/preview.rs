@@ -70,8 +70,10 @@ pub fn shown(
         for (part, at) in parts.iter().zip(transforms) {
             add(part, at);
         }
-        // What glows on it, bright enough on this lit stage to pass for it.
-        for (part, at) in models::build_glow(model).iter().flatten().zip(transforms) {
+        // What glows on it, bright enough on this lit stage to pass for it:
+        // on a bloat, nothing until it swells.
+        let glow = (model != Model::Bloat || pose.swell > 0.5).then(|| models::build_glow(model));
+        for (part, at) in glow.flatten().iter().flatten().zip(transforms) {
             let mut lit = part.clone();
             for v in &mut lit.vertices {
                 v.tint = v.tint.map(|c| c * GLOW_SHOWN);
