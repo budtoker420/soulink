@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use crate::{race_ui, races::Race, relics::Relic, tabs::Tab};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--page <stats|perks|bonuses>] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--relic <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--name <name>] [--race <name>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--map-side] [--settings] [--lines <n>] [--race-select] [--class-select] [--saves] [--leaderboard] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--page <stats|perks|bonuses>] [--loot] [--altar] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--relic <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--name <name>] [--race <name>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--map-side] [--settings] [--lines <n>] [--race-select] [--class-select] [--saves] [--leaderboard] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -32,9 +32,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         monk, apprentice, necromancer, swashbuckler or
                         rogue, without the screens that choose one (as do
                         --depth, --pos, --town, --xp, --skills, --perks,
-                        --coins, --loot, --waystone, --enchanted, --hold,
-                        --relic, --explored, --reveal, --open-doors and
-                        --no-permadeath, as a barbarian unless told)
+                        --coins, --loot, --altar, --waystone, --enchanted,
+                        --hold, --relic, --explored, --reveal, --open-doors
+                        and --no-permadeath, as a barbarian unless told)
   --trait <name>        begin that run with a trait of the class's: bloodinfused
                         or alexithymia (barbarian), big-game-hunter (ranger),
                         powersurge or believer (mage), ironfist or
@@ -94,6 +94,9 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         (the default), perks or bonuses
   --loot                slay every enemy and open every chest on the floor
                         first, so all their loot lies about to be seen
+  --altar               stand an altar before the player, in reach, on a floor
+                        that has none, to see it and try it out; it needs a
+                        floor of the dungeon (--depth) and open ground ahead
   --waystone            start with a waystone on the belt, to try one out;
                         with --screenshot one is set down first, so its
                         portal stands open ahead to be seen
@@ -250,6 +253,8 @@ pub struct Options {
     /// The page of it, if not the first.
     pub page: Option<Tab>,
     pub loot: bool,
+    /// Stand an altar before the player if the floor has none.
+    pub altar: bool,
     pub waystone: bool,
     pub enchanted: bool,
     /// The form of weapon to start with in hand.
@@ -367,6 +372,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                     })?);
             }
             "--loot" => opts.loot = true,
+            "--altar" => opts.altar = true,
             "--waystone" => opts.waystone = true,
             "--enchanted" => opts.enchanted = true,
             "--hold" => {
@@ -789,6 +795,8 @@ mod tests {
         assert!(p(&["--permadeath"]).is_err(), "it is so unless told");
         assert!(p(&["--spring"]).unwrap().spring && !p(&[]).unwrap().spring);
         assert!(USAGE.contains("\n  --spring ") && USAGE.contains("[--spring]"));
+        assert!(p(&["--altar"]).unwrap().altar && !p(&[]).unwrap().altar);
+        assert!(USAGE.contains("\n  --altar ") && USAGE.contains("[--altar]"));
         use crate::items::LightSource;
         assert_eq!(p(&[]).unwrap().light, None);
         assert_eq!(

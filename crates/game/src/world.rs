@@ -2356,6 +2356,43 @@ impl World {
     // STAND-IN: the bargain screen's.
     fn approach_altar(&mut self, _i: usize) {}
 
+    /// Stands an altar before the player, facing them and in their reach,
+    /// for a picture or a trial (`--altar`), on a floor that has none.
+    /// False if there is no room for one there, or this is [Town].
+    pub fn stand_altar(&mut self) -> bool {
+        // Never the player's own tile, whichever way they look across it.
+        const AHEAD: f32 = 1.45;
+        if self.town.is_some() {
+            return false;
+        }
+        if !self.combat.altars.is_empty() {
+            return true;
+        }
+        let me = self.player.pos;
+        let toward = -self.player.forward();
+        let pos = me - toward * AHEAD;
+        let (x, y) = combat::tile_of(pos);
+        let radius = combat::ALTAR_RADIUS;
+        let mut solids = self.combat.solids();
+        let clear = self.floor.tile(x, y) == Tile::Floor
+            && !crate::collision::overlaps_wall(&self.floor, pos, radius)
+            && combat::line_of_sight(&self.floor, me, pos)
+            && !solids.any(|(centre, r)| centre.distance(pos) < r + radius);
+        drop(solids);
+        if clear {
+            self.combat.altars.push(crate::altars::Altar {
+                pos,
+                yaw: toward.x.atan2(-toward.y),
+                seed: self.run.seed,
+                spent: false,
+            });
+            decor::clear_litter(&mut self.litter, pos);
+            self.mesh_dirty = true;
+            self.combat.ground_changed();
+        }
+        clear
+    }
+
     /// Everything on the floor that is passing for a chest.
     fn mimics(&self) -> impl Iterator<Item = &combat::Enemy> {
         self.combat.enemies.iter().filter(|e| e.disguised())
@@ -4009,6 +4046,33 @@ mod tests {
             assert_eq!(world.altar_in_reach(), None);
         }
         assert!(stood > 5, "{stood}");
+    }
+
+    #[test]
+    fn an_altar_can_be_stood_before_the_player_where_there_is_none() {
+        let mut stood = 0;
+        for seed in 1..=12 {
+            let mut world = calm_at(Run::at_depth(seed, 1));
+            let before = world.combat.altars.len();
+            assert_eq!(before, 0, "none on the first floor");
+            if !world.stand_altar() {
+                assert!(world.combat.altars.is_empty());
+                continue;
+            }
+            stood += 1;
+            assert_eq!(world.altar_in_reach(), Some(0), "seed {seed}");
+            let altar = world.combat.altars[0];
+            let to_player = (world.player.pos - altar.pos).normalize();
+            let (s, c) = altar.yaw.sin_cos();
+            assert!(to_player.dot(Vec2::new(s, -c)) > 0.999, "it faces them");
+            // One is enough.
+            assert!(world.stand_altar());
+            assert_eq!(world.combat.altars, [altar]);
+        }
+        assert!(stood > 6, "{stood}");
+        let mut world = calm_at(Run::at_depth(1, 1));
+        world.enter_town(2);
+        assert!(!world.stand_altar(), "nor in the town");
     }
 
     #[test]

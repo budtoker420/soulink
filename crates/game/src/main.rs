@@ -421,6 +421,9 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
     if opts.loot {
         world.loot_everything();
     }
+    if opts.altar && !world.stand_altar() {
+        anyhow::bail!("--altar: there is no room for one before the player, or this is the town");
+    }
     if opts.waystone {
         world.give_waystone();
         if opts.screenshot.is_some() {
@@ -739,6 +742,7 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
                 || opts.town
                 || opts.loot
                 || opts.waystone
+                || opts.altar
                 || opts.light.is_some()
                 || opts.enchanted
                 || opts.hold.is_some()
