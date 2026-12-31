@@ -33,6 +33,24 @@ figures quoted are the ones in force when that day's work landed; the spec
   by 30 to 60%, up from 15 to 30%. Stamina recovery goes to 10 to 16% a piece,
   from 6 to 10%, and all attributes to 2 to 4 points, from 1 to 3.
 
+#### Consumables
+
+- **Five new consumables, for every class.** A Fighter's Tonic refills your
+  stamina. A Frost Flask is thrown and chills everyone within 2.5 tiles of
+  where it bursts for 5 seconds. Barbed Oil makes your next 12 hits cause
+  bleeding, with any weapon. A Black Candle puts a Death Mark on the enemy
+  you look at. A Floor Chart maps all of the floor you could walk to, but no
+  secret rooms.
+- **Where to get them**: the merchant always has a tonic or three, and some of
+  three of the other four, the black market has some of two of the five, and
+  half of the sight elixirs you would have found are one of them instead. They
+  cost 10 to 35 coin on the first floor.
+- **Consumables stack**: up to three of the same share a cell, on the belt and
+  in the pack, and a potion stacks with those of the same amount. What you pick
+  up or buy joins a stack by itself, dragging moves the whole stack, and using,
+  dropping or selling takes one.
+- **The HUD counts the hits left** on an oiled or venomed weapon.
+
 ### 30 December 2026
 
 #### Gear

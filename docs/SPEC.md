@@ -1741,6 +1741,40 @@ once, and leaves the character stronger for some minutes after.
   it round. A **venom vial** goes over the blades: the next 12 hits that
   poison give a dose twice as strong. Only the black market sells either
   (below), and neither is found in the dungeon.
+- **(proposed)** **Five more are for every class.** Each is used from the
+  belt or the inventory, and one that could do nothing is refused and kept.
+  - A **Fighter's Tonic** refills stamina at once. It is refused when
+    stamina is full. It holds no amount, so Bracing and what makes potions
+    restore more leave it alone.
+  - A **Frost Flask** is thrown at the enemy looked at, or as far ahead as
+    it will go: 7 tiles, or to the first wall. Every enemy within 2.5 tiles
+    of where it bursts, and in plain sight of it, is Chilled (section 4.6)
+    for 5 s; one already chilled for longer keeps what it has. It deals no
+    damage, sets off nothing that answers a hit, and wakes nobody.
+  - **Barbed Oil** goes on any weapon: the next 12 hits with it, shots
+    included, each leave a dose of bleeding (section 4.6). It is refused
+    when the weapon is freshly oiled, changing weapon wipes it off, and it
+    can lie beside a venom vial's coat. The HUD shows the hits either has
+    left, and a save keeps them.
+  - A **Black Candle** puts a Death Mark (section 4.6) of 8 s on the enemy
+    looked at, within 9 tiles and in sight, a boss too. It is the same mark
+    as the Necromancer's, one at a time, and what dies under it is raised by
+    the same rules, but it costs no mana and leaves the skill's wait alone.
+    It is refused with nobody looked at, or one already marked.
+  - A **Floor Chart** maps everything that can be walked to from where the
+    player stands. It stops at a secret door not yet found, a shut gate and
+    a barred door, and does not show them for what they are. It is refused
+    in [Town] and where there is nothing new to map.
+- **(proposed)** **Where the five are found.** In a sight elixir's place:
+  one find in two that would have been an elixir is one of the five instead,
+  each as often as the others. Nothing else a source holds is any rarer for
+  them.
+- **(proposed)** **Stacks.** Up to three identical consumables share a cell,
+  on the belt and in the pack: the same kind and, for a potion, the same
+  amount. One picked up or bought joins a stack it matches before it takes
+  a cell of its own, so a full belt and pack still have room for a match.
+  Moving a stack moves all of it, and onto a match tops that up. Using,
+  dropping and selling take one. A stack of more than one shows its count.
 - **Currency** is found during a run and spent in [Town] on consumables,
   weapons, armour and training. Unwanted items can be sold there for currency.
 - **(proposed)** **What pays.** Coin is found, not paid out like wages: an
@@ -1771,7 +1805,8 @@ once, and leaves the character stronger for some minutes after.
   so already prices them. A valuable's worth is its
   kind's times its rarity's own for valuables (above), and nothing else. A health
   potion is worth 15, a mana potion 12, a sight elixir 30, a waystone 60,
-  a smoke bomb 24 and a venom vial 20.
+  a smoke bomb 24 and a venom vial 20; a Fighter's Tonic 10, barbed oil 20,
+  a frost flask 22, and a black candle and a floor chart 35 each.
   All of it is 20%
   more for every floor of the item's level, but a torch and a lantern,
   worth 10 and 75 wherever they are found.
@@ -1820,7 +1855,8 @@ once, and leaves the character stronger for some minutes after.
   a little under the jeweller, and an eighth for anything else. Its goods
   are made afresh for each visit as the merchant's are: three to five
   health potions, now and then a mana potion, a sight elixir one visit in
-  two, two or three smoke bombs, two or three venom vials, a torch, a
+  two, two or three smoke bombs, two or three venom vials, one or two each
+  of two of the five consumables for every class (above), a torch, a
   lantern, and twelve to twenty pieces of gear by the layer below: two
   weapons, a shield, a cloak, three pieces of armour, a ring, an amulet and
   a trinket, and more of the same sorts to make up the number. **Four of
@@ -1856,7 +1892,9 @@ once, and leaves the character stronger for some minutes after.
   the player's class and the first floor of the layer below: three to five
   health potions, two to four mana potions for a class that spends mana,
   the Mage (now and then one for anyone else), a sight elixir one visit in
-  two, one to three waystones, a torch and a lantern on
+  two, one to three waystones, one to three Fighter's Tonics, one or two
+  each of three of the frost flask, the barbed oil, the black candle and the
+  floor chart, another three each visit, a torch and a lantern on
   every visit for every class (20 and 150 coin, the same on every layer;
   the merchant pays 1 and 9 for them), and twelve to twenty pieces of gear
   by the layer below: three of the class's weapons, its off-hand piece (for
@@ -2205,7 +2243,8 @@ once, and leaves the character stronger for some minutes after.
   - **Chilled**: an enemy moves, winds up and recovers 30% slower, a
     sub-boss or a boss 10%.
   - A **row** of hits is those with less than 4 seconds between them.
-  - A Death Mark a rule leaves is the same mark, and there is still only one:
+  - A Death Mark a rule or a Black Candle leaves is the same mark, and there
+    is still only one:
     of several struck at once, the first has it.
 - **(proposed)** **Nothing a rule does sets off another.** A rule answers what
   the player does or is done to: a blow, a kill, a block, a dodge. A burst,
@@ -3534,7 +3573,7 @@ to hold every one, in the order they are declared. All of it is in
 
 Not in a table yet: anything that lasts on the player (a slow, a potion
 that wears off), for which there is no system beyond the sight elixir's
-one timer, a venom vial's count of hits and the buffs of the two rests,
+one timer, a venom vial's and barbed oil's counts of hits and the buffs of the two rests,
 whose numbers are a row each in `rest.rs` (`Kind::def`). Nor are traps, of
 which there is one kind: where one goes is worked out in
 `crates/dungeon/src/works.rs`, with the numbers for the ways round and the
