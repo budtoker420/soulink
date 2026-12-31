@@ -931,8 +931,16 @@ impl<'a> Smith<'a> {
     }
 
     fn relic(&mut self, relic: Relic) -> Item {
+        let mut item = self.legendary_as(relic.def().made);
+        item.name = relic.def().name.to_string();
+        item.enchants.truncate(1);
+        item
+    }
+
+    /// A legendary piece made as `made`.
+    pub(crate) fn legendary_as(&mut self, made: Made) -> Item {
         let rarity = Rarity::Legendary;
-        let mut item = match relic.def().made {
+        match made {
             Made::Weapon(form) => {
                 let mid = weapon_mid(form.kind(), rarity, self.depth) * form.def().damage;
                 self.arm(form, rarity, mid, false)
@@ -945,10 +953,7 @@ impl<'a> Smith<'a> {
                 Piece::Ring => self.make_as(base, rarity, ItemKind::Ring),
                 Piece::Trinket => self.make_as(base, rarity, ItemKind::Trinket),
             },
-        };
-        item.name = relic.def().name.to_string();
-        item.enchants.truncate(1);
-        item
+        }
     }
 
     /// An armour piece for `slot`, which should be one of [`Slot::ARMOUR`],

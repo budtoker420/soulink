@@ -35,6 +35,7 @@ use crate::{
     player,
     poison::OILED_HITS,
     potions::{self, Effects},
+    relics::Relic,
     rng::Rng,
     run::Run,
     shop::in_the_world::matched,
@@ -65,6 +66,8 @@ enum Scene {
     Hunt,
     /// As [`Scene::Siege`], two at a time and every one an elite.
     Elites,
+    /// One Brute that outlasts the minute.
+    Boss,
 }
 
 /// What came of one fight, a minute each but for the shares.
@@ -130,6 +133,7 @@ fn fighter(ch: &Character) -> Fighter {
         world.character = ch.clone();
         world.combat.fighter = fresh.clone();
         world.apply_gear();
+        world.combat.fighter.toll = crate::purse::toll(ch);
         world.combat.fighter.clone()
     })
 }
@@ -184,6 +188,7 @@ fn fight_oiled(
         let alive = c.enemies.iter().filter(|e| e.is_alive()).count();
         let (most, elites) = match scene {
             Scene::Elites => (2, 1.0),
+            Scene::Boss => (1, 0.0),
             Scene::Hunt => (3, 0.1),
             Scene::Siege => (4, 0.1),
         };
@@ -212,7 +217,16 @@ fn fight_oiled(
                     Scene::Hunt => pos + way * 12.0 + Vec2::from_angle(i as f32 * 1.57) * 1.2,
                     _ => pos + Vec2::from_angle(rng.range(0.0, std::f32::consts::TAU)) * 5.0,
                 };
+                let kind = if scene == Scene::Boss {
+                    EnemyKind::Brute
+                } else {
+                    kind
+                };
                 let mut e = Enemy::new(kind, rng.chance(elites), depth, inside(at));
+                if scene == Scene::Boss {
+                    e.stats.max_health *= 100.0;
+                    e.health = e.stats.max_health;
+                }
                 e.loot_seed = rng.next_u64();
                 if scene != Scene::Hunt {
                     e.mind = Mind::Chasing;
@@ -1063,6 +1077,67 @@ fn what_the_three_builds_are_worth_table() {
                 }
             }
         }
+    }
+}
+
+/// Each relic against the legendary piece it would have been without its
+/// name, the rest of the kit epic, on everyone who can use it. `RELIC` names
+/// one to print alone. A Tollkeeper carries half of what counts.
+#[test]
+#[ignore = "prints what each relic is worth beside a legendary; run it by name with --ignored --nocapture"]
+fn what_each_relic_is_worth_table() {
+    let only = std::env::var("RELIC").ok();
+    let relics = Relic::ALL.into_iter();
+    let relics = relics.filter(|r| only.as_deref().is_none_or(|key| key == r.def().key));
+    let jobs: Vec<(Relic, Class, Scene)> = relics
+        .flat_map(|relic| Class::ALL.map(|class| (relic, class)))
+        .filter(|(relic, class)| relic.suits(Wearer::from(*class)))
+        .flat_map(|(relic, class)| {
+            [Scene::Siege, Scene::Hunt, Scene::Elites, Scene::Boss].map(|s| (relic, class, s))
+        })
+        .collect();
+    let grown = Class::ALL.map(|class| matched::kept_up_character(class, 1, DEPTH));
+    let n = fights();
+    let all = spread(jobs.len() * n * 2, |i| {
+        let (relic, class, scene) = jobs[i / (2 * n)];
+        let seed = (i / 2 % n) as u64;
+        let mut ch = grown[Class::ALL.iter().position(|c| *c == class).unwrap()].clone();
+        ch.inventory = balance::kitted(class, Rarity::Epic, DEPTH, seed).inventory;
+        ch.currency = crate::purse::TOLL_FULL / 2;
+        let (mut rng, mut ids) = (Rng::new(seed), ItemIds::new());
+        let item = if i % 2 == 0 {
+            crate::loot::relic(relic, class, DEPTH, &mut rng, &mut ids)
+        } else {
+            Smith::new(&mut rng, &mut ids, class, DEPTH).legendary_as(relic.def().made)
+        };
+        let slot = item.slots()[0];
+        let both = matches!(item.kind, ItemKind::Weapon { kind, .. } if kind.two_handed());
+        for off in [Some(slot), both.then_some(Slot::OffHand)]
+            .into_iter()
+            .flatten()
+        {
+            let _ = ch.inventory.take(Place::Equipped(off));
+        }
+        assert!(ch.inventory.restore(Place::Equipped(slot), item));
+        fight(&ch, scene, None, seed + 1, DEPTH)
+    });
+    println!("\nrelic\tclass\tscene\tdealt%\t+-\tlost%\t+-\tdealt/s\tlost/min\tdeaths");
+    for ((relic, class, scene), x) in jobs.iter().zip(all.chunks(2 * n)) {
+        let of = |which| {
+            x.iter()
+                .skip(which)
+                .step_by(2)
+                .copied()
+                .collect::<Vec<Tally>>()
+        };
+        let (with, without) = (of(0), of(1));
+        print!("{}\t{}\t{scene:?}", relic.def().key, class.name());
+        for what in [DEALT, LOST] {
+            let (by, noise) = more(&with, &without, what);
+            print!("\t{by:.1}\t{noise:.1}");
+        }
+        let [dealt, lost, deaths] = [DEALT, LOST, 3].map(|what| mean(&with, what));
+        println!("\t{dealt:.1}\t{lost:.2}\t{deaths:.2}");
     }
 }
 
