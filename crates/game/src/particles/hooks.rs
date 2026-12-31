@@ -36,6 +36,10 @@ const GOB_EMBERS: f32 = 22.0;
 /// and off one about to come up, by the time it does: grit goes with each.
 const HEAVES: f32 = 9.0;
 const BREAKS: f32 = 42.0;
+/// And out of a drake's fire while it pours, and the scraps of char it lets
+/// fall all over what it burns.
+const BREATH_EMBERS: f32 = 26.0;
+const BREATH_CHAR: f32 = 34.0;
 /// Motes of dust come into one torch's light a second. Each lasts about
 /// five, so this many times that hang there at once. How far out from the
 /// wall, to either side and how high they do.
@@ -716,6 +720,23 @@ impl World {
                 let at = over(e.pos + way * far, 0.1 + out.between(0.0, high));
                 out.burst(Effect::Dust, at, Vec3::Y, 0.5);
                 out.burst(Effect::Chip, at, Vec3::Y, 0.3);
+            }
+        }
+        for enemy in &self.combat.enemies {
+            if enemy.breathing().is_none() || !near(enemy.pos) {
+                continue;
+            }
+            for (effect, rate, high) in [
+                (Effect::Ember, BREATH_EMBERS, 0.35),
+                (Effect::Char, BREATH_CHAR, 0.04),
+            ] {
+                let (far, across) = (out.between(0.0, 1.0), out.between(-1.0, 1.0));
+                if out.due(rate, dt)
+                    && let Some(at) =
+                        crate::breath::scorched(enemy, &self.floor, far.sqrt(), across)
+                {
+                    out.burst(effect, over(at, high), Vec3::Y, 1.0);
+                }
             }
         }
         for lob in &self.combat.lobs {

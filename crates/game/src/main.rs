@@ -15,6 +15,7 @@ mod anim;
 mod barter;
 mod bestiary;
 mod black_market;
+mod breath;
 mod burrow;
 mod character_ui;
 mod class_ui;

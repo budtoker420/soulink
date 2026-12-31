@@ -1724,6 +1724,16 @@ impl World {
             self.time,
             self.brightness(),
         );
+        crate::breath::draw(
+            scene,
+            models,
+            &self.combat,
+            &self.floor,
+            eye,
+            alpha,
+            self.time,
+            self.brightness(),
+        );
         crate::gobs::draw(
             scene,
             models,
