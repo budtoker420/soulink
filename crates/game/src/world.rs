@@ -1214,7 +1214,7 @@ impl World {
                 }
                 Event::EnemyFeatDone {
                     kind,
-                    feat: combat::Feat::Slam,
+                    feat: combat::Feat::Slam | combat::Feat::Erupt,
                     pos,
                 } => self
                     .flashes
@@ -4803,9 +4803,14 @@ mod tests {
                 feat: combat::Feat::Keen,
                 pos: there,
             },
+            Event::EnemyFeatDone {
+                kind: combat::EnemyKind::Grub,
+                feat: combat::Feat::Erupt,
+                pos: there,
+            },
         ];
         run_ticks(&mut world, &[], 1);
-        use actors::FlashKind::{Blast, Keen, Mark, Nova, Slammed, Unbound, Venom};
+        use actors::FlashKind::{Blast, Keen, Mark, Nova, Slam, Slammed, Unbound, Venom};
         let heard = combat::EnemyKind::Mourner.keen().unwrap().radius;
         let lit = [
             Unbound,
@@ -4815,6 +4820,7 @@ mod tests {
             Blast(1.5),
             Nova,
             Keen(heard),
+            Slam(combat::EnemyKind::Grub),
         ];
         assert_eq!(kinds(&world), lit);
         assert_eq!(crate::frost::REACH, crate::combat::NOVA_RADIUS);

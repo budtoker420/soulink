@@ -32,6 +32,10 @@ const BRAZIER_EMBERS: f32 = 0.6;
 /// under a second.
 const FLOOR_EMBERS: f32 = 4.0;
 const GOB_EMBERS: f32 = 22.0;
+/// Puffs of dust a second off the floor over a grub going along under it,
+/// and off one about to come up, by the time it does: grit goes with each.
+const HEAVES: f32 = 9.0;
+const BREAKS: f32 = 42.0;
 /// Motes of dust come into one torch's light a second. Each lasts about
 /// five, so this many times that hang there at once. How far out from the
 /// wall, to either side and how high they do.
@@ -250,6 +254,21 @@ impl Particles {
                     feat: Feat::Keen,
                     pos,
                 } => self.keened(kind, pos, combat),
+                // The floor broken from under: flags and earth thrown up all
+                // over what it hits, with less of it where it went in.
+                Event::EnemyFeatDone {
+                    kind,
+                    feat: feat @ (Feat::Erupt | Feat::Dive),
+                    pos,
+                } => {
+                    let radius = kind.burrow().map_or(0.5, |b| b.radius);
+                    let hard = if feat == Feat::Erupt { 1.0 } else { 0.4 };
+                    self.burst(Effect::Chip, over(pos, 0.1), 2.2 * Vec3::Y, 5.0 * hard);
+                    self.burst(Effect::Dust, over(pos, 0.15), Vec3::Y, 3.0 * hard);
+                    self.round(Effect::Grit, pos, 0.45 * radius, 0.25, hard);
+                    self.round(Effect::Chip, pos, 0.5 * radius, 0.08, hard);
+                    self.round(Effect::Dust, pos, 0.7 * radius, 0.06, 0.9 * hard);
+                }
                 Event::EnemyFeatDone { kind, feat, .. } => self.called_up(kind, feat, combat),
                 // A blow turned by a shield: a few chips off the wood and a
                 // spark or two off the iron, thrown back at who struck it.
@@ -682,6 +701,19 @@ impl World {
                 let way = Vec2::from_angle(out.between(0.0, std::f32::consts::TAU));
                 let at = over(blaze.pos + way * far, 0.12);
                 out.burst(Effect::Ember, at, 2.0 * Vec3::Y, 1.0);
+            }
+        }
+        for e in &self.combat.under {
+            let (rate, radius) = match (e.erupting(), e.kind.burrow()) {
+                (Some(p), Some(b)) => (HEAVES + (BREAKS - HEAVES) * p, b.radius),
+                _ => (HEAVES, 0.3),
+            };
+            if near(e.pos) && out.due(rate, dt) {
+                let far = radius * out.between(0.0, 1.0).sqrt();
+                let way = Vec2::from_angle(out.between(0.0, std::f32::consts::TAU));
+                let at = over(e.pos + way * far, 0.1);
+                out.burst(Effect::Dust, at, Vec3::Y, 0.5);
+                out.burst(Effect::Chip, at, Vec3::Y, 0.3);
             }
         }
         for lob in &self.combat.lobs {

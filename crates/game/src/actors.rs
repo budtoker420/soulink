@@ -13,6 +13,7 @@ use engine::{
 use crate::{
     allies::{Ally, Bond},
     anim::{self, HURT_TINT},
+    burrow,
     combat::{
         Combat, DEATH_MARK_TIME, Enemy, EnemyKind, Fighter, HURT_TIME, Shot, ShotKind,
         UNBIND_RADIUS,
@@ -160,7 +161,8 @@ pub enum FlashKind {
     /// it hurts.
     Burst(EnemyKind),
     /// An enemy of this kind slamming the floor (see
-    /// [`crate::combat::Slam`]): dust and grit thrown out along it, to the
+    /// [`crate::combat::Slam`]), or breaking up through it (see
+    /// [`crate::combat::Burrow`]): dust and grit thrown out along it, to the
     /// edge of what it hurts, with hardly a light.
     Slam(EnemyKind),
     /// One of a Necromancer's raised bursting on an Unbind: green, thrown
@@ -234,7 +236,10 @@ impl FlashKind {
         match self {
             FlashKind::Nova => Some(crate::combat::NOVA_RADIUS),
             FlashKind::Burst(kind) => kind.burst().map(|b| b.radius),
-            FlashKind::Slam(kind) => kind.slam().map(|s| s.radius),
+            FlashKind::Slam(kind) => {
+                let slam = kind.slam().map(|s| s.radius);
+                slam.or(kind.burrow().map(|b| b.radius))
+            }
             FlashKind::Unbound => Some(UNBIND_RADIUS),
             FlashKind::Slammed => Some(SLAMMED_REACH),
             FlashKind::Blast(radius) | FlashKind::Keen(radius) => Some(radius),
@@ -691,6 +696,7 @@ pub fn draw(
             );
         }
     }
+    burrow::draw(scene, models, combat, alpha, time);
     for chest in &combat.chests {
         draw_chest(scene, models, chest.pos, chest.yaw, chest.open_amount());
     }

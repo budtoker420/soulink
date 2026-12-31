@@ -688,6 +688,35 @@ fn an_imp_run_down_is_seen_to_go_and_to_come_out() {
     assert!(world.particles.count(Effect::Char) > 5);
 }
 
+#[test]
+fn the_floor_over_a_grub_smokes_the_more_the_nearer_it_is_to_coming_up() {
+    let dust = |mind: Option<Mind>| {
+        let mut world = quiet();
+        if let Some(mind) = mind {
+            let at = world.player.pos + world.player.forward();
+            let mut grub = Enemy::new(EnemyKind::Grub, false, 1, at);
+            grub.mind = mind;
+            world.combat.under.push(grub);
+        }
+        // Only the drawing of it: the fight is not let go on.
+        (0..40)
+            .map(|_| {
+                world.stir(DT);
+                let n = world.particles.asked.iter();
+                let n = n.filter(|a| a.effect == Effect::Dust).count();
+                world.particles.asked.clear();
+                n
+            })
+            .sum::<usize>()
+    };
+    let feat = Feat::Erupt;
+    let t = 0.9 * EnemyKind::Grub.feat_windup(feat).unwrap();
+    let going = dust(Some(Mind::Tunnelling { t: 0.0 }));
+    let coming = dust(Some(Mind::Performing { feat, t }));
+    assert_eq!(dust(None), 0);
+    assert!(going >= 2 && coming > 2 * going, "{going} {coming}");
+}
+
 /// A quiet floor, for what the world does by itself.
 fn quiet() -> World {
     let mut world = World::with_class(Run::new(3), Class::Barbarian);
