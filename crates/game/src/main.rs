@@ -455,6 +455,9 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
         }
         world.apply_gear();
     }
+    if let Some(relic) = opts.relic {
+        world.give_relic(relic);
+    }
     // Using a skill needs it trained.
     if opts.skills || opts.use_skill.is_some() {
         world.give_skills();
@@ -736,6 +739,7 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
                 || opts.light.is_some()
                 || opts.enchanted
                 || opts.hold.is_some()
+                || opts.relic.is_some()
                 || opts.valuables
                 || opts.xp.is_some()
                 || opts.skills

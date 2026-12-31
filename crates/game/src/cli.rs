@@ -4,10 +4,10 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 
-use crate::{race_ui, races::Race, tabs::Tab};
+use crate::{race_ui, races::Race, relics::Relic, tabs::Tab};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--page <stats|perks|bonuses>] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--name <name>] [--race <name>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--map-side] [--settings] [--lines <n>] [--race-select] [--class-select] [--saves] [--leaderboard] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--page <stats|perks|bonuses>] [--loot] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--relic <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--name <name>] [--race <name>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--map-screen] [--map-side] [--settings] [--lines <n>] [--race-select] [--class-select] [--saves] [--leaderboard] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -32,7 +32,7 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         rogue, without the screens that choose one (as do
                         --depth, --pos, --town, --xp, --skills, --perks,
                         --coins, --loot, --waystone, --enchanted, --hold,
-                        --explored, --reveal, --open-doors and
+                        --relic, --explored, --reveal, --open-doors and
                         --no-permadeath, as a barbarian unless told)
   --trait <name>        begin that run with a trait of the class's: bloodinfused
                         or alexithymia (barbarian), big-game-hunter (ranger),
@@ -104,6 +104,11 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
   --rarity <name>       with --hold: the weapon as one of this rarity is
                         made (common, uncommon, rare, epic or legendary;
                         common unless told)
+  --relic <name>        start with this relic worn, whatever is in its way
+                        put in the pack: homeward, twinspite, thirdfall,
+                        open-vein, tollkeeper, unburied, mirrorwall,
+                        hollow-hand, gravewalker, winterhem, red-tithe or
+                        second-grave
   --xp <n>              start with this much experience already gained, so
                         levels, points to spend and the level-up can be seen
   --skills              start with the class's two skills trained and on their
@@ -250,6 +255,8 @@ pub struct Options {
     pub hold: Option<crate::forms::Form>,
     /// The rarity that weapon is made as.
     pub rarity: Option<crate::items::Rarity>,
+    /// The relic to start with, worn.
+    pub relic: Option<Relic>,
     pub xp: Option<u64>,
     /// Start with the class's skills trained.
     pub skills: bool,
@@ -379,6 +386,13 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
                         .find(|r| r.def().name.eq_ignore_ascii_case(&v))
                         .with_context(|| format!("--rarity: no rarity is called {v:?}"))?,
                 );
+            }
+            "--relic" => {
+                let v = value("--relic")?;
+                opts.relic = Some(Relic::from_key(&v.to_ascii_lowercase()).with_context(|| {
+                    let keys = Relic::ALL.map(|r| r.def().key);
+                    format!("--relic: {v:?} is not {}", one_of(&keys))
+                })?);
             }
             "--xp" => {
                 let v = value("--xp")?;
@@ -616,6 +630,14 @@ mod tests {
         }
         assert!(p(&["--rarity", "shiny"]).is_err());
         assert!(USAGE.contains("\n  --rarity <name> "));
+        assert_eq!(o.relic, None);
+        for relic in Relic::ALL {
+            let key = relic.def().key;
+            assert_eq!(p(&["--relic", key]).unwrap().relic, Some(relic));
+            assert!(USAGE.contains(key), "{key}");
+        }
+        assert!(p(&["--relic", "spoon"]).is_err() && p(&["--relic"]).is_err());
+        assert!(USAGE.contains("\n  --relic <name> ") && USAGE.contains("[--relic <name>]"));
         let o = p(&["--explored", "--map-screen"]).unwrap();
         assert!(o.explored && o.map_screen);
         assert!(

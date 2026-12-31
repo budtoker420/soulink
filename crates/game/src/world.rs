@@ -25,6 +25,7 @@ use crate::{
     particles::Particles,
     player::{EYE_HEIGHT, MoveIntent, Player},
     races::Race,
+    relics::Relic,
     rng::Rng,
     run::{FLOORS_PER_LAYER, Run},
     sheet::Sheet,
@@ -48,6 +49,8 @@ pub const BANNER_TIME: f32 = 3.0;
 /// Seconds after dying before a new run can be started, or the fallen can
 /// wake.
 pub const DEATH_PAUSE: f32 = 1.0;
+/// Tells the relic a boss leaves from everything else it does.
+const RELIC_SALT: u64 = 0x5EE4_1C0B;
 /// Keys that attack, besides the left mouse button.
 pub const ATTACK_KEYS: [KeyCode; 1] = [KeyCode::KeyF];
 /// Keys that guard, besides the right mouse button.
@@ -593,6 +596,23 @@ impl World {
             items::LightSource::Torch => crate::loot::torch(id),
             items::LightSource::Lantern => crate::loot::lantern(id),
         };
+        let inventory = &mut self.character.inventory;
+        let Ok(at) = inventory.add(item) else {
+            return false;
+        };
+        let equipped = inventory.equip(at).is_ok();
+        self.apply_gear();
+        equipped
+    }
+
+    /// Gives the character `relic`, made for the floor, and puts it on,
+    /// whatever is in its way going into the pack: both hands' for one that
+    /// needs them, and a weapon that needs both for a shield. For trying one
+    /// out (`--relic`), not part of play. False if there was no room.
+    pub fn give_relic(&mut self, relic: Relic) -> bool {
+        let who = crate::classes::Wearer::of(&self.character);
+        let mut rng = self.loot_rng(RELIC_SALT);
+        let item = loot::relic(relic, who, self.run.depth, &mut rng, &mut self.ids);
         let inventory = &mut self.character.inventory;
         let Ok(at) = inventory.add(item) else {
             return false;

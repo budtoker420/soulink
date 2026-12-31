@@ -59,6 +59,8 @@ pub struct RelicDef {
     /// The whole of the item's name, the name of its make among it: how it is
     /// known. Never changed once a save may carry it.
     pub name: &'static str,
+    /// The word the command line knows it by (`--relic`).
+    pub key: &'static str,
     pub made: Made,
     /// What its rule gives, and what that costs, each in a line.
     pub rule: &'static str,
@@ -88,6 +90,7 @@ impl Relic {
         match self {
             Self::Homeward => &RelicDef {
                 name: "Homeward Longbow",
+                key: "homeward",
                 made: Made::Weapon(Form::Longbow),
                 rule: "Arrows fly back to you through whatever they hit",
                 catch: "It draws 15% slower",
@@ -96,6 +99,7 @@ impl Relic {
             },
             Self::Twinspite => &RelicDef {
                 name: "Twinspite Wand",
+                key: "twinspite",
                 made: Made::Weapon(Form::Wand),
                 rule: "A bolt that hits splits in two, and each half seeks another way",
                 catch: "The first hit deals less",
@@ -104,6 +108,7 @@ impl Relic {
             },
             Self::Thirdfall => &RelicDef {
                 name: "Thirdfall Warhammer",
+                key: "thirdfall",
                 made: Made::Weapon(Form::Warhammer),
                 rule: "Every third blow in a row lands twice",
                 catch: "All its blows deal 15% less",
@@ -112,6 +117,7 @@ impl Relic {
             },
             Self::OpenVein => &RelicDef {
                 name: "Open Vein Dirk",
+                key: "open-vein",
                 made: Made::Weapon(Form::Dirk),
                 rule: "Its blows cause bleeding, and your bleeding never stops",
                 catch: "Its blows deal 25% less",
@@ -120,6 +126,7 @@ impl Relic {
             },
             Self::Tollkeeper => &RelicDef {
                 name: "Tollkeeper's Longsword",
+                key: "tollkeeper",
                 made: Made::Weapon(Form::Longsword),
                 rule: "Up to 30% more damage, by the coin you carry",
                 catch: "A blow that hurts you spills some of it",
@@ -128,6 +135,7 @@ impl Relic {
             },
             Self::UnburiedCrown => &RelicDef {
                 name: "Crown of the Unburied",
+                key: "unburied",
                 made: Made::Gear(Base::Crown),
                 rule: "The raised last twice as long, and companions deal 30% more",
                 catch: "All that heals you heals half",
@@ -136,6 +144,7 @@ impl Relic {
             },
             Self::Mirrorwall => &RelicDef {
                 name: "Mirrorwall Shield",
+                key: "mirrorwall",
                 made: Made::Gear(Base::Shield),
                 rule: "Shots you block fly back at whoever loosed them",
                 catch: "Blocking costs half as much stamina again",
@@ -144,6 +153,7 @@ impl Relic {
             },
             Self::HollowHands => &RelicDef {
                 name: "Gloves of the Hollow Hand",
+                key: "hollow-hand",
                 made: Made::Gear(Base::Gloves),
                 rule: "A dodge at the last moment is a parry, whatever is in hand",
                 catch: "You cannot raise a guard",
@@ -152,6 +162,7 @@ impl Relic {
             },
             Self::Gravewalkers => &RelicDef {
                 name: "Gravewalker Boots",
+                key: "gravewalker",
                 made: Made::Gear(Base::Boots),
                 rule: "Enemies notice you from half as far",
                 catch: "You cannot run",
@@ -160,6 +171,7 @@ impl Relic {
             },
             Self::Winterhem => &RelicDef {
                 name: "Winterhem Cloak",
+                key: "winterhem",
                 made: Made::Gear(Base::Cloak),
                 rule: "A dodge leaves a burst of cold where it began",
                 catch: "Dodging costs 30% more stamina",
@@ -168,6 +180,7 @@ impl Relic {
             },
             Self::RedTithe => &RelicDef {
                 name: "Red Tithe Amulet",
+                key: "red-tithe",
                 made: Made::Gear(Base::Amulet),
                 rule: "What you have no mana for is paid in health",
                 catch: "It will take you down to 1 health",
@@ -176,6 +189,7 @@ impl Relic {
             },
             Self::SecondGrave => &RelicDef {
                 name: "Second Grave Ring",
+                key: "second-grave",
                 made: Made::Gear(Base::Ring),
                 rule: "Once a floor, a killing blow leaves you standing",
                 catch: "10% less maximum health",
@@ -183,6 +197,10 @@ impl Relic {
                 rules: &[],
             },
         }
+    }
+
+    pub fn from_key(key: &str) -> Option<Relic> {
+        Self::ALL.into_iter().find(|r| r.def().key == key)
     }
 
     /// Which relic `item` is, if it is one.
@@ -267,8 +285,24 @@ mod tests {
             }
             let def = relic.def();
             assert!(def.name.len() <= loot::NAME_MAX, "{relic:?}");
-            for line in [def.name, def.rule, def.catch] {
+            for line in [def.name, def.key, def.rule, def.catch] {
                 assert!(!line.is_empty() && line.is_ascii(), "{relic:?}");
+            }
+            assert_eq!(Relic::from_key(def.key), Some(relic));
+        }
+    }
+
+    #[test]
+    fn one_can_be_started_with_whatever_is_in_its_way() {
+        for relic in Relic::ALL {
+            // An axe and a shield, or a bow in both hands.
+            for class in [Class::Barbarian, Class::Ranger] {
+                let mut world = World::with_class(Run::new(1), class);
+                let carried = world.character.inventory.items().count();
+                assert!(world.give_relic(relic), "{relic:?}, {class:?}");
+                let inventory = &world.character.inventory;
+                assert_eq!(Relic::worn(inventory), Some(relic));
+                assert_eq!(inventory.items().count(), carried + 1);
             }
         }
     }
