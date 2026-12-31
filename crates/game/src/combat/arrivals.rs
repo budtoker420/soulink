@@ -304,6 +304,7 @@ impl Combat {
         e.sprung = true;
         e.alarm = true;
         e.face(player_pos - e.pos);
+        e.settle_on(0.0);
         e.mind = Mind::WindingUp { t: 0.0 };
         let (kind, pos) = (e.kind, e.pos);
         events.push(Event::EnemyNoticed { kind, pos });

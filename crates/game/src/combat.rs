@@ -934,6 +934,16 @@ pub struct Enemy {
     pub quickened: f32,
     /// Its next blow is the one it has lain in wait for (see [`Ambush`]).
     pub sprung: bool,
+    /// The ways it has of striking beside its plain blow: its kind's own
+    /// once it has been [`Enemy::practised`], and none before.
+    pub strikes: &'static [Strike],
+    /// Which of them its next blow is, or the one it is at: `None` for the
+    /// plain one.
+    pub manner: Option<Manner>,
+    /// Which of them it is getting over, while it is getting over a blow.
+    pub struck: Option<Manner>,
+    /// How many blows it has struck: what it settles the next one by.
+    pub blows: u32,
     /// It is a floor's boss and the player is out of its room (see
     /// [`Lair`]): nothing harms it. Told afresh at every tick.
     pub warded: bool,
@@ -1022,6 +1032,10 @@ impl Enemy {
             breath_wait: 0.0,
             quickened: 0.0,
             sprung: false,
+            strikes: &[],
+            manner: None,
+            struck: None,
+            blows: 0,
             warded: false,
             // The Necromancer's.
             marked: 0.0,
@@ -1308,7 +1322,7 @@ impl Enemy {
     /// How far through its blow it is, 0 to 1, or `None` when not swinging.
     pub fn windup_progress(&self) -> Option<f32> {
         match self.mind {
-            Mind::WindingUp { t } => Some((t / self.stats.windup).clamp(0.0, 1.0)),
+            Mind::WindingUp { t } => Some((t / self.blow().windup).clamp(0.0, 1.0)),
             _ => None,
         }
     }
@@ -4528,6 +4542,9 @@ impl Combat {
             };
             self.enemies.push(Enemy { loot_seed, ..enemy });
         }
+        for e in self.enemies.iter_mut().chain(&mut rest) {
+            e.practised();
+        }
         // Give each a facing so a room of idle enemies is not a parade.
         for e in &mut self.enemies {
             e.yaw = rng.range(0.0, std::f32::consts::TAU);
@@ -5875,6 +5892,7 @@ impl Combat {
             }
             if !matches!(e.mind, Mind::Recovering { .. }) {
                 e.after = None;
+                e.struck = None;
             }
             // A run lasts through the blow it ends in, and all the way home.
             if !matches!(
@@ -6065,10 +6083,11 @@ impl Combat {
                         Some(v) => {
                             dist <= v.range && clear_walk(grid, e.pos, player_pos, SHOT_RADIUS)
                         }
-                        None => dist <= touching + e.stats.reach,
+                        None => dist <= touching + e.begins_at(),
                     };
                     if in_sight && ready {
                         e.face(offset);
+                        e.settle_on(dist - touching);
                         e.mind = Mind::WindingUp { t: 0.0 };
                         events.push(Event::EnemyWindup {
                             kind: e.kind,
@@ -6251,10 +6270,23 @@ impl Combat {
                             let step = toward * (e.pace() * dt).min(room);
                             e.pos = collision::move_circle(&pen, e.pos, step, e.stats.radius);
                         }
+                    } else if let Some(pace) = e.carried() {
+                        // A lunge carries it on along the way it has locked
+                        // on, up against them and no further.
+                        let way = e.facing();
+                        let ahead = offset.dot(way);
+                        let clear = (offset - way * ahead).length() >= touching;
+                        let room = if clear { f32::MAX } else { ahead - touching };
+                        let step = way * (pace * dt).min(room.max(0.0));
+                        e.pos = collision::move_circle(&pen, e.pos, step, e.stats.radius);
                     }
+                    let blow = e.blow();
+                    // From where that has brought it.
+                    let offset = player_pos - e.pos;
+                    let dist = offset.length();
                     let tracking = !e.committed();
                     let t = t + dt;
-                    if t < e.stats.windup {
+                    if t < blow.windup {
                         e.mind = Mind::WindingUp { t };
                         // A shot's aim locking is silent: its loosing is
                         // what the player hears.
@@ -6266,9 +6298,12 @@ impl Combat {
                         }
                         continue;
                     }
-                    e.mind = Mind::Recovering { t: 0.0 };
+                    // Spent for as long as that blow leaves it so.
+                    e.mind = Mind::Recovering {
+                        t: e.stats.recover - blow.recover,
+                    };
                     e.running = false;
-                    let damage = e.stats.damage * e.springs();
+                    let damage = blow.damage * e.springs();
                     if let Some(v) = volley {
                         // The shot goes the way it faces, from just ahead
                         // of its body unless a wall is that close.
@@ -6310,7 +6345,7 @@ impl Combat {
                         // would be, and has no guard to raise.
                         let toward = offset.try_normalize();
                         let caught = toward
-                            .is_none_or(|d| e.facing().dot(d) >= e.stats.half_arc.cos())
+                            .is_none_or(|d| e.facing().dot(d) >= blow.half_arc.cos())
                             && dist <= touching + e.stats.reach + LUNGE
                             && line_of_sight(grid, e.pos, ally.pos);
                         events.push(Event::EnemyBlow {
@@ -6324,11 +6359,11 @@ impl Combat {
                                 damage,
                             });
                         }
-                        e.spring_back(offset, events);
+                        e.follow_up(dist - touching, offset, events);
                         continue;
                     }
                     let toward = offset.try_normalize();
-                    let in_arc = toward.is_none_or(|d| e.facing().dot(d) >= e.stats.half_arc.cos());
+                    let in_arc = toward.is_none_or(|d| e.facing().dot(d) >= blow.half_arc.cos());
                     let reached = dist <= touching + e.stats.reach + LUNGE
                         && in_arc
                         && line_of_sight(grid, e.pos, player_pos)
@@ -6341,7 +6376,7 @@ impl Combat {
                     if reached {
                         land_on_player(grid, e, fighter, damage, offset, player_forward, events);
                     }
-                    e.spring_back(offset, events);
+                    e.follow_up(dist - touching, offset, events);
                 }
                 Mind::Recovering { t } => {
                     // One that shoots gives ground to a player who closes
@@ -6831,6 +6866,7 @@ impl Combat {
                             e.end_feat(Feat::Hook, hook.recover);
                         } else {
                             e.face(offset);
+                            e.settle_on(0.0);
                             e.mind = Mind::WindingUp { t: 0.0 };
                             events.push(Event::EnemyWindup {
                                 kind: e.kind,
@@ -7069,6 +7105,7 @@ impl Combat {
             e.mind = Mind::Recovering {
                 t: e.stats.recover - RISE_TIME,
             };
+            e.practised();
             self.enemies.push(e);
         }
     }
@@ -16750,6 +16787,10 @@ mod newcomers;
 pub mod arrivals;
 use arrivals::BREATH_BEAT;
 pub use arrivals::{Ambush, Breath, Burrow, Embers, Keen};
+
+/// The ways the enemies have of striking.
+pub mod strikes;
+pub use strikes::{Manner, Strike};
 
 /// What the trained passives do.
 pub mod rules;

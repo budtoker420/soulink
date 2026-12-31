@@ -11,6 +11,12 @@ pub(super) fn stand() -> Pose {
     super::stand(LIKE)
 }
 
+/// Its blows beside its plain one, each drawn back, landed and carried
+/// through. STAND-IN: every one of them is its plain blow yet.
+pub(super) fn blow(_who: Figure, _manner: Manner) -> Option<[Pose; 3]> {
+    None
+}
+
 pub(super) fn drawn_back() -> Pose {
     super::drawn_back(LIKE)
 }

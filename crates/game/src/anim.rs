@@ -15,8 +15,8 @@ use engine::glam::{Mat4, Quat, Vec3};
 use crate::{
     actors::standing,
     combat::{
-        BLOCKED_TIME, DEATH_TIME, Enemy, EnemyKind, Feat, HURT_TIME, LAIR_HASTE, Mind, RISE_TIME,
-        TRACKING,
+        BLOCKED_TIME, DEATH_TIME, Enemy, EnemyKind, Feat, HURT_TIME, LAIR_HASTE, Manner, Mind,
+        RISE_TIME, TRACKING,
     },
     hook,
     items::WeaponKind,
@@ -24,6 +24,7 @@ use crate::{
     poison::Lasting,
 };
 
+mod blows;
 mod cinder_drake;
 mod grub;
 mod mimic;
@@ -632,6 +633,8 @@ pub struct Figure {
     pub kind: EnemyKind,
     pub hold: Hold,
     pub way: Way,
+    /// How it strikes this blow, if not its plain one (see [`blows`]).
+    pub manner: Option<Manner>,
 }
 
 impl Figure {
@@ -644,8 +647,14 @@ impl Figure {
         } else {
             Way::Second
         };
+        let manner = match enemy.mind {
+            Mind::WindingUp { .. } => enemy.manner,
+            Mind::Recovering { .. } => enemy.struck,
+            _ => None,
+        };
         Figure {
             way,
+            manner,
             ..Figure::armed(enemy.kind, enemy.weapon)
         }
     }
@@ -657,6 +666,7 @@ impl Figure {
             kind,
             hold: Hold::of(weapon.filter(|_| kind.can_wield())),
             way: Way::First,
+            manner: None,
         }
     }
 }
@@ -667,6 +677,7 @@ impl From<EnemyKind> for Figure {
             kind,
             hold: Hold::Empty,
             way: Way::First,
+            manner: None,
         }
     }
 }
@@ -913,6 +924,9 @@ fn stand(who: impl Into<Figure>) -> Pose {
 /// player reads.
 fn drawn_back(who: impl Into<Figure>) -> Pose {
     let who: Figure = who.into();
+    if let Some(blow) = blows::of(who) {
+        return blow[0];
+    }
     let kind = who.kind;
     let base = stand(who);
     let pose = match kind {
@@ -1061,6 +1075,9 @@ fn drawn_back(who: impl Into<Figure>) -> Pose {
 /// The instant the blow lands.
 fn landed(who: impl Into<Figure>) -> Pose {
     let who: Figure = who.into();
+    if let Some(blow) = blows::of(who) {
+        return blow[1];
+    }
     let kind = who.kind;
     let base = stand(who);
     let pose = match kind {
@@ -1205,6 +1222,9 @@ fn landed(who: impl Into<Figure>) -> Pose {
 /// Where the blow ends up once it has carried through.
 fn carried_through(who: impl Into<Figure>) -> Pose {
     let who: Figure = who.into();
+    if let Some(blow) = blows::of(who) {
+        return blow[2];
+    }
     let kind = who.kind;
     let hit = landed(who);
     let pose = match kind {
@@ -3349,7 +3369,15 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
         }
         Mind::WindingUp { .. } => {
             let p = enemy.windup_progress().unwrap_or(0.0);
-            let pose = winding_up(who, rest(who), p);
+            // Straight on from the blow before it, or from its guard.
+            let from = match enemy.follows() {
+                Some(before) => landed(Figure {
+                    manner: Some(before),
+                    ..who
+                }),
+                None => rest(who),
+            };
+            let pose = winding_up(who, from, p);
             match kind.guard() {
                 Some(_) => opening(who, pose, p),
                 None => pose,
@@ -3383,7 +3411,10 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
             }
             Some(feat) => spent(who, stand(who), feat, t),
             None if kind == EnemyKind::Spider => springing(t),
-            None => recovering(who, rest(who), t),
+            None => {
+                let since = enemy.since_blow().map_or(t, |(_, since)| since);
+                recovering(who, rest(who), since)
+            }
         },
         Mind::Performing { feat, .. } => {
             let p = enemy.feat_progress().map_or(0.0, |(_, p)| p);
@@ -3412,7 +3443,7 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
 }
 
 /// The poses [`named`] knows.
-pub const POSE_NAMES: [&str; 45] = [
+pub const POSE_NAMES: [&str; 60] = [
     "stand",
     "walk",
     "stride",
@@ -3458,6 +3489,21 @@ pub const POSE_NAMES: [&str; 45] = [
     "erupt",
     "breath-up",
     "breath",
+    "jab-up",
+    "jab",
+    "jab-through",
+    "lunge-up",
+    "lunge",
+    "lunge-through",
+    "sweep-up",
+    "sweep",
+    "sweep-through",
+    "crush-up",
+    "crush",
+    "crush-through",
+    "double-up",
+    "double",
+    "double-through",
 ];
 
 /// One of a kind's poses by name (see [`POSE_NAMES`]), for looking at it
@@ -3483,6 +3529,15 @@ pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
         way: Way::Second,
         ..who
     };
+    for (manner, poses) in blows::NAMES {
+        let who = Figure {
+            manner: Some(manner),
+            ..who
+        };
+        if let Some(n) = poses.iter().position(|&pose| pose == name) {
+            return Some([drawn_back(who), landed(who), carried_through(who)][n]);
+        }
+    }
     Some(match name {
         "stand" => ready,
         "walk" => walk(who, TAU / 4.0),
