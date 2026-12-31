@@ -4393,6 +4393,42 @@ mod tests {
         part_transforms(&j, pose)[part::forearm(part::RIGHT)].transform_point3(j.arms[0][2])
     }
 
+    /// Where the wrist on `side` is.
+    pub(super) fn wrist_of(kind: EnemyKind, pose: &Pose, side: usize) -> Vec3 {
+        let j = joints_of(kind);
+        part_transforms(&j, pose)[part::forearm(side)].transform_point3(j.arms[side][2])
+    }
+
+    /// Where every joint of a creature is in `pose`, the neck first and then
+    /// the waist.
+    pub(super) fn joints_in(kind: EnemyKind, pose: &Pose) -> Vec<Vec3> {
+        let j = joints_of(kind);
+        let parts = part_transforms(&j, pose);
+        assert!(parts.iter().all(|m| m.is_finite()), "{kind:?}");
+        let mut points = vec![
+            parts[part::HEAD].transform_point3(j.neck),
+            parts[part::TORSO].transform_point3(j.waist),
+        ];
+        for (side, arm) in j.arms.into_iter().enumerate() {
+            points.push(parts[part::forearm(side)].transform_point3(arm[2]));
+            points.push(parts[part::arm(side)].transform_point3(arm[1]));
+        }
+        for (side, leg) in j.legs.into_iter().flatten().enumerate() {
+            points.push(parts[part::shin(side)].transform_point3(leg[2]));
+            points.push(parts[part::thigh(side)].transform_point3(leg[1]));
+        }
+        points
+    }
+
+    /// The whole of `who`'s blow as it is seen, from `from` to standing
+    /// again.
+    pub(super) fn moments(who: Figure, from: Pose) -> Vec<Pose> {
+        let along = |i: i32| i as f32 / 30.0;
+        let after = |i| recovering(who, stand(who), along(i) * (FOLLOW_THROUGH + SETTLE));
+        let before = (0..=30).map(|i| winding_up(who, from, along(i)));
+        before.chain((0..=30).map(after)).collect()
+    }
+
     fn ankles(kind: EnemyKind, pose: &Pose) -> Option<[Vec3; 2]> {
         let j = joints_of(kind);
         let parts = part_transforms(&j, pose);
@@ -5686,23 +5722,8 @@ mod tests {
     #[test]
     fn nothing_goes_through_the_floor_while_closing_in() {
         for kind in KINDS {
-            let j = joints_of(kind);
             for (what, pose) in closing_in(kind) {
-                let parts = part_transforms(&j, &pose);
-                assert!(parts.iter().all(|m| m.is_finite()), "{kind:?} {what}");
-                let mut points = vec![
-                    parts[part::HEAD].transform_point3(j.neck),
-                    parts[part::TORSO].transform_point3(j.waist),
-                ];
-                for (side, arm) in j.arms.into_iter().enumerate() {
-                    points.push(parts[part::forearm(side)].transform_point3(arm[2]));
-                    points.push(parts[part::arm(side)].transform_point3(arm[1]));
-                }
-                for (side, leg) in j.legs.into_iter().flatten().enumerate() {
-                    points.push(parts[part::shin(side)].transform_point3(leg[2]));
-                    points.push(parts[part::thigh(side)].transform_point3(leg[1]));
-                }
-                for p in points {
+                for p in joints_in(kind, &pose) {
                     assert!(p.y > 0.02, "{kind:?} {what}: {p}");
                 }
             }
@@ -5998,7 +6019,7 @@ mod tests {
 
     /// Where a skeleton's `weapon` is in `pose`: its grip, and the way its
     /// business end points.
-    fn weapon_in(weapon: WeaponKind, pose: &Pose) -> (Vec3, Vec3) {
+    pub(super) fn weapon_in(weapon: WeaponKind, pose: &Pose) -> (Vec3, Vec3) {
         let (part, grip) = held(EnemyKind::Skeleton, weapon).unwrap();
         let at = part_transforms(&joints_of(EnemyKind::Skeleton), pose)[part] * grip;
         (
@@ -6119,18 +6140,18 @@ mod tests {
     }
 
     /// Where every corner of a skeleton's `weapon` is in `pose`.
-    fn corners(mesh: &[Vec3], weapon: WeaponKind, pose: &Pose) -> Vec<Vec3> {
+    pub(super) fn corners(mesh: &[Vec3], weapon: WeaponKind, pose: &Pose) -> Vec<Vec3> {
         let (part, grip) = held(EnemyKind::Skeleton, weapon).unwrap();
         let at = part_transforms(&joints_of(EnemyKind::Skeleton), pose)[part] * grip;
         mesh.iter().map(|&p| at.transform_point3(p)).collect()
     }
 
-    fn mesh_of(weapon: WeaponKind) -> Vec<Vec3> {
+    pub(super) fn mesh_of(weapon: WeaponKind) -> Vec<Vec3> {
         let mesh = models::build(weapon.def().model);
         mesh.vertices.iter().map(|v| v.position.into()).collect()
     }
 
-    fn highest(points: &[Vec3]) -> f32 {
+    pub(super) fn highest(points: &[Vec3]) -> f32 {
         points.iter().map(|p| p.y).fold(f32::MIN, f32::max)
     }
 
@@ -6154,7 +6175,7 @@ mod tests {
 
     /// How far a skeleton's free hand is from the haft of `weapon`, which
     /// it is on somewhere between the grip and `up` along it.
-    fn off_the_haft(weapon: WeaponKind, pose: &Pose, up: f32) -> f32 {
+    pub(super) fn off_the_haft(weapon: WeaponKind, pose: &Pose, up: f32) -> f32 {
         let j = joints_of(EnemyKind::Skeleton);
         let palm = j.arms[part::LEFT][2] + Vec3::new(0.012, -0.062, -0.002);
         let hand = part_transforms(&j, pose)[part::forearm(part::LEFT)].transform_point3(palm);
@@ -6189,7 +6210,7 @@ mod tests {
     }
 
     /// The business end of a skeleton's `weapon` in `pose`.
-    fn point_of(weapon: WeaponKind, pose: &Pose) -> Vec3 {
+    pub(super) fn point_of(weapon: WeaponKind, pose: &Pose) -> Vec3 {
         let (grip, way) = weapon_in(weapon, pose);
         grip + way * models::bounds(weapon.def().model).1.y * HELD_SCALE
     }
