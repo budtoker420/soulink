@@ -400,7 +400,7 @@ mod tests {
         let parts = build_parts(Model::Spider, false).unwrap();
         let back = bounds(&parts[part::TORSO]).1.y;
         let mut legs = 0;
-        for (i, p) in parts.iter().enumerate() {
+        for (i, p) in parts[..part::NECK].iter().enumerate() {
             assert!(!p.indices.is_empty(), "part {i}");
             if i == part::TORSO || i == part::HEAD {
                 continue;

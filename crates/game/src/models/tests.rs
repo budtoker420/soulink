@@ -109,6 +109,9 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
         // Its fists hang further out than its boiler is wide.
         Model::SlagGolem => (Vec3::new(-0.62, -1e-4, -0.75), Vec3::new(0.62, 1.5, 0.75)),
         // Stands on the ground and fits under the ceiling, in one tile.
+        // Folded up as small as it goes, a thing with wings and a tail still
+        // wants more floor than the rest.
+        Model::CinderDrake => (Vec3::new(-0.65, -1e-4, -0.95), Vec3::new(0.65, 1.5, 0.95)),
         _ => (Vec3::new(-0.5, -1e-4, -0.75), Vec3::new(0.5, 1.5, 0.75)),
     }
 }
@@ -355,6 +358,7 @@ fn models_are_distinct_and_roughly_their_size() {
         (Model::BoneAbbot, 1.4, 1.5),
         (Model::Broodmother, 0.8, 0.95),
         (Model::CaveTroll, 1.4, 1.5),
+        (Model::CinderDrake, 1.35, 1.5),
         (Model::Wight, 0.95, 1.02),
         (Model::Spider, 0.27, 0.31),
         (Model::Gaoler, 1.0, 1.1),
@@ -431,6 +435,7 @@ fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
         Model::Mimic,
         Model::Mourner,
         Model::Grub,
+        Model::CinderDrake,
     ] {
         let j = joints(m).unwrap();
         for elite in [false, true] {
@@ -446,8 +451,12 @@ fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
             assert_eq!(vertices, whole.vertices.len(), "{}", m.name());
             for (i, p) in parts.iter().enumerate() {
                 assert!(p.indices.iter().all(|&v| (v as usize) < p.vertices.len()));
-                let legless = if i >= part::middle(0, part::RIGHT) {
-                    j.middle().is_none() && i >= part::hinged(j.hinges().len())
+                let legless = if i >= part::NECK {
+                    j.wyvern().is_none()
+                } else if i >= part::middle(0, part::RIGHT) {
+                    j.middle().is_none()
+                        && j.wyvern().is_none()
+                        && i >= part::hinged(j.hinges().len())
                 } else {
                     j.legs.is_none() && i >= part::thigh(part::RIGHT)
                 };

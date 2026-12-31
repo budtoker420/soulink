@@ -739,6 +739,44 @@ impl Limb {
 /// The most parts a creature has hinged on it besides its head and limbs.
 pub const HINGES: usize = part::COUNT - part::hinged(0);
 
+/// How a wyvern holds its neck, its jaw, its tail and its wings. All of it
+/// is nothing as modelled, and nothing else has any of it.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Coils {
+    /// Each length of the neck, from the trunk up: tipped down, and turned
+    /// to its left. The head goes on from there by its own nod and look.
+    pub neck: [[f32; 2]; 2],
+    /// How far the jaw is dropped, over what it hangs open.
+    pub jaw: f32,
+    /// Each length of the tail, from the trunk out: raised and swept to its
+    /// right, both as against the floor and not the length before it. The
+    /// tail is never let through the floor.
+    pub tail: [[f32; 2]; 3],
+    /// How far each wing is spread, right then left: 0 folded, 1 with its
+    /// fingers as far apart as they go.
+    pub open: [f32; 2],
+}
+
+impl Coils {
+    const NONE: Coils = Coils {
+        neck: [[0.0; 2]; 2],
+        jaw: 0.0,
+        tail: [[0.0; 2]; 3],
+        open: [0.0; 2],
+    };
+
+    fn mix(self, to: Coils, t: f32) -> Coils {
+        let f = |a: f32, b: f32| a + (b - a) * t;
+        let pair = |a: [f32; 2], b: [f32; 2]| [f(a[0], b[0]), f(a[1], b[1])];
+        Coils {
+            neck: [0, 1].map(|i| pair(self.neck[i], to.neck[i])),
+            jaw: f(self.jaw, to.jaw),
+            tail: [0, 1, 2].map(|i| pair(self.tail[i], to.tail[i])),
+            open: pair(self.open, to.open),
+        }
+    }
+}
+
 /// A creature's whole stance. Angles are radians; distances are tiles.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pose {
@@ -770,6 +808,8 @@ pub struct Pose {
     /// [`Joints::hinges`]) is tipped down in front, as a nodding head is,
     /// and turned to its left.
     pub hinges: [[f32; 2]; HINGES],
+    /// What only a wyvern has to move (see [`Joints::wyvern`]).
+    pub coils: Coils,
     /// Height as a share of its full height: the dead sink.
     pub squash: f32,
     /// 0 whole, 1 fallen apart in a heap.
@@ -793,6 +833,7 @@ impl Pose {
         legs: [limb(0.0, 0.0, 0.0); 2],
         middle: [[limb(0.0, 0.0, 0.0); 2]; 2],
         hinges: [[0.0; 2]; HINGES],
+        coils: Coils::NONE,
         squash: 1.0,
         crumble: 0.0,
         swell: 0.0,
@@ -814,6 +855,7 @@ impl Pose {
             legs: [0, 1].map(|i| self.legs[i].mix(to.legs[i], t)),
             middle: [0, 1].map(|p| [0, 1].map(|i| self.middle[p][i].mix(to.middle[p][i], t))),
             hinges: std::array::from_fn(|i| [0, 1].map(|k| f(self.hinges[i][k], to.hinges[i][k]))),
+            coils: self.coils.mix(to.coils, t),
             squash: f(self.squash, to.squash),
             crumble: f(self.crumble, to.crumble),
             swell: f(self.swell, to.swell),
@@ -4155,9 +4197,15 @@ pub fn part_transforms(joints: &Joints, pose: &Pose) -> [Mat4; part::COUNT] {
     // creature falls apart.
     let mut hinge = [joints.waist; part::COUNT];
     hinge[part::HEAD] = joints.neck;
-    // Only the legs of a thing with eight of them are splayed.
+    // Only the legs of a thing with eight of them are splayed, and only a
+    // wyvern's limbs bend in a plane of their own.
     let middle = joints.middle();
-    let splay = |leg: [Vec3; 3]| middle.map_or(Quat::IDENTITY, |_| splayed(leg));
+    let wyvern = joints.wyvern();
+    let splay = |leg: [Vec3; 3]| match (middle, wyvern) {
+        (Some(_), _) => splayed(leg),
+        (_, Some(_)) => cinder_drake::plane(leg),
+        _ => Quat::IDENTITY,
+    };
 
     // Legs first: they decide how high the hips ride. Whichever foot is
     // lower stays on the floor.
@@ -4180,6 +4228,7 @@ pub fn part_transforms(joints: &Joints, pose: &Pose) -> [Mat4; part::COUNT] {
         ride = sole - lowest;
     }
 
+    let root = tipped(pose, ride);
     let torso = bent(joints, pose);
     out[part::TORSO] = torso * swollen(joints, pose.swell);
     out[part::HEAD] = torso
@@ -4188,7 +4237,10 @@ pub fn part_transforms(joints: &Joints, pose: &Pose) -> [Mat4; part::COUNT] {
             Quat::from_rotation_y(pose.look) * Quat::from_rotation_x(-pose.nod),
         );
     for (side, arm) in joints.arms.into_iter().enumerate() {
-        let limb = pose.arms[side];
+        let limb = match wyvern {
+            Some(_) => cinder_drake::over_the_floor(side, pose.arms[side], root * torso),
+            None => pose.arms[side],
+        };
         let (upper, lower, _) = chain(arm, side, limb, limb.swing + limb.bend, splay(arm));
         out[part::arm(side)] = torso * upper;
         out[part::forearm(side)] = torso * lower;
@@ -4215,9 +4267,11 @@ pub fn part_transforms(joints: &Joints, pose: &Pose) -> [Mat4; part::COUNT] {
         hinge[part::hinged(i)] = h.at;
     }
 
-    let root = tipped(pose, ride);
     for m in &mut out {
         *m = root * *m;
+    }
+    if let Some(wyvern) = wyvern {
+        cinder_drake::uncoil(wyvern, joints, pose, root * torso, &mut out);
     }
 
     if pose.crumble > 0.0 {
@@ -4441,6 +4495,55 @@ pub fn gathering_fire(enemy: &Enemy, parts: &[Mat4; part::COUNT]) -> Option<(Vec
     (grown > 0.0).then(|| (hand.transform_point3(palm), grown))
 }
 
+/// The share of drawing its breath by which a drake's fire shows between its
+/// teeth.
+const LEAKS: f32 = 0.6;
+
+/// Where the mouth of a cinder drake is that `parts` (from [`enemy_parts`])
+/// are the parts of: where its fire comes out.
+pub fn drake_mouth(parts: &[Mat4; part::COUNT]) -> Vec3 {
+    parts[part::HEAD].transform_point3(models::DRAKE_MOUTH)
+}
+
+/// The fire that leaks out of a drake's mouth as it draws breath to let it
+/// all go: where, and how much of it there is, from 0 to 1.
+pub fn leaking_fire(enemy: &Enemy, parts: &[Mat4; part::COUNT]) -> Option<(Vec3, f32)> {
+    let (Feat::Breath, p) = enemy.feat_progress()? else {
+        return None;
+    };
+    let grown = smooth((p - LEAKS) / (1.0 - LEAKS));
+    (grown > 0.0).then(|| (drake_mouth(parts), grown))
+}
+
+/// How far up it the heat in a drake has climbed as it draws breath, part by
+/// part from its chest to its head, as a share of the windup: when each
+/// begins to light.
+const CLIMBS: [(usize, f32); 4] = [
+    (part::TORSO, 0.0),
+    (part::NECK, 0.22),
+    (part::NECK + 1, 0.42),
+    (part::HEAD, 0.6),
+];
+/// How much brighter each is than at rest once the heat has come to it.
+const LIT_THROAT: f32 = 1.9;
+
+/// How much brighter than the rest of it (see [`glow_of`]) `part` of `enemy`
+/// glows: the same all over, but for a drake with its fire in its throat.
+pub fn glow_in(enemy: &Enemy, part: usize) -> f32 {
+    if enemy.breathing().is_some() {
+        return LIT_THROAT;
+    }
+    let Some((Feat::Breath, p)) = enemy.feat_progress() else {
+        return 1.0;
+    };
+    CLIMBS
+        .iter()
+        .find(|(at, _)| *at == part)
+        .map_or(1.0, |(_, from)| {
+            1.0 + (LIT_THROAT - 1.0) * smooth((p - from) / 0.3)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use engine::glam::Vec2;
@@ -4459,9 +4562,13 @@ mod tests {
         e
     }
 
-    /// Where the right wrist and the two ankles are in `pose`, in model space.
+    /// Where what it strikes with is in `pose`, in model space: the right
+    /// wrist, but for a drake, which stands on its own and bites.
     fn wrist(kind: EnemyKind, pose: &Pose) -> Vec3 {
         let j = joints_of(kind);
+        if kind == EnemyKind::CinderDrake {
+            return drake_mouth(&part_transforms(&j, pose));
+        }
         part_transforms(&j, pose)[part::forearm(part::RIGHT)].transform_point3(j.arms[0][2])
     }
 
@@ -4501,6 +4608,7 @@ mod tests {
         before.chain((0..=30).map(after)).collect()
     }
 
+    /// Where the two ankles are.
     fn ankles(kind: EnemyKind, pose: &Pose) -> Option<[Vec3; 2]> {
         let j = joints_of(kind);
         let parts = part_transforms(&j, pose);
@@ -4545,7 +4653,9 @@ mod tests {
 
     #[test]
     fn a_hanging_limb_points_straight_down_and_swings_forward() {
-        for kind in KINDS {
+        // The drake's wings are longer than its shoulders are high, and are
+        // held up out of the floor.
+        for kind in KINDS.into_iter().filter(|&k| k != EnemyKind::CinderDrake) {
             let j = joints_of(kind);
             let [shoulder, elbow, end] = j.arms[0];
             let reach = shoulder.distance(elbow) + elbow.distance(end);
@@ -4579,7 +4689,9 @@ mod tests {
 
     #[test]
     fn the_lower_foot_stays_on_the_floor() {
-        for kind in KINDS {
+        // The drake goes on its claws, heel and toe of which its ankles are
+        // well over: its own tests see to those.
+        for kind in KINDS.into_iter().filter(|&k| k != EnemyKind::CinderDrake) {
             let Some(legs) = joints_of(kind).legs else {
                 continue;
             };
@@ -4661,7 +4773,13 @@ mod tests {
             let back = wrist(kind, &drawn_back(kind));
             let hit = wrist(kind, &landed(kind));
             assert!(back.y > shoulder.y, "{kind:?}: hand not raised: {back}");
-            assert!(back.y > ready.y + 0.1);
+            // The drake's head goes back over its shoulders, there being no
+            // room over it to go up into.
+            if kind == EnemyKind::CinderDrake {
+                assert!(back.z > ready.z + 0.3, "{back} from {ready}");
+            } else {
+                assert!(back.y > ready.y + 0.1);
+            }
             assert!(hit.y < back.y - 0.15, "{kind:?}: blow does not come down");
             assert!(hit.z < back.z - 0.15, "{kind:?}: blow does not go forward");
             assert!(hit.z < ready.z, "{kind:?}: blow does not reach");
@@ -4676,7 +4794,7 @@ mod tests {
             let peak = wrist(kind, &winding_up(kind, from, DRAW_BACK));
             let set = wrist(kind, &set_for(drawn_back(kind), 1.0));
             assert!((peak - set).length() < 1e-4);
-            assert!(set.y > ready.y + 0.1);
+            assert!(kind == EnemyKind::CinderDrake || set.y > ready.y + 0.1);
             // Recovery starts where the windup ended and comes back to rest.
             assert!((wrist(kind, &recovering(kind, from, 0.0)) - hit).length() < 1e-4);
             let rested = recovering(kind, from, FOLLOW_THROUGH + SETTLE);
@@ -5120,8 +5238,10 @@ mod tests {
         for mind in [Mind::Idle, Mind::Chasing, Mind::Dying { t: 0.0 }] {
             assert_eq!(glow(mind), 0.0);
         }
-        // Nothing else is ever drawn swollen.
-        for other in KINDS.into_iter().filter(|&k| k != kind) {
+        // Nothing else is ever drawn swollen, but by the breath a drake
+        // draws.
+        let others = KINDS.into_iter().filter(|&k| k != kind);
+        for other in others.filter(|&k| k != EnemyKind::CinderDrake) {
             for name in POSE_NAMES.iter().filter(|n| **n != "swell") {
                 assert_eq!(named(other, name).unwrap().swell, 0.0, "{other:?}");
             }

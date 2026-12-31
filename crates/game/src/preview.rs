@@ -207,6 +207,7 @@ pub fn stage(
         | Model::BoneAbbot
         | Model::Broodmother
         | Model::CaveTroll => (2.3, false),
+        Model::CinderDrake => (2.6, false),
         // A torch to carry is seen as it is held, at arm's length, unlit.
         Model::HandTorch => (0.6, true),
         Model::Arrow | Model::Flintlock => (0.6, true),

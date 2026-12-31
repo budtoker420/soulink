@@ -81,6 +81,7 @@ mod wight;
 mod windows;
 
 pub use self::blaze::{Blaze, TONGUE_HEIGHT};
+pub use self::cinder_drake::{DRAKE_MOUTH, Wyvern};
 pub use self::doors::{LEAF_WIDTH, LEVER_PIVOT};
 pub use self::fixtures::BRAZIER_FIRE;
 pub use self::flintlock::FLINTLOCK_MUZZLE;
@@ -1319,7 +1320,22 @@ pub mod part {
         10 + i
     }
 
-    pub const COUNT: usize = 18;
+    /// A sheet of skin in the wing on `side`, for a wyvern, which has wings
+    /// where the rest have arms (see [`Joints::wyvern`](super::Joints::wyvern)):
+    /// `n` counts from the leading finger back to the one under the arm.
+    /// They have the places of the spider's middle legs, as nothing has both.
+    pub const fn web(n: usize, side: usize) -> usize {
+        10 + 2 * n + side
+    }
+
+    /// The first of the two lengths of a wyvern's neck.
+    pub const NECK: usize = 18;
+    /// A wyvern's lower jaw.
+    pub const JAW: usize = 20;
+    /// The first of the three lengths of a wyvern's tail.
+    pub const TAIL: usize = 21;
+
+    pub const COUNT: usize = 24;
 }
 
 /// Where a creature's joints are in the pose it is modelled in.
@@ -1362,6 +1378,12 @@ impl Joints {
         } else {
             &[]
         }
+    }
+
+    /// The joints only a wyvern has: its long neck, its jaw, its tail and
+    /// the fingers of its wings. Kept beside the rest as the spider's are.
+    pub fn wyvern(&self) -> Option<&'static Wyvern> {
+        (*self == CINDER_DRAKE).then_some(&WYVERN)
     }
 }
 

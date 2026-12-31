@@ -656,10 +656,12 @@ pub fn draw(
         // What glows on it lies over that, whatever light it stands in.
         if let Some(meshes) = models.creature_glow(enemy.kind) {
             let glow = anim::glow_of(enemy, time, index) * wash;
-            // At nothing it would be drawn black: a bloat's, all its life.
-            let lit = glow != Vec3::ZERO;
-            for (&mesh, transform) in meshes.iter().zip(transforms).filter(|_| lit) {
-                scene.draw_glow(mesh, transform, glow);
+            for (part, (&mesh, transform)) in meshes.iter().zip(transforms).enumerate() {
+                // At nothing it would be drawn black: a bloat's, all its life.
+                let glow = glow * anim::glow_in(enemy, part);
+                if glow != Vec3::ZERO {
+                    scene.draw_glow(mesh, transform, glow);
+                }
             }
         }
         draw_brand(scene, models, enemy, &transforms, time);
