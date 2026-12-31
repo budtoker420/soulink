@@ -1586,6 +1586,10 @@ fn behind_shield(who: Figure, gait: &Gait, phase: f32) -> Pose {
 /// eyes stay on the player and the shield shifts a little.
 fn waiting(who: impl Into<Figure>, clock: f32) -> Pose {
     let who: Figure = who.into();
+    // Its idling is a chest's: once up it is not to be taken for one.
+    if who.kind == EnemyKind::Mimic {
+        return mimic::gaping(clock);
+    }
     if who.kind.guard().is_none() {
         return idle(who, clock);
     }
@@ -2746,21 +2750,21 @@ fn let_go(who: impl Into<Figure>, feat: Feat) -> Pose {
 /// which the arm is as far back with it as it goes.
 const SCOOPED: f32 = 0.34;
 const LOB_BACK: f32 = 0.74;
+/// The share of it by which a slag golem has its rake in its own grate.
+const RAKED_IN: f32 = 0.2;
 
 /// Bent right down over fire coming up in the cup of its right hand, close
 /// to the floor, the left curled round it and its eyes on the player. For an
 /// imp: a slag golem has its own in its belly to rake out, and nothing else
 /// throws fire, and would only stand there.
-/// The share of it by which a slag golem has its rake in its own grate.
-const RAKED_IN: f32 = 0.2;
 fn scooping(who: impl Into<Figure>) -> Pose {
     let who: Figure = who.into();
+    if who.kind == EnemyKind::SlagGolem {
+        return slag_golem::stoking(0.0);
+    }
     let ready = stand(who);
     if who.kind != EnemyKind::Imp {
         return ready;
-    }
-    if who.kind == EnemyKind::SlagGolem {
-        return slag_golem::stoking(0.0);
     }
     Pose {
         bow: 0.5,
@@ -3400,6 +3404,11 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
     let clock = time + offset;
     let moving = enemy.pos.distance_squared(enemy.prev_pos) > 1e-10;
     let pose = match enemy.mind {
+        // One raised to the player's side is idle at their heel: it goes
+        // after them on its hands, and not gliding as a chest.
+        Mind::Idle if moving && kind == EnemyKind::Mimic => {
+            walk(who, time * cadence(kind, enemy.pace()) + offset)
+        }
         Mind::Idle => idle(who, clock),
         // Round the player, facing them: going the way it goes, and not the
         // way it faces.
@@ -3500,8 +3509,9 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
 }
 
 /// The poses [`named`] knows.
-pub const POSE_NAMES: [&str; 60] = [
+pub const POSE_NAMES: [&str; 61] = [
     "stand",
+    "idle",
     "walk",
     "stride",
     "run",
@@ -3565,7 +3575,8 @@ pub const POSE_NAMES: [&str; 60] = [
 
 /// One of a kind's poses by name (see [`POSE_NAMES`]), for looking at it
 /// in the model preview. `windup-2`, `strike-2` and `through-2` are a blow
-/// made the other way, by a weapon that has one (see [`Way`]); `walk` and `stride` are the two halves of a step;
+/// made the other way, by a weapon that has one (see [`Way`]); `idle` is a
+/// mimic passing for a chest; `walk` and `stride` are the two halves of a step;
 /// `gather` and `brace` the two parts of gathering itself to charge;
 /// `swell` the moment before a slain bloat bursts; `slam`, `spell` and
 /// `summons` a boss's feats as they come off, and with `-up` the moment
@@ -3597,6 +3608,7 @@ pub fn named(who: impl Into<Figure>, name: &str) -> Option<Pose> {
     }
     Some(match name {
         "stand" => ready,
+        "idle" => idle(who, 0.0),
         "walk" => walk(who, TAU / 4.0),
         "stride" => walk(who, 0.0),
         "run" => run(who, TAU / 4.0),
@@ -3705,10 +3717,10 @@ fn reach([hip, knee, ankle]: [Vec3; 3], side: usize, to: Vec3) -> Limb {
     }
 }
 
-/// `pose` with its lift set so that a spider's trunk rides `height` over
-/// where it stands at rest, whatever its hind legs are doing.
-fn riding(mut pose: Pose, height: f32) -> Pose {
-    let hind = spider_legs()[3];
+/// `pose` with its lift set so that the trunk of a spider, or anything else
+/// whose `hind` legs are splayed as a spider's are, rides `height` over where
+/// it stands at rest, whatever those legs are doing.
+fn riding(mut pose: Pose, hind: [[Vec3; 3]; 2], height: f32) -> Pose {
     let foot = |side: usize| {
         let (leg, limb) = (hind[side], pose.legs[side]);
         chain(leg, side, limb, limb.swing - limb.bend, splayed(leg))
@@ -3740,7 +3752,7 @@ fn footed(body: Pose, height: f32, feet: Feet) -> Pose {
         bend: -leg.bend,
         ..leg
     });
-    riding(pose, height)
+    riding(pose, legs[3], height)
 }
 
 /// The share of a spider's stillness that a leg's twitch takes.
@@ -4015,7 +4027,7 @@ fn curling(from: Pose, p: f32) -> Pose {
     };
     // Thrown up off the floor as they fold, high enough to clear it.
     let spasm = 0.14 * (PI * (p / 0.7).min(1.0)).sin();
-    riding(pose, ON_ITS_BACK * over + spasm)
+    riding(pose, spider_legs()[3], ON_ITS_BACK * over + spasm)
 }
 
 // ---------------------------------------------------------------------------
@@ -4340,6 +4352,10 @@ fn throb(p: f32) -> f32 {
 /// come up to that.
 const BLINK_GLOW: f32 = 1.3;
 const BLINK_LIT: f32 = 0.4;
+/// The same for one bringing its fists down on the floor, and the seconds it
+/// takes to cool after.
+const SLAM_GLOW: f32 = 0.8;
+const SLAM_COOLS: f32 = 0.9;
 
 /// How brightly what glows on `enemy` by its own light (see
 /// [`models::Rig::glow_parts`]) does so at `time`, against how it was made:
@@ -4358,11 +4374,8 @@ pub fn glow_of(enemy: &Enemy, time: f32, seed: usize) -> Vec3 {
     let clock = time + seed as f32 * 2.4;
     let mut glow = 0.88 + 0.12 * (clock * 1.6).sin();
     match enemy.feat_progress() {
-/// The same for one bringing its fists down on the floor, and the seconds it
-/// takes to cool after.
-const SLAM_GLOW: f32 = 0.8;
-const SLAM_COOLS: f32 = 0.9;
         Some((Feat::Lob, p)) => glow += 0.7 * smooth(p),
+        Some((Feat::Slam, p)) => glow += SLAM_GLOW * smooth(p),
         // Lit by the time it may go early, from a shot.
         Some((Feat::Blink, p)) => glow += BLINK_GLOW * smooth(p / BLINK_LIT),
         _ => {}
@@ -4370,12 +4383,14 @@ const SLAM_COOLS: f32 = 0.9;
     if let (Some((Feat::Blink, t)), Some(blink)) = (enemy.since_feat(), enemy.kind.blink()) {
         glow += BLINK_GLOW * (1.0 - t / blink.recover).clamp(0.0, 1.0);
     }
+    if let Some((Feat::Slam, t)) = enemy.since_feat() {
+        glow += SLAM_GLOW * (1.0 - t / SLAM_COOLS).clamp(0.0, 1.0);
+    }
     glow += 0.6 * (enemy.hurt / HURT_TIME).clamp(0.0, 1.0);
     if let Mind::Dying { t } = enemy.mind {
         glow *= (1.0 - 1.15 * t / DEATH_TIME).clamp(0.0, 1.0).powi(2);
     }
     Vec3::splat(glow)
-        Some((Feat::Slam, p)) => glow += SLAM_GLOW * smooth(p),
 }
 
 /// The fire an imp or a slag golem is gathering to throw: where it is in the
@@ -4383,9 +4398,6 @@ const SLAM_COOLS: f32 = 0.9;
 /// of it there is, from 0 to 1. None while it gathers none.
 pub fn gathering_fire(enemy: &Enemy, parts: &[Mat4; part::COUNT]) -> Option<(Vec3, f32)> {
     let (Feat::Lob, p) = enemy.feat_progress()? else {
-    if let Some((Feat::Slam, t)) = enemy.since_feat() {
-        glow += SLAM_GLOW * (1.0 - t / SLAM_COOLS).clamp(0.0, 1.0);
-    }
         return None;
     };
     let (side, palm) = match enemy.kind {
@@ -4549,10 +4561,17 @@ mod tests {
                 braced(kind),
             ];
             poses.extend((0..16).map(|i| walk(kind, i as f32 * TAU / 16.0)));
-            poses.extend((0..16).map(|i| run(kind, i as f32 * TAU / 16.0)));
+            // Every run but the mimic's, which bounds.
+            if kind != EnemyKind::Mimic {
+                poses.extend((0..16).map(|i| run(kind, i as f32 * TAU / 16.0)));
+            }
             poses.extend((0..=20).map(|i| bracing(kind, stand(kind), i as f32 / 20.0, i as f32)));
-            // Every charge but the ghoul's and the broodmother's, which leap.
-            if !matches!(kind, EnemyKind::Ghoul | EnemyKind::Broodmother) {
+            // Every charge but the ghoul's and the broodmother's, which leap,
+            // and the mimic's, which is its run.
+            if !matches!(
+                kind,
+                EnemyKind::Ghoul | EnemyKind::Broodmother | EnemyKind::Mimic
+            ) {
                 poses.extend((0..24).map(|i| charging(kind, i as f32 * 0.3)));
             }
             for pose in poses {
@@ -4679,8 +4698,14 @@ mod tests {
             // Arms flung wider than standing or flinching.
             assert!(spread(&reel) > spread(&ready) + 0.15, "{kind:?}");
             assert!(spread(&reel) > spread(&hurt) + 0.1, "{kind:?}");
-            // Its head hangs, where a flinch snaps it up.
-            assert!(reel.nod > 0.4 && hurt.nod < 0.0, "{kind:?}");
+            // Its head hangs, where a flinch snaps it up; and a mimic's,
+            // which is a lid, hangs open.
+            let hangs = if kind == EnemyKind::Mimic {
+                reel.nod < hurt.nod - 0.2
+            } else {
+                reel.nod > 0.4
+            };
+            assert!(hangs && hurt.nod < 0.0, "{kind:?}");
 
             // Held from just after it is thrown until just before the end,
             // starting and ending at the ready stance.
@@ -4899,12 +4924,12 @@ mod tests {
             let (parts, tint) =
                 enemy_parts(&enemy(kind, Mind::Dying { t: DEATH_TIME }), 1.0, 0.0, 0);
             let head = parts[part::HEAD].transform_point3(j.neck);
-            let standing = enemy_parts(&enemy(kind, Mind::Idle), 1.0, 0.0, 0).0[part::HEAD]
+            let standing = enemy_parts(&enemy(kind, Mind::Chasing), 1.0, 0.0, 0).0[part::HEAD]
                 .transform_point3(j.neck);
-            assert!(
-                head.y < standing.y * 0.45,
-                "{kind:?} still standing: {head}"
-            );
+            // A box is as high as it is on the floor or off it: it is down
+            // when it is back on its boards.
+            let low = if kind == EnemyKind::Mimic { 0.8 } else { 0.45 };
+            assert!(head.y < standing.y * low, "{kind:?} still standing: {head}");
             assert!(tint.max_element() < 0.2);
             assert!(parts.iter().all(|m| m.is_finite()));
         }
@@ -5265,9 +5290,10 @@ mod tests {
                 }
             }
         }
-        // Nothing else has them.
-        for other in KINDS.into_iter().filter(|&k| model_of(k) != Model::Spider) {
-            assert!(joints_of(other).middle().is_none(), "{other:?}");
+        // Nothing else has them, but for what a mimic has inside it.
+        for other in KINDS.into_iter().filter(|&k| k != EnemyKind::Spider) {
+            let has = joints_of(other).middle().is_some();
+            assert_eq!(has, other == EnemyKind::Mimic, "{other:?}");
         }
     }
 
@@ -5442,7 +5468,10 @@ mod tests {
             assert!(foot.y > middle.y, "{foot} under {middle}");
             assert!(foot.distance(middle) < 0.24, "{foot} from {middle}");
         }
-        assert_eq!(dying(kind, stand(kind), 0.0), riding(stand(kind), 0.0));
+        assert_eq!(
+            dying(kind, stand(kind), 0.0),
+            riding(stand(kind), spider_legs()[3], 0.0)
+        );
         for i in 0..=20 {
             let low = spider_lowest(&dying(kind, stand(kind), i as f32 / 20.0));
             assert!(low > -0.07, "{i}: {low}");

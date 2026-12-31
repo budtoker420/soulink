@@ -88,15 +88,18 @@ pub use self::gaoler::{CHAIN_RUN, GAOLER_HIP, HOOK_EYE, gaoler_grip};
 pub use self::imp::IMP_PALM;
 pub use self::lights::HAND_TORCH_FLAME_BASE;
 pub use self::loot::{Blot, RUNS_FROM};
+#[cfg(test)]
+pub(crate) use self::mimic::inside as mimic_inside;
+pub use self::mimic::{GAPING, RAISED};
 pub use self::portal::PORTAL_CENTRE;
 #[cfg(test)]
 pub use self::portal::VEIL_RADIUS;
 pub use self::props::{CHEST_HINGE, SCONCE_FLAME_BASE};
 pub use self::regalia::Lit;
+pub use self::slag_golem::RAKE_PALM;
 pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 #[cfg(test)]
-pub use self::slag_golem::RAKE_PALM;
 pub use self::wight::{SHIELD_AT, SHIELD_HALF};
 use self::{
     armoury::*, blaze::blaze, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*,
@@ -1294,9 +1297,10 @@ pub mod part {
     }
 
     /// The upper part of a middle leg on `side`, which only a creature with
-    /// eight of them has (see [`Joints::middle`](super::Joints::middle)):
-    /// `pair` 0 is the one behind its front legs, 1 the one after that. The
-    /// lower part, with its foot, is the next after it.
+    /// eight of them has (see [`Joints::middle`](super::Joints::middle), and
+    /// for what a mimic has instead): `pair` 0 is the one behind its front
+    /// legs, 1 the one after that. The lower part, with its foot, is the next
+    /// after it.
     pub const fn middle(pair: usize, side: usize) -> usize {
         10 + 4 * pair + 2 * side
     }
@@ -1321,11 +1325,16 @@ pub struct Joints {
 impl Joints {
     /// Hip, knee and ankle of the two pairs of legs a spider has between
     /// its front ones (which are its arms) and its hind ones (its legs),
-    /// the right of each pair and then the left: `None` for everything
-    /// else. Kept beside the joints and not in them, as only the one kind
-    /// has any.
+    /// the right of each pair and then the left; or what a mimic has in
+    /// their place, its tongue and what pushes out between its boards:
+    /// `None` for everything else. Kept beside the joints and not in them,
+    /// as only the two kinds have any.
     pub fn middle(&self) -> Option<&'static [[[Vec3; 3]; 2]; 2]> {
-        (*self == SPIDER).then_some(&MIDDLE)
+        match *self {
+            SPIDER => Some(&MIDDLE),
+            MIMIC => Some(&MIMIC_INSIDE),
+            _ => None,
+        }
     }
 }
 

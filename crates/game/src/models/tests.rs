@@ -357,6 +357,8 @@ fn models_are_distinct_and_roughly_their_size() {
         (Model::Spider, 0.27, 0.31),
         (Model::Gaoler, 1.0, 1.1),
         (Model::SlagGolem, 1.3, 1.45),
+        // Gaping, as it is modelled.
+        (Model::Mimic, 0.6, 0.78),
         (Model::Chest, 0.25, 0.27),
         (Model::ChestLid, 0.38, 0.42),
     ] {
@@ -398,6 +400,7 @@ fn elites_wear_more_than_the_ordinary_model() {
     assert!(build_elite(Model::Spider).is_some());
     assert!(build_elite(Model::Imp).is_some());
     assert!(build_elite(Model::Gaoler).is_some());
+    assert!(build_elite(Model::Mimic).is_some());
     assert!(build_elite(Model::Sword).is_none());
 }
 
@@ -418,8 +421,9 @@ fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
         Model::Wight,
         Model::Spider,
         Model::Gaoler,
-    ] {
         Model::SlagGolem,
+        Model::Mimic,
+    ] {
         let j = joints(m).unwrap();
         for elite in [false, true] {
             let parts = build_parts(m, elite).unwrap();
