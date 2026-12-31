@@ -104,7 +104,8 @@ pub(super) fn imp_throat(d: &mut Dice) -> Throat {
     }
 }
 
-/// A huge chest: a deep growl.
+/// A huge chest: a deep growl. Its pitch holds nearly still, for it is
+/// shaken enough as it is: what wanders as well is a wind, and no voice.
 pub(super) fn brute_throat(d: &mut Dice) -> Throat {
     Throat {
         formants: [
@@ -114,9 +115,9 @@ pub(super) fn brute_throat(d: &mut Dice) -> Throat {
             (d.vary(2850.0, 0.05), 320.0, 0.16),
         ],
         open: d.range(0.45, 0.55),
-        breath: d.range(0.25, 0.35),
+        breath: d.range(0.2, 0.3),
         rough: d.range(0.65, 0.8),
-        jitter: 0.025,
+        jitter: 0.012,
         band: (70.0, 3800.0),
     }
 }
@@ -314,6 +315,66 @@ pub(super) fn voice(d: &mut Dice, throat: &Throat, keys: &[Key]) -> Vec<f32> {
         out.push(y);
     }
     band4(&out, throat.band.0, throat.band.1)
+}
+
+/// The bottom of a great chest: what sounds under a voice too big for one
+/// throat.
+fn under_throat(d: &mut Dice) -> Throat {
+    Throat {
+        formants: [
+            (d.vary(95.0, 0.05), 50.0, 1.0),
+            (d.vary(190.0, 0.05), 80.0, 0.9),
+            (d.vary(420.0, 0.05), 140.0, 0.4),
+            (d.vary(850.0, 0.05), 260.0, 0.12),
+        ],
+        open: 0.5,
+        breath: 0.25,
+        rough: 0.6,
+        jitter: 0.03,
+        band: (42.0, 1100.0),
+    }
+}
+
+/// A voice too big for one throat: `keys` out of `throat`, again a hair off
+/// it so that the two grate on each other, and `down` times as low out of
+/// the bottom of the chest, `under` as loud. Over it lies a tear, and the
+/// whole flutters by `fury` (0..1) where it is loud, some fifty times a
+/// second: too fast to be a wobble and too slow to be a note. That flutter
+/// is what an ear takes for a threat, and the depth under it for size.
+pub(super) fn great(
+    d: &mut Dice,
+    throat: &Throat,
+    keys: &[Key],
+    (down, under): (f32, f32),
+    fury: f32,
+) -> Vec<f32> {
+    let raised = |k: f32| keys.iter().map(|x| x.raised(k)).collect::<Vec<Key>>();
+    let mut l = Layers::new();
+    l.add(&voice(d, throat, keys), 0.0, 1.0);
+    l.add(&voice(d, throat, &raised(1.06)), 0.0, 0.45);
+    let top = peak(&l.buf);
+    let chest = under_throat(d);
+    let low = voice(d, &chest, &raised(down));
+    l.add(&low, 0.0, under);
+    let n = l.buf.len();
+    let seconds = time(n);
+    let mut tear = band4(&pink(d, n), 1100.0, 3400.0);
+    normalize(&mut tear, top);
+    let pace = wander(d, seconds, 0.05);
+    let (mut phase, mut catch) = (0.0f32, 1.0f32);
+    for (i, x) in l.buf.iter_mut().enumerate() {
+        phase += 52.0 * (1.0 + 0.35 * pace[i]) / SR;
+        if phase >= 1.0 {
+            phase -= 1.0;
+            catch = d.range(0.65, 1.0);
+        }
+        let loud = along(keys, time(i)).loud;
+        // Each catch opens at once and closes slowly.
+        let flutter = catch * (phase / 0.15).min(1.0) * (1.0 - phase).powf(0.8);
+        *x = *x * (1.0 - 0.75 * fury * loud * (1.0 - flutter))
+            + 0.4 * fury * tear[i] * loud * loud * flutter;
+    }
+    l.buf
 }
 
 /// How strong breath noise is against the voice's pulses.
@@ -599,49 +660,56 @@ pub(super) fn notice_bloat(d: &mut Dice) -> Vec<f32> {
     thick(l, 1.8, 5000.0)
 }
 
+/// The brute seeing the player: a growl kept behind its teeth, long enough
+/// to be sure it is meant, and then the jaws open and it roars.
 pub(super) fn notice_brute(d: &mut Dice) -> Vec<f32> {
     let throat = brute_throat(d);
-    let p = d.vary(1.0, 0.08);
+    let p = d.vary(1.0, 0.07);
     let s = d.vary(1.0, 0.05);
     let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
         key(at * s, hz * p, loud, voiced, mouth)
     };
-    // A growl out of the chest, building and falling away.
     let keys = [
-        k(0.0, 58.0, 0.0, 0.4, 0.9),
-        k(0.15, 62.0, 0.55, 0.85, 0.95),
-        k(0.5, 70.0, 1.0, 1.0, 1.05),
-        k(0.85, 66.0, 0.8, 0.95, 1.0),
-        k(1.18, 54.0, 0.0, 0.6, 0.9),
+        k(0.0, 54.0, 0.0, 0.4, 0.8),
+        k(0.15, 56.0, 0.4, 0.9, 0.8),
+        k(0.45, 60.0, 0.5, 0.95, 0.85),
+        k(0.72, 92.0, 1.0, 1.0, 1.25),
+        k(1.2, 96.0, 1.0, 1.0, 1.3),
+        k(1.5, 68.0, 0.6, 0.95, 1.05),
+        k(1.8, 52.0, 0.0, 0.6, 0.85),
     ];
     let mut l = Layers::new();
-    l.add(&voice(d, &throat, &keys), 0.05, 1.0);
+    l.add(&great(d, &throat, &keys, (0.5, 0.6), 0.65), 0.05, 1.0);
     // Its plate shifting as it turns.
     let f = d.vary(210.0, 0.08);
     l.add(&clank(d, f, 0.35, 2200.0), 0.0, 0.3);
-    thick(l, 2.4, 5000.0)
+    thick(l, 2.0, 4500.0)
 }
 
+/// The Lord turning to face whoever has come in: a long breath drawn in the
+/// helm, a moment of nothing, then a voice out of the bottom of the iron
+/// that opens into a roar, is held there, and is let sink.
 pub(super) fn notice_lord(d: &mut Dice) -> Vec<f32> {
     let throat = lord_throat(d);
     let p = d.vary(1.0, 0.06);
     let k =
         |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
-    // A long breath drawn in the helm, then a low voice out of it.
     let keys = [
         k(0.0, 44.0, 0.0, 0.0, 0.9),
-        k(0.35, 44.0, 0.3, 0.0, 0.9),
-        k(0.6, 44.0, 0.15, 0.3, 0.9),
-        k(0.95, 50.0, 1.0, 1.0, 1.0),
-        k(1.6, 48.0, 0.85, 0.9, 1.05),
-        k(2.15, 42.0, 0.35, 0.6, 0.95),
-        k(2.45, 38.0, 0.0, 0.3, 0.9),
+        k(0.4, 44.0, 0.3, 0.0, 0.95),
+        k(0.62, 44.0, 0.05, 0.1, 0.9),
+        k(0.95, 48.0, 0.6, 1.0, 0.9),
+        k(1.3, 62.0, 1.0, 1.0, 1.3),
+        k(1.95, 60.0, 1.0, 1.0, 1.35),
+        k(2.5, 47.0, 0.6, 0.9, 1.05),
+        k(3.05, 36.0, 0.0, 0.5, 0.85),
     ];
-    let inside = helm(&voice(d, &throat, &keys), d.range(1.1, 1.5), 0.45);
+    let roar = great(d, &throat, &keys, (0.75, 0.4), 0.85);
+    let inside = helm(&roar, d.range(1.1, 1.5), 0.45);
     let mut l = Layers::new();
     l.add(&inside, 0.1, 1.0);
     // The iron of it moving: a heavy step and the plate on it.
-    l.add(&slump(d, 75.0, 40.0, 0.1, 600.0, 0.8), 0.0, 0.22);
+    l.add(&slump(d, 75.0, 40.0, 0.1, 600.0, 0.8), 0.0, 0.3);
     let f = d.vary(150.0, 0.05);
     l.add(&clank(d, f, 0.7, 2200.0), 0.0, 0.45);
     thick(l, 2.2, 4500.0)
@@ -735,30 +803,59 @@ pub(super) fn tell_bloat(d: &mut Dice) -> Vec<f32> {
     darken(&l, 5000.0)
 }
 
+/// The brute's club going up: a breath hauled in, then a snarl forced out
+/// through the strain of it, at its worst as the blow comes.
 pub(super) fn tell_heavy(d: &mut Dice) -> Vec<f32> {
     let throat = brute_throat(d);
     let p = d.vary(1.0, 0.06);
     let k =
         |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
-    // A breath hauled in, then the strain of lifting, to a peak.
     let keys = [
-        k(0.0, 72.0, 0.0, 0.0, 0.9),
-        k(0.22, 72.0, 0.35, 0.0, 0.9),
-        k(0.32, 74.0, 0.3, 0.6, 0.95),
-        k(0.6, 84.0, 0.85, 1.0, 1.0),
-        k(0.68, 88.0, 1.0, 1.0, 1.05),
-        k(0.74, 86.0, 0.0, 0.9, 1.0),
+        k(0.0, 60.0, 0.0, 0.0, 0.9),
+        k(0.14, 60.0, 0.35, 0.0, 0.9),
+        k(0.24, 62.0, 0.35, 0.7, 0.9),
+        k(0.48, 72.0, 0.8, 1.0, 1.0),
+        k(0.7, 86.0, 1.0, 1.0, 1.2),
+        k(0.77, 84.0, 0.0, 0.9, 1.1),
     ];
     let mut l = Layers::new();
-    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    l.add(&great(d, &throat, &keys, (0.5, 0.55), 0.6), 0.0, 1.0);
     // Fur and straps drawn tight.
     let draw = chafe(d, 0.74, 170.0, &HIDE, |t| bump(t, 0.1, 0.62, 0.74));
-    l.add(&draw, 0.0, 0.3);
+    l.add(&draw, 0.0, 0.25);
     // The plate settling on the shoulder as the arm comes up.
     let f = d.vary(260.0, 0.08);
     let at = d.range(0.5, 0.58);
     l.add(&clank(d, f, 0.2, 2400.0), at, 0.2);
-    darken(&l, 5000.0)
+    thick(l, 1.9, 4500.0)
+}
+
+/// The Lord's greatsword going up: a boot planted, then a snarl shut in the
+/// helm that swells to the blow, and steel scraping up off the stone.
+pub(super) fn tell_lord(d: &mut Dice) -> Vec<f32> {
+    let throat = lord_throat(d);
+    let p = d.vary(1.0, 0.06);
+    let k =
+        |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
+    let keys = [
+        k(0.0, 46.0, 0.0, 0.3, 0.9),
+        k(0.15, 48.0, 0.3, 0.9, 0.9),
+        k(0.45, 56.0, 0.7, 1.0, 1.05),
+        k(0.64, 66.0, 1.0, 1.0, 1.3),
+        k(0.72, 64.0, 0.0, 0.9, 1.2),
+    ];
+    let snarl = great(d, &throat, &keys, (0.75, 0.35), 0.75);
+    let mut l = Layers::new();
+    l.add(&helm(&snarl, d.range(1.1, 1.5), 0.45), 0.0, 1.0);
+    // The blade dragged up off the stone and over it.
+    let steel = [(620.0, 7.0), (1150.0, 9.0), (1900.0, 10.0), (3100.0, 10.0)];
+    let blade = chafe(d, 0.6, 320.0, &steel, |t| bump(t, 0.05, 0.5, 0.6));
+    l.add(&blade, 0.06, 0.8);
+    // A boot set down first, with all that iron on it.
+    l.add(&slump(d, 82.0, 42.0, 0.05, 600.0, 0.8), 0.0, 0.75);
+    let f = d.vary(190.0, 0.08);
+    l.add(&clank(d, f, 0.25, 2400.0), d.range(0.3, 0.38), 0.3);
+    thick(l, 1.6, 4500.0)
 }
 
 // ----- enemies closing the distance ----------------------------------------------------
@@ -793,37 +890,37 @@ pub(super) fn brace_ghoul(d: &mut Dice) -> Vec<f32> {
     darken(&l, 6000.0)
 }
 
-/// The sub-boss gathering itself to charge: a roar out of its chest, the
-/// mouth thrown wide, rising and held; its plate shifting as it rears and
-/// a heel dragged back twice over the stone as it paws.
+/// The sub-boss gathering itself to charge: a roar out of the bottom of its
+/// chest, the mouth thrown wide, rising and held; its plate shifting as it
+/// rears and a heel dragged back twice over the stone as it paws.
 pub(super) fn brace_brute(d: &mut Dice) -> Vec<f32> {
     let mut throat = brute_throat(d);
-    throat.rough = d.range(0.7, 0.78);
+    throat.rough = d.range(0.58, 0.68);
     let p = d.vary(1.0, 0.06);
     let k =
         |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
     let keys = [
-        k(0.0, 60.0, 0.0, 0.3, 1.0),
-        k(0.12, 68.0, 0.75, 0.9, 1.2),
-        k(0.35, 90.0, 1.0, 1.0, 1.35),
-        k(0.65, 94.0, 1.0, 1.0, 1.35),
-        k(0.85, 80.0, 0.6, 0.9, 1.2),
-        k(1.0, 70.0, 0.0, 0.6, 1.0),
+        k(0.0, 62.0, 0.0, 0.3, 1.0),
+        k(0.1, 72.0, 0.7, 0.9, 1.2),
+        k(0.32, 98.0, 1.0, 1.0, 1.45),
+        k(0.78, 106.0, 1.0, 1.0, 1.55),
+        k(0.9, 92.0, 0.6, 0.95, 1.35),
+        k(1.0, 76.0, 0.0, 0.7, 1.1),
     ];
     let mut l = Layers::new();
-    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    l.add(&great(d, &throat, &keys, (0.5, 0.6), 0.6), 0.0, 1.0);
     let f = d.vary(220.0, 0.08);
     l.add(&clank(d, f, 0.3, 2200.0), 0.02, 0.15);
-    for at in [d.range(0.5, 0.56), d.range(0.78, 0.84)] {
+    for at in [d.range(0.4, 0.46), d.range(0.7, 0.76)] {
         let scrape = chafe(d, 0.16, 260.0, &HIDE, |t| ad(t, 0.01, 0.05));
         l.add(&scrape, at, 0.3);
-        l.add(&slump(d, 120.0, 60.0, 0.03, 900.0, 0.7), at, 0.08);
+        l.add(&slump(d, 120.0, 60.0, 0.03, 900.0, 0.7), at, 0.15);
     }
-    darken(&l, 5000.0)
+    thick(l, 2.0, 4800.0)
 }
 
-/// The boss gathering itself to lunge: a breath hauled in inside its helm,
-/// and over it the greatsword's steel scraping back along the stone as it
+/// The boss gathering itself to lunge: a breath hauled in inside its helm
+/// that turns to a growl, and over it the greatsword's steel scraping back along the stone as it
 /// is drawn low, ringing as it stops.
 pub(super) fn brace_lord(d: &mut Dice) -> Vec<f32> {
     let throat = lord_throat(d);
@@ -835,6 +932,15 @@ pub(super) fn brace_lord(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     let breath = helm(&voice(d, &throat, &keys), d.range(1.1, 1.5), 0.45);
     l.add(&breath, 0.0, 0.6);
+    // The growl under the steel, climbing with it.
+    let keys = [
+        key(0.0, 48.0, 0.0, 0.6, 0.9),
+        key(0.2, 52.0, 0.5, 1.0, 1.0),
+        key(0.5, 70.0, 1.0, 1.0, 1.35),
+        key(0.62, 66.0, 0.0, 0.9, 1.2),
+    ];
+    let growl = great(d, &throat, &keys, (0.75, 0.4), 0.8);
+    l.add(&helm(&growl, d.range(1.1, 1.5), 0.45), 0.0, 0.8);
     // Steel dragged: noise through a blade's modes, swelling as it is
     // drawn and stopping short.
     let (start, stop) = (d.range(0.06, 0.1), d.range(0.44, 0.5));
@@ -1109,22 +1215,23 @@ pub(super) fn burst_bloat(d: &mut Dice) -> Vec<f32> {
     darken(&l, 5500.0)
 }
 
+/// The brute brought down: one last roar that runs out of breath, all that
+/// weight and iron on the floor, and a rattle left going in its chest.
 pub(super) fn death_brute(d: &mut Dice) -> Vec<f32> {
     let throat = brute_throat(d);
     let p = d.vary(1.0, 0.07);
     let k =
         |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
-    // The last growl, dropping away.
     let keys = [
-        k(0.0, 70.0, 0.0, 0.8, 1.0),
-        k(0.04, 80.0, 1.0, 1.0, 1.2),
-        k(0.22, 78.0, 1.0, 1.0, 1.15),
-        k(0.4, 62.0, 0.65, 0.9, 1.0),
-        k(0.55, 50.0, 0.4, 0.7, 0.9),
-        k(0.8, 42.0, 0.0, 0.4, 0.85),
+        k(0.0, 72.0, 0.0, 0.8, 1.1),
+        k(0.05, 96.0, 1.0, 1.0, 1.4),
+        k(0.3, 92.0, 1.0, 1.0, 1.35),
+        k(0.55, 64.0, 0.75, 0.95, 1.05),
+        k(0.8, 50.0, 0.45, 0.8, 0.9),
+        k(1.05, 40.0, 0.0, 0.5, 0.8),
     ];
     let mut l = Layers::new();
-    l.add(&voice(d, &throat, &keys), 0.0, 0.8);
+    l.add(&great(d, &throat, &keys, (0.5, 0.6), 0.65), 0.0, 0.95);
     // All that weight hitting the floor, the plate under it.
     let fall = d.range(0.45, 0.55);
     l.add(&body_fall(d, 82.0, 0.1, 1300.0), fall, 0.95);
@@ -1138,14 +1245,15 @@ pub(super) fn death_brute(d: &mut Dice) -> Vec<f32> {
         fall + d.range(0.25, 0.35),
         0.3,
     );
-    // The air going out of it.
+    // The last of the growl, too slow by now to be a note.
     let out = [
-        key(0.0, 45.0, 0.0, 0.1, 0.85),
-        key(0.15, 45.0, 0.3, 0.1, 0.85),
-        key(0.7, 40.0, 0.0, 0.0, 0.8),
+        key(0.0, 40.0, 0.0, 0.5, 0.85),
+        key(0.2, 38.0, 0.6, 0.6, 0.9),
+        key(0.6, 31.0, 0.4, 0.5, 0.85),
+        key(1.1, 25.0, 0.0, 0.2, 0.8),
     ];
-    l.add(&voice(d, &throat, &out), fall + 0.3, 0.2);
-    thick(l, 1.2, 5000.0)
+    l.add(&voice(d, &throat, &out), fall + 0.4, 0.3);
+    thick(l, 1.8, 4500.0)
 }
 
 pub(super) fn death_lord(d: &mut Dice) -> Vec<f32> {
@@ -1153,17 +1261,18 @@ pub(super) fn death_lord(d: &mut Dice) -> Vec<f32> {
     let p = d.vary(1.0, 0.05);
     let k =
         |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| key(at, hz * p, loud, voiced, mouth);
-    // A last breath in the helm, sinking.
+    // A last roar in the helm, sinking.
     let keys = [
-        k(0.0, 52.0, 0.0, 0.6, 1.0),
-        k(0.06, 50.0, 1.0, 1.0, 1.05),
-        k(0.5, 44.0, 0.7, 0.8, 1.0),
-        k(0.9, 38.0, 0.3, 0.5, 0.9),
-        k(1.2, 34.0, 0.0, 0.2, 0.85),
+        k(0.0, 56.0, 0.0, 0.8, 1.1),
+        k(0.08, 66.0, 1.0, 1.0, 1.35),
+        k(0.45, 60.0, 0.95, 1.0, 1.25),
+        k(0.85, 44.0, 0.6, 0.85, 1.0),
+        k(1.35, 34.0, 0.0, 0.3, 0.85),
     ];
     let ring = d.range(1.1, 1.5);
     let mut l = Layers::new();
-    l.add(&helm(&voice(d, &throat, &keys), ring, 0.45), 0.0, 0.8);
+    let roar = great(d, &throat, &keys, (0.75, 0.4), 0.7);
+    l.add(&helm(&roar, ring, 0.45), 0.0, 1.0);
     // The knees giving.
     let knees = d.range(0.5, 0.65);
     l.add(&slump(d, 90.0, 40.0, 0.1, 700.0, 0.8), knees, 0.6);
@@ -1377,8 +1486,6 @@ pub(super) fn idle_ghoul(d: &mut Dice) -> Vec<f32> {
     darken(&l, 4500.0)
 }
 
-/// A brute or a lord at rest: a long breath through the helm, slow and
-/// heavy, and its plate easing as the chest falls.
 pub(super) fn idle_bloat(d: &mut Dice) -> Vec<f32> {
     let throat = bloat_throat(d);
     let p = d.vary(1.0, 0.08);
@@ -1400,28 +1507,56 @@ pub(super) fn idle_bloat(d: &mut Dice) -> Vec<f32> {
     darken(&l, 4500.0)
 }
 
+/// A brute at rest: a long breath drawn slowly in, held, and let go as a
+/// growl that is meant for nobody yet, its plate easing as the chest falls.
 pub(super) fn idle_brute(d: &mut Dice) -> Vec<f32> {
     let throat = brute_throat(d);
+    let p = d.vary(1.0, 0.06);
+    let s = d.vary(1.0, 0.08);
+    let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
+        key(at * s, hz * p, loud, voiced, mouth)
+    };
+    let keys = [
+        k(0.0, 50.0, 0.0, 0.0, 0.8),
+        k(0.45, 50.0, 0.4, 0.05, 0.85),
+        k(0.75, 50.0, 0.06, 0.1, 0.85),
+        k(0.95, 50.0, 0.1, 0.6, 0.85),
+        k(1.3, 54.0, 1.0, 0.9, 0.95),
+        k(1.8, 50.0, 0.8, 0.9, 0.9),
+        k(2.4, 42.0, 0.0, 0.5, 0.8),
+    ];
+    let low = great(d, &throat, &keys, (0.75, 0.3), 0.6);
+    let mut l = Layers::new();
+    l.add(&helm(&low, d.range(1.0, 1.4), 0.4), 0.0, 1.0);
+    let f = d.vary(230.0, 0.08);
+    let at = d.range(1.6, 2.0) * s;
+    l.add(&clank(d, f, 0.25, 2000.0), at, 0.12);
+    thick(l, 1.6, 3800.0)
+}
+
+/// The Lord at rest: a breath drawn slowly through the helm, and let out
+/// with a growl lying at the bottom of it.
+pub(super) fn idle_lord(d: &mut Dice) -> Vec<f32> {
+    let throat = lord_throat(d);
     let p = d.vary(1.0, 0.06);
     let s = d.vary(1.0, 0.1);
     let k = |at: f32, hz: f32, loud: f32, voiced: f32, mouth: f32| {
         key(at * s, hz * p, loud, voiced, mouth)
     };
     let keys = [
-        k(0.0, 56.0, 0.0, 0.0, 0.9),
-        k(0.45, 56.0, 0.55, 0.0, 0.9),
-        k(0.8, 56.0, 0.15, 0.0, 0.9),
-        k(1.0, 58.0, 0.6, 0.25, 0.95),
-        k(1.4, 60.0, 1.0, 0.5, 1.0),
-        k(1.9, 54.0, 0.45, 0.3, 0.95),
-        k(2.3, 50.0, 0.0, 0.1, 0.9),
+        k(0.0, 40.0, 0.0, 0.0, 0.9),
+        k(0.6, 40.0, 0.35, 0.0, 0.95),
+        k(1.0, 40.0, 0.05, 0.1, 0.9),
+        k(1.3, 42.0, 0.7, 0.8, 0.95),
+        k(1.9, 44.0, 1.0, 0.95, 1.0),
+        k(2.5, 38.0, 0.5, 0.8, 0.9),
+        k(3.0, 34.0, 0.0, 0.4, 0.85),
     ];
-    let inside = helm(&voice(d, &throat, &keys), d.range(1.0, 1.4), 0.4);
+    let growl = great(d, &throat, &keys, (0.75, 0.4), 0.6);
     let mut l = Layers::new();
-    l.add(&inside, 0.0, 1.0);
-    let f = d.vary(230.0, 0.08);
-    let at = d.range(1.5, 1.9) * s;
-    l.add(&clank(d, f, 0.25, 2000.0), at, 0.12);
+    l.add(&helm(&growl, d.range(1.1, 1.5), 0.45), 0.0, 1.0);
+    let f = d.vary(170.0, 0.08);
+    l.add(&clank(d, f, 0.3, 2000.0), d.range(2.0, 2.4) * s, 0.12);
     darken(&l, 4000.0)
 }
 
@@ -2645,7 +2780,7 @@ mod tests {
         let (brace, tell) = (mean(SoundId::BraceBrute), mean(SoundId::TellHeavy));
         assert!(brace.seconds > tell.seconds + 0.15, "{brace:?} {tell:?}");
         // The lord's is steel over a breath: brighter than its voice ever is.
-        let (brace, tell) = (mean(SoundId::BraceLord), mean(SoundId::TellHeavy));
+        let (brace, tell) = (mean(SoundId::BraceLord), mean(SoundId::TellLord));
         assert!(brace.centroid > tell.centroid * 1.3, "{brace:?} {tell:?}");
     }
 

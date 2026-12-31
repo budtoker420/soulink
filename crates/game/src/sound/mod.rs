@@ -462,23 +462,24 @@ pub fn tier(id: SoundId) -> f32 {
         PickUp | Deny | BowDraw | Fizzle => -6.0,
         SwingLight | SwingHeavy | Miss | Cast | BowRelease | BoltRelease | Thump => -4.0,
         WoodKnock => -4.0,
-        TellSkeleton | TellGhoul | TellHeavy | ArrowWall | Drink | Stairs | ChestOpen => -3.0,
+        TellSkeleton | TellGhoul | ArrowWall | Drink | Stairs | ChestOpen => -3.0,
         TellBloat => -3.0,
         HitBone | HitFlesh | HitArmour | Block | Parry => 0.0,
         ArrowImpact => 0.3,
         WoodSmash | ClaySmash => 0.0,
-        NoticeSkeleton | NoticeGhoul | NoticeBrute | DeathSkeleton | DeathGhoul => 0.0,
+        NoticeSkeleton | NoticeGhoul | DeathSkeleton | DeathGhoul => 0.0,
         NoticeBloat => 0.0,
         // A warning to get clear, and what it warned of.
         SwellBloat => 2.0,
         BurstBloat => 4.0,
-        // The deeper bosses: the sub-bosses notice as the brute does and
-        // the bosses as the lord does; all of them die as big.
-        TellGuardian => -3.0,
-        NoticeGuardian | NoticeBroodmother => 0.0,
-        NoticeAbbot | NoticeTroll => 4.0,
+        // A sub-boss seeing the player is heard over anything ordinary doing
+        // so, and a boss over that; all of them die as big. Even what they
+        // do before a plain blow is a step over what lesser things do.
+        TellHeavy | TellGuardian | TellLord | TellAbbot | TellBroodmother | TellTroll => -2.0,
+        NoticeBrute | NoticeGuardian | NoticeBroodmother => 3.0,
+        NoticeLord | NoticeAbbot | NoticeTroll => 5.0,
         DeathGuardian | DeathAbbot | DeathBroodmother | DeathTroll => 4.0,
-        IdleAbbot => -6.0 + ambience::LEVEL,
+        IdleAbbot | IdleLord | IdleBroodmother | IdleTroll => -4.0 + ambience::LEVEL,
         // What they work up to is told as a charge is, over any tell, and a
         // roar a step higher, as the brute's is.
         HeaveGuardian | GatherAbbot | TollAbbot | CallBrood | BraceBroodmother | HeaveTroll => 2.0,
@@ -488,7 +489,7 @@ pub fn tier(id: SoundId) -> f32 {
         Slam => 4.0,
         BonesRise => 0.0,
         PlayerHurt | SecretDoor | LevelUp => 0.0,
-        NoticeLord | DeathBrute | DeathLord | PlayerDeath | BoltBurst => 4.0,
+        DeathBrute | DeathLord | PlayerDeath | BoltBurst => 4.0,
         // Over the best the player can do to them.
         GuardBreak => 5.0,
         Scrabble => -4.0,
@@ -816,6 +817,13 @@ fn is_voice(id: SoundId) -> bool {
             | HurtSpider
             | HurtImp
             | HurtGaoler
+            | TellLord
+            | IdleLord
+            | TellAbbot
+            | TellBroodmother
+            | IdleBroodmother
+            | TellTroll
+            | IdleTroll
     )
 }
 

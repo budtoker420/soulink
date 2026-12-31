@@ -2750,6 +2750,17 @@ once, and leaves the character stronger for some minutes after.
   bell and opens into a chord with a shimmer over it. `--sounds` writes
   each. Everything in these four has been measured and tested but not yet
   listened to by anyone.
+- **A boss is heard to be one.** Whatever has a throat among the bosses and
+  sub-bosses speaks with more than one: a second a hair off the first, and
+  another far down in the chest, the whole of it fluttering some fifty times
+  a second where it is loudest, which an ear takes for a threat. They draw
+  breath, open slowly and hold, all but the Broodmother, who screeches at
+  once. The Guardian has no throat and is all mass and grinding stone; the
+  Abbot is a choir of the dead and never roars. A
+  sub-boss seeing the player is 3 dB over anything ordinary doing the same
+  and a boss 5, and what they do before a plain blow is 1 dB over any lesser
+  tell. No cry, tell or mutter of theirs is shared with a lesser enemy.
+  These sounds have been measured and tested but not yet listened to.
 - **Enemies show and sound what they are about to do.** Before a blow an
   enemy draws back, its weapon or claws raised high, with a tell in its own
   voice. Gathering itself to charge (section 4.4) it does the opposite: it
@@ -2763,8 +2774,8 @@ once, and leaves the character stronger for some minutes after.
   prey, then lunges with the blade thrust out level. The brace is heard
   above any tell, so a player looking elsewhere knows what is coming: the
   ghoul's hiss rising into a shriek, the sub-boss's roar, the boss's breath
-  drawn in its helm under steel scraping on stone. Setting off is a rush of
-  air and feet, a wall that stops a charge a body slammed into stone, and a
+  drawn in its helm and turning to a growl under steel scraping on stone.
+  Setting off is a rush of air and feet, a wall that stops a charge a body slammed into stone, and a
   ghoul springing aside from a shot a scrabble of claws. An enemy running
   down a player who stands off strides longer, pumps its arms and leans
   into it; the ghoul's lope is already its run. A boss that lets the player

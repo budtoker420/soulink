@@ -80,16 +80,17 @@ pub(super) fn hurt_ghoul(d: &mut Dice) -> Vec<f32> {
     thick(l, 1.9, 6000.0)
 }
 
-/// A brute hurt: a grunt punched out of its chest, and its plate jolted.
+/// A brute hurt: a bark of rage punched out of its chest, and its plate
+/// jolted.
 pub(super) fn hurt_brute(d: &mut Dice) -> Vec<f32> {
     let throat = tight(brute_throat(d));
-    let keys = pain(d, 74.0, 0.48, 1.28, 1.25);
+    let keys = pain(d, 80.0, 0.55, 1.28, 1.4);
     let mut l = Layers::new();
-    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    l.add(&great(d, &throat, &keys, (0.75, 0.35), 0.75), 0.0, 1.0);
     l.add(&slump(d, 95.0, 55.0, 0.05, 500.0, 0.5), 0.0, 0.35);
     let f = d.vary(260.0, 0.1);
     l.add(&clank(d, f, 0.16, 3400.0), d.range(0.0, 0.03), 0.25);
-    thick(l, 2.4, 5500.0)
+    thick(l, 2.6, 5000.0)
 }
 
 /// A lord hurt: more anger than pain, a low bark shut inside the helm.
@@ -100,7 +101,8 @@ pub(super) fn hurt_lord(d: &mut Dice) -> Vec<f32> {
     });
     let keys = pain(d, 58.0, 0.55, 1.3, 1.3);
     let mut l = Layers::new();
-    let inside = helm(&voice(d, &throat, &keys), d.range(1.1, 1.5), 0.45);
+    let bark = great(d, &throat, &keys, (0.75, 0.4), 0.7);
+    let inside = helm(&bark, d.range(1.1, 1.5), 0.45);
     l.add(&inside, 0.0, 1.0);
     let f = d.vary(170.0, 0.08);
     l.add(&clank(d, f, 0.3, 3000.0), d.range(0.0, 0.02), 0.35);
@@ -129,33 +131,29 @@ pub(super) fn hurt_rat(d: &mut Dice) -> Vec<f32> {
 }
 
 /// A Tomb Guardian struck: no cry in it. The slabs of it jar on each other,
-/// and dust and chips come down.
+/// the whole weight of it groans, and dust and chips come down.
 pub(super) fn hurt_guardian(d: &mut Dice) -> Vec<f32> {
     let mut l = Layers::new();
     l.add(&snap(d, 0.002, 1500.0, 7000.0), 0.0, 0.35);
-    l.add(&block_down(d, 210.0, 0.8), 0.0, 1.0);
-    let long = d.range(0.26, 0.36);
-    let pitch = d.vary(620.0, 0.12);
-    let jar = grind(
-        d,
-        long,
-        |_| pitch,
-        (58.0, 26.0),
-        |t| ad(t, 0.015, 0.3 * long),
-    );
-    l.add(&jar, 0.015, 0.8);
+    l.add(&block_down(d, 170.0, 0.7), 0.0, 1.0);
+    let long = d.range(0.42, 0.52);
+    let pitch = d.vary(480.0, 0.12);
+    let jarred = |t: f32| ad(t, 0.015, 0.35 * long) * ((long - t) / 0.1).clamp(0.0, 1.0);
+    let jar = grind(d, long, |_| pitch, (58.0, 26.0), jarred);
+    l.add(&jar, 0.015, 0.5);
+    l.add(&burden(d, long, (46.0, 28.0), jarred), 0.015, 1.0);
     let chips = grains(d, 0.35, 60.0, (900.0, 4200.0), 0.004, |t| {
         (1.0 - t / 0.35).powi(2)
     });
-    l.add(&chips, 0.05, 0.3);
+    l.add(&chips, 0.05, 0.2);
     pebbles(d, &mut l, 3, 0.1, 0.45, 0.2);
     thick(l, 2.2, 6000.0)
 }
 
-/// A Bone Abbot hurt: its chant knocked off the note, both voices of it,
+/// A Bone Abbot hurt: its chant knocked off the note, every voice of it,
 /// and its bones shaken.
 pub(super) fn hurt_abbot(d: &mut Dice) -> Vec<f32> {
-    let keys = pain(d, 128.0, 0.5, 1.3, 1.35);
+    let keys = pain(d, 88.0, 0.56, 1.25, 1.35);
     let mut l = Layers::new();
     l.add(&chant(d, &keys), 0.0, 1.0);
     for _ in 0..d.int(3, 5) {
@@ -163,17 +161,15 @@ pub(super) fn hurt_abbot(d: &mut Dice) -> Vec<f32> {
         let f = d.range(800.0, 2200.0);
         l.add(&tick(d, f, 0.03), 0.02 + 0.25 * u, 0.35 * (1.0 - 0.6 * u));
     }
-    thick(l, 1.5, 5500.0)
+    thick(l, 1.8, 5500.0)
 }
 
-/// A Broodmother hurt: a short ragged screech, with her belly under it.
+/// A Broodmother hurt: a short torn screech, with her belly under it.
 pub(super) fn hurt_broodmother(d: &mut Dice) -> Vec<f32> {
-    let throat = tight(brood_throat(d));
-    let keys = pain(d, 330.0, 0.45, 1.25, 1.25);
+    let keys = pain(d, 215.0, 0.5, 1.3, 1.25);
     let mut l = Layers::new();
-    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
-    l.add(&belly(d, &keys, 0.26), 0.0, 0.6);
-    thick(l, 1.5, 6000.0)
+    l.add(&screech(d, &keys, 0.5, 0.9), 0.0, 1.0);
+    thick(l, 1.3, 5500.0)
 }
 
 /// A Cave Troll hurt: a bellow jolted out of the depth of it. The longest
@@ -182,7 +178,7 @@ pub(super) fn hurt_troll(d: &mut Dice) -> Vec<f32> {
     let throat = tight(troll_throat(d));
     let keys = pain(d, 58.0, 0.85, 1.3, 1.5);
     let mut l = Layers::new();
-    l.add(&voice(d, &throat, &keys), 0.0, 1.0);
+    l.add(&great(d, &throat, &keys, (0.67, 0.3), 0.7), 0.0, 1.0);
     l.add(&chest(d, 0.7, 0.1), 0.0, 0.3);
     thick(l, 2.0, 4500.0)
 }

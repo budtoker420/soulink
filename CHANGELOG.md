@@ -10,6 +10,18 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 31 December 2026
 
+#### Sound
+
+- **Bosses and sub-bosses sound like something to be afraid of.** Their voices
+  have a chest under them, a growl that grates and a tear at the top of a roar,
+  and they are held for longer. The Broodmother no longer whistles, the Abbot's
+  chant grinds where it used to sing, and the Guardian wakes like a tomb.
+- **They have voices of their own throughout.** The Abbot drew back with a
+  skeleton's rattle, the Broodmother with a bloat's gurgle, and the Troll slept
+  like a bloat. The Lord and the Troll no longer share the Brute's grunt.
+- **You hear them see you**: a sub-boss 3 dB over anything ordinary, where it
+  was no louder than a ghoul, and a boss 5 dB over, up from 4.
+
 #### Gear
 
 - **Thorns is cut** to 5 to 10% of the blow a piece, from 40 to 80%, and to 20%

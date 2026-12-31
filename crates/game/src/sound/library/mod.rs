@@ -546,10 +546,24 @@ pub enum SoundId {
     WornLeather,
     /// The player's own heart, when there is little life left.
     Heartbeat,
+    /// A lord drawing back to strike.
+    TellLord,
+    /// A lord at rest, breathing in its helm.
+    IdleLord,
+    /// A Bone Abbot drawing back its crozier.
+    TellAbbot,
+    /// A Broodmother rearing back to bite.
+    TellBroodmother,
+    /// A Broodmother with nothing to chase.
+    IdleBroodmother,
+    /// A Cave Troll raising a fist.
+    TellTroll,
+    /// A Cave Troll asleep on its feet.
+    IdleTroll,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 240] = [
+    pub const ALL: [SoundId; 247] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -790,6 +804,13 @@ impl SoundId {
         SoundId::WornMail,
         SoundId::WornLeather,
         SoundId::Heartbeat,
+        SoundId::TellLord,
+        SoundId::IdleLord,
+        SoundId::TellAbbot,
+        SoundId::TellBroodmother,
+        SoundId::IdleBroodmother,
+        SoundId::TellTroll,
+        SoundId::IdleTroll,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -1040,6 +1061,13 @@ impl SoundId {
             SoundId::WornMail => "worn_mail",
             SoundId::WornLeather => "worn_leather",
             SoundId::Heartbeat => "heartbeat",
+            SoundId::TellLord => "tell_lord",
+            SoundId::IdleLord => "idle_lord",
+            SoundId::TellAbbot => "tell_abbot",
+            SoundId::TellBroodmother => "tell_broodmother",
+            SoundId::IdleBroodmother => "idle_broodmother",
+            SoundId::TellTroll => "tell_troll",
+            SoundId::IdleTroll => "idle_troll",
         }
     }
 
@@ -1340,6 +1368,13 @@ impl SoundId {
             SoundId::WornMail => ground::worn_mail(d),
             SoundId::WornLeather => ground::worn_leather(d),
             SoundId::Heartbeat => ground::heartbeat(d),
+            SoundId::TellLord => tell_lord(d),
+            SoundId::IdleLord => idle_lord(d),
+            SoundId::TellAbbot => tell_abbot(d),
+            SoundId::TellBroodmother => tell_broodmother(d),
+            SoundId::IdleBroodmother => idle_broodmother(d),
+            SoundId::TellTroll => tell_troll(d),
+            SoundId::IdleTroll => idle_troll(d),
         };
         finish(raw, self.level())
     }
