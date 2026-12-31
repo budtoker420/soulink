@@ -6,7 +6,7 @@
 //! carries, which is brown noise and things cracking in it and never a hiss,
 //! and over it the leather of the wings.
 
-use super::{bosses::*, creatures::*, hurts::pain, materials::*, *};
+use super::{bosses::*, creatures::*, hurts::pain, materials::*};
 use crate::sound::dsp::*;
 
 /// The bottom of its throat: a bellow down a long pipe.
@@ -345,6 +345,7 @@ pub(super) fn call_drake(d: &mut Dice) -> Vec<f32> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::*;
     use super::*;
 
     fn energy(xs: &[f32]) -> f32 {
