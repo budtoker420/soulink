@@ -807,7 +807,8 @@ pub enum Mind {
     Performing { feat: Feat, t: f32 },
     /// Its poise broken or its blow parried: reeling, open to harder blows,
     /// until `t` reaches `length`. Then its poise is whole again and it
-    /// goes back to the chase.
+    /// goes back to the chase. While the player wears Cruel, `t` runs the
+    /// slower for it, but not in a sub-boss or a boss.
     Staggered { t: f32, length: f32 },
     /// Its hook is out (see [`Hook`] and [`Enemy::chain`]), flying or
     /// hauling the player in; `t` is how long it has been.
@@ -4075,8 +4076,8 @@ pub(crate) enum Hit {
 /// that is beyond harm (see [`Enemy::is_beyond_harm`]) is beyond that too.
 ///
 /// The enchants' shares of damage add together: Cruel's against the
-/// staggered, Ambush's against one that has not noticed the player,
-/// Giant-slayer's against big game (an elite, a sub-boss or a boss),
+/// staggered (who reel for longer too, see [`Mind::Staggered`]), Ambush's
+/// against one that has not noticed the player, Giant-slayer's against big game (an elite, a sub-boss or a boss),
 /// Berserk's as health falls, Defiant's while a Ward holds, and for a swing
 /// Steady's and, in a parry's wake, Riposte's (a shot took Steady's as it was
 /// loosed, and cannot answer a parry). Magic on hit is added to a swing or a
@@ -6885,7 +6886,12 @@ impl Combat {
                     e.mind = Mind::Hauling { t };
                 }
                 Mind::Staggered { t, length } => {
-                    let t = t + dt;
+                    let cruel = if e.kind.is_boss_tier() {
+                        0.0
+                    } else {
+                        fighter.gear.cruel
+                    };
+                    let t = t + dt / (1.0 + cruel);
                     e.mind = if t >= length {
                         e.poise = e.stats.poise;
                         // It finds its feet before it thinks of charging.
@@ -8489,6 +8495,27 @@ mod tests {
             run(&mut c, &g, &mut player, NORTH, false, 0.1);
             assert_eq!(c.enemies[0].mind, Mind::Chasing, "{kind:?}");
             assert_eq!(c.enemies[0].poise, poise, "{kind:?} poise not restored");
+        }
+    }
+
+    #[test]
+    fn cruel_keeps_all_but_the_great_reeling_for_its_share_longer() {
+        let g = open_room();
+        for (kind, elite, times) in [
+            (EnemyKind::Skeleton, false, 1.5),
+            (EnemyKind::Skeleton, true, 1.5),
+            (EnemyKind::Brute, false, 1.0),
+            (EnemyKind::Lord, false, 1.0),
+        ] {
+            let mut c = target(kind, elite, Vec2::new(5.5, 3.0));
+            c.fighter.gear.cruel = 0.5;
+            hit(&mut c, &g, blow(1000.0));
+            let length = c.enemies[0].stagger_time() * times;
+            let mut player = FAR;
+            run(&mut c, &g, &mut player, NORTH, false, length - 0.05);
+            assert!(c.enemies[0].is_staggered(), "{kind:?} recovered early");
+            run(&mut c, &g, &mut player, NORTH, false, 0.1);
+            assert!(!c.enemies[0].is_staggered(), "{kind:?} reels on");
         }
     }
 

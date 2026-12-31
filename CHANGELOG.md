@@ -48,6 +48,9 @@ figures quoted are the ones in force when that day's work landed; the spec
   stamina a kill, up from 8 to 15, and Practised sharpens the blow after a skill
   by 30 to 60%, up from 15 to 30%. Stamina recovery goes to 10 to 16% a piece,
   from 6 to 10%, and all attributes to 2 to 4 points, from 1 to 3.
+- **Cruel holds them there**: a staggered enemy reels for longer by the same
+  share as the damage it adds, 15 to 30% a piece. Sub-bosses and bosses shrug
+  that part off.
 
 #### Consumables
 

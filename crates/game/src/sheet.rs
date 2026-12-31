@@ -2213,7 +2213,10 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         if gear.cruel > 0.0 {
             some(
                 Enchant::Cruel,
-                format!("{} to the staggered", share(1.0 + gear.cruel)),
+                format!(
+                    "{} to the staggered, who reel longer",
+                    share(1.0 + gear.cruel)
+                ),
             );
         }
         if gear.rending > 0.0 {

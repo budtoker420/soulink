@@ -1711,7 +1711,7 @@ once, and leaves the character stronger for some minutes after.
     | Enchant | What it does | One piece | Cap |
     |---|---|---|---|
     | Leeching | That share of the health a blow takes comes back as health; half as much from arrows, bolts and blasts. It adds to Bloodinfused's (section 4.6). | 3 to 8% | 15% |
-    | Cruel | That share more damage to a staggered enemy. | 15 to 30% | 50% |
+    | Cruel | That share more damage to a staggered enemy, which also reels for that share longer, whatever staggered it. Sub-bosses and bosses reel no longer than ever. | 15 to 30% | 50% |
     | Flurry | Each blow that lands on an enemy adds one to a count, up to five; a swing is one hit however many enemies it reaches. Each count quickens windup and recovery by the power's percent, casting included, and the counts add: five counts of 5% are 25%. A swing that hits nothing, or a shot spent on nothing, clears it, and it lapses 2.5 s after the last hit. A swing or shot that only breaks a barrel, a crate or an urn neither adds to the count nor clears it, and nor does a staff's bolt spent on a wall whose blast still catches an enemy. | 3 to 5% a count | 6% |
     | Ambush | That share more damage to an enemy that has not noticed the player. | 40 to 70% | 100% |
     | Giant-slayer | That share more damage to elites, sub-bosses and bosses. | 8 to 15% | 25% |

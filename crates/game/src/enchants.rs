@@ -245,7 +245,7 @@ impl Enchant {
                 range: (15, 30),
                 cap: 50,
                 unsuited: &[],
-                describe: |p| format!("{p}% more damage to the staggered"),
+                describe: |p| format!("+{p}% to the staggered, who reel longer"),
             },
             Self::Flurry => &EnchantDef {
                 name: "Flurry",
@@ -748,7 +748,8 @@ pub struct Gear {
     pub runed: f32,
     /// The impact of modifiers: the share of it added.
     pub sunder: f32,
-    /// Cruel: the share of damage added against a staggered enemy.
+    /// Cruel: the share of damage added against a staggered enemy, and the
+    /// share longer that all but a sub-boss or a boss reel.
     pub cruel: f32,
     /// Flurry: the share of attack speed each hit in a row adds.
     pub flurry: f32,
