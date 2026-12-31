@@ -30,6 +30,7 @@ use dungeon::Floor;
 use engine::glam::Vec2;
 
 use super::{SaveId, Summary, Where};
+use crate::altars::Bargain;
 use crate::enchants::{Enchant, Enchantment};
 use crate::items::{
     Attributes, BACKPACK_SIZE, BELT_SIZE, BackKind, Character, Class, Consumable, Inventory, Item,
@@ -96,6 +97,10 @@ pub struct FloorState {
     pub doors_opened: Vec<(u32, u32)>,
     /// The plates of the traps the player knows of.
     pub traps_known: Vec<(u32, u32)>,
+    /// For each of the floor's altars, in order, whether it is spent. `None`
+    /// from a file written before there were any: that floor has none, so
+    /// that nothing stands where something was left.
+    pub altars_spent: Option<Vec<bool>>,
     /// The open portal: where it stands and the way it faces.
     pub portal: Option<(Vec2, f32)>,
     /// Whether that portal is one a waystone called up, and not one a
@@ -341,6 +346,11 @@ fn bits_text(bits: &[bool]) -> String {
 
 /// Writes the lines that tell of a floor of the dungeon, each through
 /// `line` as a key and its value.
+/// A row of yes and no: "0110".
+fn marks(all: &[bool]) -> String {
+    all.iter().map(|&yes| if yes { '1' } else { '0' }).collect()
+}
+
 fn floor_lines(f: &FloorState, line: &mut impl FnMut(&str, String)) {
     line("floor", format!("{:016x}", f.fingerprint));
     for e in &f.enemies {
@@ -373,12 +383,7 @@ fn floor_lines(f: &FloorState, line: &mut impl FnMut(&str, String)) {
     for loot_seed in &f.returning {
         line("returning", format!("{loot_seed:016x}"));
     }
-    let chests: String = f
-        .chests_open
-        .iter()
-        .map(|&open| if open { '1' } else { '0' })
-        .collect();
-    line("chests", chests);
+    line("chests", marks(&f.chests_open));
     let props: Vec<String> = f.props.iter().map(u8::to_string).collect();
     line("props", props.join(" "));
     for (item, pos) in &f.ground {
@@ -398,6 +403,10 @@ fn floor_lines(f: &FloorState, line: &mut impl FnMut(&str, String)) {
     // What a plate is doing is not told: every trap comes back armed.
     for (x, y) in &f.traps_known {
         line("trap", format!("{x} {y}"));
+    }
+    // Since altars came in, and of a floor without one too.
+    if let Some(spent) = &f.altars_spent {
+        line("altars", marks(spent));
     }
     if let Some((pos, yaw)) = f.portal {
         // A last word since waystones came in, on the portals they call
@@ -510,6 +519,10 @@ impl Save {
                     rests.left(rest::Kind::Long)
                 ),
             );
+        }
+        // Written since there were altars, and only of what still lasts.
+        for bargain in &ch.bargains {
+            line("bargain", bargain.def().key.to_string());
         }
         for (place, item) in ch.inventory.items() {
             let (key, cell) = match place {
@@ -1061,6 +1074,14 @@ impl Save {
             ch.rests = Rests::restored(short_on.unwrap_or(0), long_in.unwrap_or(0), left);
         }
 
+        // Read since there were altars; a file from before has no such line.
+        ch.bargains = lines
+            .all("bargain")
+            .map(|key| {
+                Bargain::from_key(key).ok_or_else(|| format!("bargain: no such one as {key:?}"))
+            })
+            .collect::<Result<_, _>>()?;
+
         let mut pos = Words::of("pos", lines.one("pos")?);
         let at = pos.point()?;
         pos.end()?;
@@ -1216,15 +1237,19 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
         w.end()?;
     }
 
-    let chests_open = lines
-        .one("chests")?
-        .chars()
-        .map(|c| match c {
+    let marks = |key: &str, text: &str, not: &str| {
+        let mark = |c| match c {
             '0' => Ok(false),
             '1' => Ok(true),
-            other => Err(format!("chests: {other:?} is neither open nor shut")),
-        })
-        .collect::<Result<_, _>>()?;
+            other => Err(format!("{key}: {other:?} is neither {not}")),
+        };
+        text.chars().map(mark).collect::<Result<Vec<bool>, _>>()
+    };
+    let chests_open = marks("chests", lines.one("chests")?, "open nor shut")?;
+    let altars_spent = lines
+        .opt("altars")
+        .map(|text| marks("altars", text, "spent nor whole"))
+        .transpose()?;
 
     let props = lines
         .one("props")?
@@ -1315,6 +1340,7 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
         doors_found,
         doors_opened,
         traps_known,
+        altars_spent,
         portal,
         called,
         deeds: lines.num("deeds")?,
@@ -1404,6 +1430,7 @@ pub(crate) mod tests {
                 doors_found: vec![(3, 4), (11, 2)],
                 doors_opened: vec![(7, 1), (2, 12)],
                 traps_known: vec![(5, 9), (14, 3)],
+                altars_spent: Some(vec![true]),
                 portal: Some((Vec2::new(9.5, 9.5), 3.0)),
                 called: false,
                 deeds: 2,
@@ -1850,6 +1877,36 @@ pub(crate) mod tests {
         for bad in ["", "5", "5 9 1", "-5 9", "a b"] {
             let text = told.replace("trap = 5 9", &format!("trap = {bad}"));
             assert!(Save::parse(&text).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn bargains_and_spent_altars_come_back_and_a_save_from_before_has_neither() {
+        let mut save = sample(Class::Monk);
+        save.character.bargains = vec![Bargain::Mark, Bargain::Flesh];
+        let told = save.to_text();
+        assert!(
+            told.contains("\nbargain = mark\nbargain = flesh\n"),
+            "{told}"
+        );
+        assert!(told.contains("\naltars = 1\n"), "{told}");
+        let back = Save::parse(&told).unwrap();
+        assert_eq!(back.character.bargains, save.character.bargains);
+        assert_eq!(back.spot, save.spot);
+        let old = told
+            .replace("bargain = mark\nbargain = flesh\n", "")
+            .replace("altars = 1\n", "");
+        let back = Save::parse(&old).unwrap();
+        assert!(back.character.bargains.is_empty());
+        let Spot::Floor(floor) = back.spot else {
+            unreachable!()
+        };
+        assert_eq!(floor.altars_spent, None);
+        for (good, bad) in [
+            ("bargain = mark", "bargain = soul"),
+            ("altars = 1", "altars = 2"),
+        ] {
+            assert!(Save::parse(&told.replace(good, bad)).is_err(), "{bad}");
         }
     }
 

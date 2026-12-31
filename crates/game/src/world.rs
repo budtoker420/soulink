@@ -716,6 +716,8 @@ impl World {
         fighter.weapon = crate::derived::weapon(&self.character);
         fighter.block_share = crate::derived::block_share(&self.character);
         fighter.armour = self.character.inventory.armour() as f32;
+        fighter.healing = boons.healing;
+        fighter.harm = boons.harm;
         fighter.life_steal = crate::traits::life_steal(&self.character);
         fighter.big_game = crate::traits::big_game(&self.character);
         fighter.raises = crate::traits::raising(&self.character);
@@ -1501,10 +1503,11 @@ impl World {
                     let travel = std::mem::take(&mut self.travel);
                     // Down the stairs or through a boss's portal, the floor
                     // is done with.
-                    if matches!(travel, Travel::Stairs | Travel::ToTown)
-                        && crate::traits::on_floor(&mut self.character)
-                    {
-                        self.apply_gear();
+                    if matches!(travel, Travel::Stairs | Travel::ToTown) {
+                        let ended = crate::altars::on_floor(&mut self.character);
+                        if crate::traits::on_floor(&mut self.character) || ended {
+                            self.apply_gear();
+                        }
                     }
                     match travel {
                         Travel::Stairs => self.descend(),

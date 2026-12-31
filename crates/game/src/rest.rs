@@ -457,8 +457,8 @@ impl World {
         self.character.rests.take(kind, self.run.depth);
         self.apply_gear();
         let fighter = &mut self.combat.fighter;
-        fighter.health =
-            (fighter.health + def.recovers * fighter.max_health).min(fighter.max_health);
+        let back = def.recovers * fighter.max_health * fighter.healing;
+        fighter.health = (fighter.health + back).min(fighter.max_health);
         fighter.mana = (fighter.mana + def.recovers * fighter.max_mana).min(fighter.max_mana);
         fighter.stamina = fighter.max_stamina;
     }

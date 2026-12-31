@@ -345,6 +345,7 @@ impl Wearer {
         let rules = training::rules(ch).map(|(_, rule)| rule);
         Wearer {
             makes: rules.fold(who.makes, Makes::with),
+            luck: who.luck * traits::boons(ch).luck,
             ..who
         }
     }

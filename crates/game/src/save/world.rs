@@ -219,6 +219,7 @@ impl World {
                 .filter(|t| t.known)
                 .map(|t| t.at.plate)
                 .collect(),
+            altars_spent: Some(self.combat.altars.iter().map(|a| a.spent).collect()),
             portal: portal.map(|p| (p.pos, p.yaw)),
             called: portal.is_some_and(|p| p.called),
             deeds: self.deeds,
@@ -361,6 +362,7 @@ impl World {
         let same = state.fingerprint == self.made.fingerprint
             && state.chests_open.len() == self.combat.chests.len()
             && state.props.len() == self.combat.props.len()
+            && (state.altars_spent.as_ref()).is_none_or(|a| a.len() == self.combat.altars.len())
             && state.enemies.iter().all(|e| kind_of(e.loot_seed).is_some())
             && state.kinds.iter().all(|(loot_seed, kind)| {
                 kind_of(*loot_seed).is_some_and(|k| word(k.def().name) == *kind)
@@ -440,6 +442,14 @@ impl World {
                 chest.opened = Some(combat::CHEST_OPEN_TIME);
             }
         }
+        match &state.altars_spent {
+            Some(spent) => {
+                for (altar, &spent) in self.combat.altars.iter_mut().zip(spent) {
+                    altar.spent = spent;
+                }
+            }
+            None => self.combat.altars.clear(),
+        }
         for (prop, &blows) in self.combat.props.iter_mut().zip(&state.props) {
             prop.blows_left = prop.blows_left.min(blows);
         }
@@ -491,6 +501,25 @@ mod tests {
         let text = save.to_text();
         let read = Save::parse(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
         World::from_save(&read)
+    }
+
+    #[test]
+    fn a_floor_saved_before_there_were_altars_has_none() {
+        let mut world = World::new(Run::at_depth(3, 2));
+        let altar = |spent| crate::altars::Altar {
+            pos: Vec2::ONE,
+            yaw: 0.0,
+            seed: 1,
+            spent,
+        };
+        world.combat.altars = vec![altar(true)];
+        let mut state = world.floor_state();
+        world.combat.altars = vec![altar(false)];
+        assert!(world.restore_floor(&state));
+        assert_eq!(world.combat.altars, [altar(true)]);
+        state.altars_spent = None;
+        assert!(world.restore_floor(&state));
+        assert!(world.combat.altars.is_empty());
     }
 
     /// A run on a floor of the dungeon with a secret door on it.

@@ -24,6 +24,7 @@ use crate::{
     gear::Base,
     items::{Attribute, Attributes, Character, Class, WeaponKind},
     mastery, modifiers,
+    relics::Relic,
     sigils::Sigil,
     training::{self, Boons, Effect},
 };
@@ -826,7 +827,8 @@ pub fn loose(ch: &mut Character) -> Loosed {
 /// Everything standing that scales the character's numbers: their trained
 /// perks ([`training::boons`]), then the modifiers on what they wear
 /// ([`modifiers::worn`]), then their race, then their class's passive, with what it
-/// makes of the weapon in hand ([`mastery::practised`]), then their trait
+/// makes of the weapon in hand ([`mastery::practised`]), then the relic they
+/// wear and the bargains they have struck, then their trait
 /// as it stands now. What the fight and the character sheet go by.
 pub fn boons(ch: &Character) -> Boons {
     let mut boons = modifiers::worn(&ch.inventory)
@@ -839,6 +841,9 @@ pub fn boons(ch: &Character) -> Boons {
         boons = passive.effects.iter().copied().fold(boons, Boons::with);
     }
     boons = mastery::practised(ch, boons);
+    let relic = Relic::worn(&ch.inventory).map_or(&[][..], |r| r.def().effects);
+    let struck = ch.bargains.iter().flat_map(|b| b.def().effects);
+    boons = relic.iter().chain(struck).copied().fold(boons, Boons::with);
     let Some(t) = live(ch) else {
         return boons;
     };

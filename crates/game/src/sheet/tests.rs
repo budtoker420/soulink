@@ -158,6 +158,24 @@ fn everyone() -> Vec<Character> {
             }
         }
     }
+    // Every relic worn and every bargain struck.
+    let (mut dice, mut ids) = (Rng::new(5), ItemIds::starting_at(9000));
+    for (i, relic) in Relic::ALL.into_iter().enumerate() {
+        let class = Class::ALL[i % Class::ALL.len()];
+        let mut ch = learned(sample_character(class, 1));
+        ch.bargains = Bargain::ALL.to_vec();
+        ch.bargains.retain(|b| b.def().lasts != Lasts::Once);
+        let item = crate::loot::relic(relic, class, 4, &mut dice, &mut ids);
+        // Some want both hands, or the one beside them.
+        if matches!(
+            item.kind,
+            ItemKind::Weapon { .. } | ItemKind::OffHand { .. }
+        ) {
+            ch = bare(ch);
+        }
+        let slot = item.slots()[0];
+        out.push(wearing(ch, slot, item));
+    }
     // Of every race, dealt out among them.
     let mut rng = Rng::new(29);
     for ch in &mut out {

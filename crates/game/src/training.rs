@@ -20,6 +20,7 @@ use crate::{
     },
     items::{Character, Class, Perk, PerkState},
     poison::Lasting,
+    relics::Relic,
     sigils::Sigil,
     skills::{SLOTS, Skill},
 };
@@ -124,6 +125,12 @@ pub enum Effect {
     Coin(f32),
     /// Experience earned, as a share more.
     Learning(f32),
+    /// Health given back, by whatever gives it, as a share more.
+    Healing(f32),
+    /// The damage that gets past the guard and the armour, as a share more.
+    Harm(f32),
+    /// Luck with what is found in the dungeon, as a share more.
+    Luck(f32),
 }
 
 /// The trainer's prices, by the level a perk needs: dearer the further on.
@@ -1433,6 +1440,13 @@ pub struct Boons {
     pub coin: f32,
     /// Experience earned is multiplied by this.
     pub learning: f32,
+    /// Health given back is multiplied by this, whatever gives it.
+    pub healing: f32,
+    /// The damage that gets past the guard and the armour is multiplied by
+    /// this.
+    pub harm: f32,
+    /// Luck with what is found is multiplied by this.
+    pub luck: f32,
 }
 
 impl Boons {
@@ -1462,6 +1476,9 @@ impl Boons {
         potions: 1.0,
         coin: 1.0,
         learning: 1.0,
+        healing: 1.0,
+        harm: 1.0,
+        luck: 1.0,
     };
 
     /// These boons with `effect` added: shares multiply, so two perks on
@@ -1495,6 +1512,9 @@ impl Boons {
             Effect::Potions(s) => self.potions *= 1.0 + s,
             Effect::Coin(s) => self.coin *= 1.0 + s,
             Effect::Learning(s) => self.learning *= 1.0 + s,
+            Effect::Healing(s) => self.healing *= 1.0 + s,
+            Effect::Harm(s) => self.harm *= 1.0 + s,
+            Effect::Luck(s) => self.luck *= 1.0 + s,
         }
         self
     }
@@ -1555,8 +1575,14 @@ pub fn rules(ch: &Character) -> impl Iterator<Item = (Sigil, Rule)> {
         .filter(|&i| ch.perks[i].state == PerkState::Trained)
         .filter_map(|i| def_of(ch, i))
         .flat_map(|def| def.rules.iter().map(|&rule| (def.sigil, rule)))
-        // Last, so that a perk answers a killing blow before a race does.
+        // Last, so that a perk answers a killing blow before a race does,
+        // and a race, which will again, before a relic.
         .chain(race.rules.iter().map(|&rule| (race.sigil, rule)))
+        .chain(
+            Relic::worn(&ch.inventory)
+                .into_iter()
+                .flat_map(|relic| relic.rules().map(|rule| (Sigil::Relic, rule))),
+        )
 }
 
 /// The rules of the perk a save calls `key`, whoever's it is, as
@@ -1955,7 +1981,10 @@ mod in_the_world {
             | Effect::Quiet(_)
             | Effect::Potions(_)
             | Effect::Coin(_)
-            | Effect::Learning(_) => {
+            | Effect::Learning(_)
+            | Effect::Healing(_)
+            | Effect::Harm(_)
+            | Effect::Luck(_) => {
                 unreachable!("no perk gives it")
             }
         }

@@ -11,6 +11,7 @@
 
 mod actors;
 mod allies;
+mod altars;
 mod anim;
 mod barter;
 mod bestiary;
@@ -69,6 +70,7 @@ mod preview;
 mod purse;
 mod race_ui;
 mod races;
+mod relics;
 mod relief;
 mod rest;
 mod revive;

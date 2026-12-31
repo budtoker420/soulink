@@ -495,7 +495,12 @@ fn origin_color(origin: Origin) -> Color {
     match origin {
         Origin::Rule => DIM_TEXT,
         Origin::Class | Origin::Level | Origin::Perk => BONE,
-        Origin::Attribute(_) | Origin::Passive | Origin::Race | Origin::Trait => GOLD,
+        Origin::Attribute(_)
+        | Origin::Passive
+        | Origin::Race
+        | Origin::Trait
+        | Origin::Relic
+        | Origin::Bargain => GOLD,
         Origin::Gear(rarity) => rarity_color(rarity),
         // As an item's card writes one.
         Origin::Modifier => GOOD,
@@ -1461,6 +1466,8 @@ mod tests {
             Origin::Passive,
             Origin::Race,
             Origin::Trait,
+            Origin::Relic,
+            Origin::Bargain,
             Origin::Modifier,
             Origin::Enchant,
             Origin::Rest(Kind::Short),

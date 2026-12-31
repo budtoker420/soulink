@@ -20,6 +20,8 @@ pub(crate) mod apprentice;
 #[rustfmt::skip]
 pub(crate) mod barbarian;
 #[rustfmt::skip]
+mod bargains;
+#[rustfmt::skip]
 mod game;
 #[rustfmt::skip]
 pub(crate) mod mage;
@@ -199,6 +201,10 @@ pub enum Sigil {
     Gnome,
     Goblin,
     Orc,
+    /// Whatever relic is worn ([`crate::relics::Relic`]).
+    Relic,
+    /// Whatever bargains were struck ([`crate::altars::Bargain`]).
+    Bargain,
 }
 
 impl Sigil {
@@ -340,6 +346,8 @@ impl Sigil {
         Sigil::Gnome,
         Sigil::Goblin,
         Sigil::Orc,
+        Sigil::Relic,
+        Sigil::Bargain,
     ];
 
     /// Its picture, as pieces to be carved ([`crate::relief`]).
@@ -482,6 +490,8 @@ impl Sigil {
             Sigil::Gnome => races::gnome(),
             Sigil::Goblin => races::goblin(),
             Sigil::Orc => races::orc(),
+            Sigil::Relic => bargains::relic(),
+            Sigil::Bargain => bargains::bargain(),
         }
     }
 
@@ -570,6 +580,7 @@ mod tests {
         }
         seen.extend(Trait::ALL.map(|t| t.def().sigil));
         seen.extend(crate::races::Race::ALL.map(|r| r.def().sigil));
+        seen.extend([Sigil::Relic, Sigil::Bargain]);
         // A skill's row at the trainer shows the skill's own.
         for class in Class::ALL {
             for def in training::catalogue(class) {

@@ -2044,6 +2044,13 @@ pub struct Fighter {
     /// Health that comes back each second while the player lives
     /// ([`HEALTH_REGEN`] as Vitality has it; 0 without a character).
     pub health_regen: f32,
+    /// All that gives the player health back gives this many times as much:
+    /// potions, rests, what blows and rules return (a relic; 1 without).
+    /// [`Fighter::health_regen`] has it counted already.
+    pub healing: f32,
+    /// What gets past the guard and the armour is multiplied by this (a
+    /// bargain; 1 without).
+    pub harm: f32,
     /// The share of the damage the player's blows deal that comes back to
     /// them as health (a trait, see [`crate::traits::life_steal`]; 0
     /// without).
@@ -2198,6 +2205,8 @@ impl Default for Fighter {
             stamina_regen: 1.0,
             mana_regen: 1.0,
             health_regen: 0.0,
+            healing: 1.0,
+            harm: 1.0,
             life_steal: 0.0,
             big_game: 1.0,
             gear: Gear::NONE,
@@ -2322,7 +2331,7 @@ impl Fighter {
         } else {
             1.0
         };
-        (1.0 - self.gear.muffle).clamp(0.0, 1.0) * race.noticed * dead
+        (1.0 - self.gear.muffle).max(0.0) * race.noticed * dead
     }
 
     /// Whether the weapon in hand swings (and so chains, charges and guards).
@@ -4169,7 +4178,7 @@ fn strike_as(
         Hit::Swing(_) => gear.leech,
         Hit::Shot | Hit::Blast => gear.leech * LEECH_SHOT_SHARE,
     };
-    let back = fighter.life_steal.max(0.0) + leech.max(0.0);
+    let back = (fighter.life_steal.max(0.0) + leech.max(0.0)) * fighter.healing;
     let hurt = fighter.health < fighter.max_health && !fighter.is_dead();
     if back > 0.0 && !fighter.is_dead() {
         fighter.health = (fighter.health + dealt * back).min(fighter.max_health);
@@ -4362,6 +4371,8 @@ pub struct Combat {
     pub enemies: Vec<Enemy>,
     /// Chests on this floor, open or shut: solid either way.
     pub chests: Vec<Chest>,
+    /// The altars on this floor (see [`crate::altars`]).
+    pub altars: Vec<crate::altars::Altar>,
     /// Barrels, furniture and the like on this floor (see [`crate::decor`]):
     /// solid while they stand, and smashed by the player's blows. Put here
     /// by whoever furnishes the floor, after [`Combat::populate`].
@@ -4452,6 +4463,7 @@ impl Combat {
         self.enemies.clear();
         self.under.clear();
         self.chests.clear();
+        self.altars.clear();
         self.props.clear();
         self.fixed.clear();
         self.shots.clear();
@@ -6031,10 +6043,7 @@ impl Combat {
                     }) {
                         Some(Feat::Slam)
                     } else if e.kind.breath().is_some_and(|b| {
-                        in_sight
-                            && !out
-                            && e.breath_wait <= 0.0
-                            && dist <= b.furthest
+                        in_sight && !out && e.breath_wait <= 0.0 && dist <= b.furthest
                     }) {
                         Some(Feat::Breath)
                     } else if e.kind.burrow().is_some_and(|b| {
@@ -15599,8 +15608,7 @@ mod lair {
             // need to leave it.
             let (_, lair) = arena();
             assert!(
-                summons.kind.lob().is_some()
-                    || c.enemies[1..].iter().any(|e| !lair.holds(e.pos)),
+                summons.kind.lob().is_some() || c.enemies[1..].iter().any(|e| !lair.holds(e.pos)),
                 "{kind:?}"
             );
             // Whole again, it has nobody to call until it is hurt that far
@@ -16823,6 +16831,9 @@ pub use strikes::{Manner, Strike};
 pub mod rules;
 use rules::{Foe, Knack, Twist};
 pub use rules::{Told, When};
+
+/// What the relics change.
+mod relics;
 
 /// The Barbarian's own of those.
 mod barbarian;

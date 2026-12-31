@@ -181,7 +181,7 @@ pub fn not_for(what: Consumable, character: &Character) -> Option<Drink> {
 
 /// What drinking `what` (called `name`) does: health and mana potions
 /// restore their amount at once, and `mending` (the share that is worn) more
-/// of it (health, as much of that as their race is mended by), never past
+/// of it (health, as much of that as they are healed by), never past
 /// the maximum, and are refused at full or when dead; a tonic fills stamina
 /// up in the same way, whatever is worn; a sight elixir starts
 /// (or restarts) its time, which nothing worn touches. With Bracing worn
@@ -200,7 +200,7 @@ pub fn drink(
     let mended = |amount: u32| mended(amount, mending);
     let drunk = match what {
         Consumable::HealthPotion(amount) => {
-            let amount = mended(amount) as f32 * fighter.race.def().mending;
+            let amount = mended(amount) as f32 * fighter.race.def().mending * fighter.healing;
             let amount = (amount.round() as u32).max(1);
             let gain = restore(&mut fighter.health, fighter.max_health, amount)
                 .ok_or("You are not hurt")?;

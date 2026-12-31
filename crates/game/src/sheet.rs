@@ -21,6 +21,7 @@
 //! whatever comes out different is its doing.
 
 use crate::{
+    altars::{Bargain, Lasts},
     bestiary::{self, Rank},
     combat::{
         self, ARROW_COST, Attack, DODGE_COST, EnemyKind, HEALTH_REGEN, HEAVY_COST, MANA_REGEN,
@@ -37,7 +38,9 @@ use crate::{
     mastery,
     modifiers::{self, Modifier},
     player::{RUN_SPEED, WALK_SPEED},
-    poison, rest,
+    poison,
+    relics::Relic,
+    rest,
     sigils::Sigil,
     skills::{Cost, InHand, KEY_NAMES, Needs, Skill},
     training::{self, Effect},
@@ -66,6 +69,10 @@ pub enum Origin {
     Race,
     /// The run's trait.
     Trait,
+    /// The rule of the relic worn.
+    Relic,
+    /// A bargain struck at an altar.
+    Bargain,
     /// A modifier worn.
     Modifier,
     /// An enchant worn.
@@ -474,6 +481,8 @@ enum Key {
     Trait,
     Race,
     Passive,
+    Relic,
+    Bargain(Bargain),
     /// The perk or skill at this place in the character's list.
     Perk(usize),
     /// What is worn in this slot.
@@ -495,6 +504,19 @@ fn without(ch: &Character, key: Key) -> Option<Character> {
         }
         Key::Trait => less.run_trait = None,
         Key::Race | Key::Passive => return None,
+        // The same piece under its make's own name is no relic.
+        Key::Relic => {
+            for slot in Slot::ALL {
+                let at = Place::Equipped(slot);
+                if let Ok(mut item) = less.inventory.take(at) {
+                    if let Some(relic) = Relic::of_item(&item) {
+                        item.name = relic.def().made.name().to_string();
+                    }
+                    less.inventory.restore(at, item);
+                }
+            }
+        }
+        Key::Bargain(bargain) => less.bargains.retain(|b| *b != bargain),
         Key::Perk(i) => less.perks.get_mut(i)?.state = PerkState::Trainable,
         Key::Item(slot) => {
             less.inventory.take(Place::Equipped(slot)).ok()?;
@@ -725,6 +747,7 @@ fn rule_wants(ch: &Character, rule: &Rule) -> Option<String> {
             Twist::NoRest | Twist::SecondBurial => skill_wants(ch, Skill::Unbind),
             Twist::BladeDance => skill_wants(ch, Skill::EnGarde),
             Twist::Festering | Twist::LongGoodbye => venom(),
+            Twist::Relic(_) => None,
             Twist::GlassSkin
             | Twist::LastRites
             | Twist::Legion
@@ -901,6 +924,49 @@ fn bonuses(ch: &Character) -> (Vec<Bonus>, Vec<Key>) {
             gives,
             stats: Vec::new(),
             reaches,
+            idle: None,
+        });
+    }
+
+    // The relic worn, and the bargains struck.
+    if let Some(relic) = Relic::worn(&ch.inventory) {
+        let def = relic.def();
+        keys.push(Key::Relic);
+        out.push(Bonus {
+            origin: Origin::Relic,
+            name: def.name.to_string(),
+            sigil: Some(Sigil::Relic),
+            slot: None,
+            from: "Relic".to_string(),
+            gives: vec![
+                gift(def.rule.to_string(), Tone::Good),
+                gift(def.catch.to_string(), Tone::Bad),
+            ],
+            stats: Vec::new(),
+            reaches: Vec::new(),
+            idle: None,
+        });
+    }
+    for &bargain in &ch.bargains {
+        let def = bargain.def();
+        let lasts = match def.lasts {
+            Lasts::Run => "for good",
+            Lasts::Floor => "until you leave this floor",
+            Lasts::Once => "done",
+        };
+        keys.push(Key::Bargain(bargain));
+        out.push(Bonus {
+            origin: Origin::Bargain,
+            name: def.name.to_string(),
+            sigil: Some(Sigil::Bargain),
+            slot: None,
+            from: format!("Bargain, {lasts}"),
+            gives: vec![
+                gift(def.gift.to_string(), Tone::Good),
+                gift(def.price.to_string(), Tone::Bad),
+            ],
+            stats: Vec::new(),
+            reaches: Vec::new(),
             idle: None,
         });
     }
@@ -1471,6 +1537,9 @@ impl Figures {
             ("Impact on footing", boons.impact, false),
             ("Noticed from", boons.noticed, true),
             ("Potions restore", boons.potions, false),
+            ("Healing is worth", boons.healing, false),
+            ("Damage taken", boons.harm, true),
+            ("Luck with finds", boons.luck, false),
         ] {
             push(None, label, percent(by), by, less);
         }
@@ -1673,6 +1742,22 @@ fn givers(ch: &Character) -> Vec<Giver> {
             origin: Origin::Passive,
             name: passive.name,
             effects: passive.effects.to_vec(),
+        });
+    }
+    if let Some(relic) = Relic::worn(&ch.inventory) {
+        out.push(Giver {
+            key: Key::Relic,
+            origin: Origin::Relic,
+            name: relic.def().name,
+            effects: relic.def().effects.to_vec(),
+        });
+    }
+    for &bargain in &ch.bargains {
+        out.push(Giver {
+            key: Key::Bargain(bargain),
+            origin: Origin::Bargain,
+            name: bargain.def().name,
+            effects: bargain.def().effects.to_vec(),
         });
     }
     if let Some(t) = live_trait(ch) {
@@ -2054,6 +2139,10 @@ fn reckon(ch: &Character, depth: u32, keys: &[Key]) -> Vec<Reckoned> {
         if race.mending != 1.0 {
             t.times(Origin::Race, race.name, race.mending, true, Some(Key::Race));
         }
+        t.shares(&givers, true, |e| match e {
+            Effect::Healing(s) => Some(s),
+            _ => None,
+        });
         if gear.vigil > 0.0 {
             let (origin, name, key) = enchant(Enchant::Vigil);
             t.sometimes(

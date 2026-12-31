@@ -90,6 +90,7 @@ use crate::{
         LightSource, NameWords, OffHandKind, Rarity, Slot, Valuable, WeaponKind,
     },
     modifiers::{Modification, Modifier},
+    relics::{Made, Relic},
     rng::Rng,
 };
 
@@ -899,6 +900,11 @@ impl<'a> Smith<'a> {
             return self.torch();
         }
         let base = self.base(Piece::OffHand(kind));
+        self.off_hand_as(base, kind, rarity)
+    }
+
+    /// [`Smith::off_hand`] made as `base`, one of `kind`'s.
+    fn off_hand_as(&mut self, base: Base, kind: OffHandKind, rarity: Rarity) -> Item {
         let armour = match kind {
             OffHandKind::Shield => self.armour_value(SHIELD_ARMOUR * base.armour(), rarity),
             OffHandKind::Focus | OffHandKind::Torch => 0,
@@ -912,11 +918,37 @@ impl<'a> Smith<'a> {
     /// instead.
     pub(crate) fn back(&mut self, kind: BackKind, rarity: Rarity) -> Item {
         let base = self.base(Piece::Back(kind));
+        self.back_as(base, kind, rarity)
+    }
+
+    /// [`Smith::back`] made as `base`, one of `kind`'s.
+    fn back_as(&mut self, base: Base, kind: BackKind, rarity: Rarity) -> Item {
         let armour = match kind {
             BackKind::Cloak => self.armour_value(CLOAK_ARMOUR * base.armour(), rarity),
             BackKind::Quiver => 0,
         };
         self.make_as(base, rarity, ItemKind::Back { kind, armour })
+    }
+
+    fn relic(&mut self, relic: Relic) -> Item {
+        let rarity = Rarity::Legendary;
+        let mut item = match relic.def().made {
+            Made::Weapon(form) => {
+                let mid = weapon_mid(form.kind(), rarity, self.depth) * form.def().damage;
+                self.arm(form, rarity, mid, false)
+            }
+            Made::Gear(base) => match base.def().piece {
+                Piece::Armour(_) => self.armour_as(base, rarity),
+                Piece::OffHand(kind) => self.off_hand_as(base, kind, rarity),
+                Piece::Back(kind) => self.back_as(base, kind, rarity),
+                Piece::Amulet => self.make_as(base, rarity, ItemKind::Amulet),
+                Piece::Ring => self.make_as(base, rarity, ItemKind::Ring),
+                Piece::Trinket => self.make_as(base, rarity, ItemKind::Trinket),
+            },
+        };
+        item.name = relic.def().name.to_string();
+        item.enchants.truncate(1);
+        item
     }
 
     /// An armour piece for `slot`, which should be one of [`Slot::ARMOUR`],
@@ -1546,6 +1578,19 @@ const TROPHY_REST: (u32, u32) = (2, 4);
 /// one id from `ids`.
 pub fn trophy(class: Class, depth: u32, rng: &mut Rng, ids: &mut ItemIds) -> Item {
     Smith::new(rng, ids, class, depth).trophy()
+}
+
+/// The relic `relic` (spec 4.5), made for `who` at `depth`: a legendary
+/// piece of its make under its own name, with one enchant. Deterministic for
+/// the state of `rng`; takes one id from `ids`.
+pub fn relic(
+    relic: Relic,
+    who: impl Into<Wearer>,
+    depth: u32,
+    rng: &mut Rng,
+    ids: &mut ItemIds,
+) -> Item {
+    Smith::new(rng, ids, who, depth).relic(relic)
 }
 
 #[cfg(test)]

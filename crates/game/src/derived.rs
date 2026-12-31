@@ -244,9 +244,13 @@ pub fn stamina_regen(character: &Character) -> f32 {
 }
 
 /// The health `character` gets back each second, alive: [`HEALTH_REGEN`]
-/// as their Vitality has it, then their race.
+/// as their Vitality has it, then their race, then what all healing is worth
+/// to them.
 pub fn health_regen(character: &Character) -> f32 {
-    HEALTH_REGEN * Derived::of(&character.attributes()).health_regen * character.race.def().mending
+    HEALTH_REGEN
+        * Derived::of(&character.attributes()).health_regen
+        * character.race.def().mending
+        * crate::traits::boons(character).healing
 }
 
 /// Whether `character` carries a shield in the off hand.

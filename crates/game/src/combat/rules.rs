@@ -19,7 +19,7 @@
 //! lands as any other, but in silence ([`Shot::unbidden`]).
 
 use super::*;
-use crate::{poison::Lasting, sigils::Sigil};
+use crate::{poison::Lasting, relics::Relic, sigils::Sigil};
 
 /// The most Edge adds to a blow, and seconds it keeps.
 pub const EDGE_CAP: f32 = 0.6;
@@ -302,6 +302,8 @@ pub enum Twist {
     SoftSoles,
     Festering,
     LongGoodbye,
+    /// Whatever the relic worn does that its row cannot say.
+    Relic(Relic),
 }
 
 /// A rule the character has, whose it is, and how long until it answers
@@ -795,7 +797,7 @@ impl Fighter {
 
     /// Gives back `health`, up to full. Whether there was any to give.
     pub(super) fn heal(&mut self, health: f32) -> bool {
-        !self.is_dead() && give(&mut self.health, health, self.max_health)
+        !self.is_dead() && give(&mut self.health, health * self.healing, self.max_health)
     }
 
     /// The slot `skill` is in, if it is trained.
@@ -860,6 +862,7 @@ impl Fighter {
     /// whatever keeps them from it ([`When::Brink`]) does. Returns what it
     /// took off their health.
     pub(super) fn suffer(&mut self, damage: f32, events: &mut Vec<Event>) -> f32 {
+        let damage = damage * self.harm;
         let soaked = self.knack.ward.min(damage).max(0.0);
         self.knack.ward -= soaked;
         let damage = self.glass_skin(damage - soaked, events);

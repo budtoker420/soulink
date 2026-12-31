@@ -1445,6 +1445,8 @@ pub struct Character {
     /// The rests taken in the dungeon and what is left of them (spec
     /// 4.2a): while one's buff lasts, every attribute is a share higher.
     pub rests: crate::rest::Rests,
+    /// The bargains struck at altars that still last, in the order struck.
+    pub bargains: Vec<crate::altars::Bargain>,
     /// Whether death is the end of them (spec 4.7), as was chosen when
     /// they were made: their save goes with them. One it is not the end of
     /// wakes in [Town] with their coin gone (see [`crate::revive`]).
@@ -1472,6 +1474,7 @@ impl Character {
             currency: 0,
             inventory: Inventory::new(),
             rests: crate::rest::Rests::default(),
+            bargains: Vec::new(),
             permadeath: true,
         };
         c.health = c.max_health();
