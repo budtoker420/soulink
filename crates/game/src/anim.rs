@@ -2888,6 +2888,9 @@ fn performing(who: impl Into<Figure>, from: Pose, feat: Feat, p: f32, clock: f32
     if feat == Feat::Keen {
         return mourner::keening(from, p, clock);
     }
+    if feat == Feat::Dive {
+        return grub::diving(from, p, clock);
+    }
     let up = smooth(p / FEAT_UP);
     let mut pose = if feat == Feat::Lob {
         // Down for the fire first, and then back with it.
@@ -3490,6 +3493,11 @@ pub fn pose_of(enemy: &Enemy, time: f32, seed: usize) -> Pose {
             Some(Feat::Blink) => {
                 let since = enemy.since_feat().map_or(t, |(_, since)| since);
                 popped_out(who, stand(who), since)
+            }
+            Some(Feat::Erupt) => {
+                let length = kind.feat_recover(Feat::Erupt).unwrap_or(0.0);
+                let since = enemy.since_feat().map_or(t, |(_, since)| since);
+                grub::sprawled(stand(who), since, length, clock)
             }
             Some(feat) => spent(who, stand(who), feat, t),
             None if kind == EnemyKind::Spider => springing(t),

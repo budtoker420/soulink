@@ -351,6 +351,9 @@ pub enum Model {
     GaolerHook,
     /// One run of the chain it is thrown on, up +Y from the origin.
     GaolerChain,
+    /// A broken piece of the Caves' floor with the earth under it, its top
+    /// level with y = 0: what a grub heaves up (see [`crate::burrow`]).
+    FloorPiece,
     /// A lever's iron plate, bolted to a wall: built against the plane
     /// z = 0 and standing out along -Z, its middle at the origin and the
     /// pivot of its arm at [`LEVER_PIVOT`].
@@ -576,7 +579,7 @@ impl Model {
         }
     }
 
-    pub const ALL: [Model; 109] = [
+    pub const ALL: [Model; 110] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -674,6 +677,7 @@ impl Model {
         Model::Gaoler,
         Model::GaolerHook,
         Model::GaolerChain,
+        Model::FloorPiece,
         Model::Lever,
         Model::LeverArm,
         Model::GateLeaf,
@@ -818,6 +822,7 @@ impl Model {
             Model::Gaoler => "gaoler",
             Model::GaolerHook => "gaoler-hook",
             Model::GaolerChain => "gaoler-chain",
+            Model::FloorPiece => "floor-piece",
             Model::Lever => "lever",
             Model::LeverArm => "lever-arm",
             Model::GateLeaf => "gate-leaf",
@@ -888,6 +893,7 @@ impl Model {
                     | Model::BarredLeaf
                     | Model::PressurePlate
                     | Model::DartSlit
+                    | Model::FloorPiece
             )
     }
 
@@ -1227,6 +1233,7 @@ pub fn build(model: Model) -> MeshData {
         Model::Gaoler => gaoler(&mut art),
         Model::GaolerHook => gaoler_hook(&mut art),
         Model::GaolerChain => gaoler_chain(&mut art),
+        Model::FloorPiece => floor_piece(&mut art),
         Model::Lever => doors::lever(&mut art),
         Model::LeverArm => doors::lever_arm(&mut art),
         Model::GateLeaf => doors::gate_leaf(&mut art),
@@ -1350,6 +1357,8 @@ impl Joints {
     pub fn hinges(&self) -> &'static [Hinge] {
         if *self == MOURNER {
             &MOURNER_HINGES
+        } else if *self == GRUB {
+            &GRUB_HINGES
         } else {
             &[]
         }

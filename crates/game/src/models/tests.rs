@@ -91,6 +91,8 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
         Model::Glint => (Vec3::splat(-0.1), Vec3::splat(0.1)),
         // Laid end to end, its links going a little into the next run's.
         Model::GaolerChain => (Vec3::new(-0.03, -0.01, -0.03), Vec3::new(0.03, 0.17, 0.03)),
+        // All but its top in the floor.
+        Model::FloorPiece => (Vec3::new(-0.16, -0.17, -0.16), Vec3::new(0.16, 0.01, 0.16)),
         // Scaled down to its size by whoever draws it.
         Model::Fleck => (Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0)),
         Model::Stain(_) => (Vec3::new(-0.5, -0.5, -1e-4), Vec3::new(0.5, 0.5, 0.0)),
@@ -360,6 +362,7 @@ fn models_are_distinct_and_roughly_their_size() {
         // Gaping, as it is modelled.
         (Model::Mimic, 0.6, 0.78),
         (Model::Mourner, 1.0, 1.12),
+        (Model::Grub, 0.75, 0.86),
         (Model::Chest, 0.25, 0.27),
         (Model::ChestLid, 0.38, 0.42),
     ] {
@@ -403,6 +406,7 @@ fn elites_wear_more_than_the_ordinary_model() {
     assert!(build_elite(Model::Gaoler).is_some());
     assert!(build_elite(Model::Mimic).is_some());
     assert!(build_elite(Model::Mourner).is_some());
+    assert!(build_elite(Model::Grub).is_some());
     assert!(build_elite(Model::Sword).is_none());
 }
 
@@ -426,6 +430,7 @@ fn creatures_are_cut_into_parts_that_add_up_to_the_whole() {
         Model::SlagGolem,
         Model::Mimic,
         Model::Mourner,
+        Model::Grub,
     ] {
         let j = joints(m).unwrap();
         for elite in [false, true] {
@@ -491,6 +496,7 @@ fn creatures_face_minus_z() {
         Model::Wight,
         Model::Gaoler,
         Model::Mourner,
+        Model::Grub,
     ] {
         let mesh = build(m);
         let min_z = mesh
