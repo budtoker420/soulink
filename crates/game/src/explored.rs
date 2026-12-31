@@ -920,6 +920,47 @@ mod tests {
     }
 
     #[test]
+    fn a_floor_chart_maps_the_floor_but_no_secret_room_and_is_kept_if_no_use() {
+        use crate::{
+            items::{Consumable, Place},
+            potions::{Drink, on_the_belt},
+            save::format::Save,
+        };
+        let read = |world: &mut World| {
+            on_the_belt(world, Consumable::FloorChart);
+            let got = world.drink_belt(0);
+            let left = world.character.inventory.get(Place::Belt(0));
+            assert_eq!(left.is_none(), matches!(got, Drink::Drank(_)), "{got:?}");
+            got
+        };
+        let mut secret_rooms = 0;
+        for seed in 1..=12 {
+            let mut world = calm(Run::at_depth(seed, 1 + seed as u32 % 5));
+            assert!(matches!(read(&mut world), Drink::Drank(_)), "seed {seed}");
+            let floor = &world.floor;
+            let reachable = walk_from(floor, entrance(floor)).into_keys();
+            let seen = open_seen(&world.explored, floor);
+            assert_eq!(seen, reachable.collect::<HashSet<_>>(), "seed {seed}");
+            for room in floor.rooms.iter().filter(|r| r.secret) {
+                secret_rooms += 1;
+                assert!(!seen.iter().any(|&(x, y)| room.contains(x as u32, y as u32)));
+            }
+            // A second has nothing to add, and the map is kept in a save.
+            assert_eq!(read(&mut world), Drink::Refused("It shows nothing new"));
+            let text = world.to_save(5).unwrap().to_text();
+            let back = World::from_save(&Save::parse(&text).unwrap());
+            assert_eq!(back.explored, world.explored, "seed {seed}");
+            world.combat.fighter.health = 0.0;
+            assert_eq!(read(&mut world), Drink::Refused("You are dead"));
+        }
+        assert!(secret_rooms > 0);
+        let mut town = World::new(Run::new(1));
+        town.enter_town(1);
+        let known = Drink::Refused("You know your way about town");
+        assert_eq!(read(&mut town), known);
+    }
+
+    #[test]
     fn exploring_everything_maps_where_the_player_can_walk_and_no_more() {
         let mut secret_floors = 0;
         for seed in 1..=12 {

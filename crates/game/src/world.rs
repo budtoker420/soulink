@@ -505,9 +505,23 @@ impl World {
         Drink::Drank(format!("{}  they are marked for death", candle.name))
     }
 
-    /// STAND-IN: the floor chart's.
-    fn read_chart(&mut self, _place: items::Place) -> crate::potions::Drink {
-        crate::potions::Drink::Refused("It does nothing yet")
+    /// Reads the floor chart at `place`: all that can be walked to from here
+    /// is on the map.
+    fn read_chart(&mut self, place: items::Place) -> crate::potions::Drink {
+        use crate::potions::Drink;
+        if self.combat.fighter.is_dead() {
+            return Drink::Refused("You are dead");
+        }
+        if self.town.is_some() {
+            return Drink::Refused("You know your way about town");
+        }
+        if self.explore_everything() == 0 {
+            return Drink::Refused("It shows nothing new");
+        }
+        match self.character.inventory.take(place) {
+            Ok(chart) => Drink::Drank(format!("{}  the floor is on your map", chart.name)),
+            Err(_) => Drink::Nothing,
+        }
     }
 
     /// Bursts the smoke bomb at `place` where the player stands (see
@@ -1054,15 +1068,15 @@ impl World {
     }
 
     /// Maps the floor as if the player had walked everywhere they can get to
-    /// from where they stand, for picturing a filled-in map. Secret rooms
-    /// stay off it until their doors are found.
-    pub fn explore_everything(&mut self) {
+    /// from where they stand. Secret rooms stay off it until their doors are
+    /// found. Returns how many tiles were news.
+    pub fn explore_everything(&mut self) -> usize {
         let p = self.player.pos;
         self.explored.reveal_reachable(
             &self.floor,
             (p.x.floor() as i32, p.y.floor() as i32),
             crate::explored::SIGHT_RADIUS,
-        );
+        )
     }
 
     /// How bright the scene is, 0 (black) to 1, for the stairs fade.
