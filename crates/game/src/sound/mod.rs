@@ -608,6 +608,10 @@ pub fn tier(id: SoundId) -> f32 {
         DropLegendary => 3.0,
         StepGrit | StepCinder | StepCobble => -13.5,
         WornPlate | WornMail | WornLeather => -20.5,
+        FrostBurst => -1.0,
+        // Under the toll of the mark it brings.
+        CandleLit => -10.0,
+        ChartOpened | OilWiped => -7.0,
     }
 }
 
@@ -1445,10 +1449,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 out.push(Cue::new(SoundId::ClaySmash).at(pos).gain(0.6).rate(1.15));
                 out.push(Cue::new(SoundId::BurstBloat).at(pos).gain(0.35).rate(0.7));
             }
-            // STAND-IN: the frost flask's burst.
-            Event::FrostBurst { pos } => {
-                out.push(Cue::new(SoundId::ClaySmash).at(pos).gain(0.6).rate(1.3));
-            }
+            Event::FrostBurst { pos } => out.push(Cue::new(SoundId::FrostBurst).at(pos)),
             Event::OutOfMana => out.push(Cue::new(SoundId::Fizzle)),
             // The blow coming down: a whoosh paced to be loudest as it
             // arrives, the time each kind's blow takes from here.
@@ -1844,9 +1845,9 @@ fn made_of(item: &Item) -> (SoundId, f32) {
             | Consumable::ManaPotion(_)
             | Consumable::SightElixir
             | Consumable::VenomVial
-            | Consumable::FightersTonic
-            | Consumable::FrostFlask
-            | Consumable::BarbedOil => HandleGlass,
+            | Consumable::FrostFlask => HandleGlass,
+            // Stoneware and tin: duller than glass.
+            Consumable::FightersTonic | Consumable::BarbedOil => return (HandleGlass, 0.86),
             Consumable::Waystone => HandleWood,
             Consumable::SmokeBomb | Consumable::BlackCandle => HandleLeather,
             Consumable::FloorChart => HandleCloth,
@@ -1923,6 +1924,24 @@ pub fn drink_cue(drink: &crate::potions::Drink) -> Option<Cue> {
         Drink::Refused(_) => Some(Cue::new(SoundId::Deny)),
         Drink::Nothing => None,
     }
+}
+
+/// The sound of using `what` from the belt, as it went. What is not drunk is
+/// heard as itself, unless something it does is heard already: a stone as
+/// its portal tearing open, a bomb and a frost flask as they burst.
+pub fn used_cue(what: Option<Consumable>, drink: &crate::potions::Drink) -> Option<Cue> {
+    use crate::potions::Drink;
+    let id = match (what, drink) {
+        (
+            Some(Consumable::Waystone | Consumable::SmokeBomb | Consumable::FrostFlask),
+            Drink::Drank(_),
+        ) => return None,
+        (Some(Consumable::BlackCandle), Drink::Drank(_)) => SoundId::CandleLit,
+        (Some(Consumable::FloorChart), Drink::Drank(_)) => SoundId::ChartOpened,
+        (Some(Consumable::BarbedOil), Drink::Drank(_)) => SoundId::OilWiped,
+        _ => return drink_cue(drink),
+    };
+    Some(Cue::new(id))
 }
 
 // Resting (spec 4.2a), each heard by the player alone.
@@ -5655,6 +5674,18 @@ mod tests {
             ),
             ("drink_cue", drinks.iter().filter_map(drink_cue).collect()),
             (
+                "used_cue",
+                [
+                    Consumable::BlackCandle,
+                    Consumable::FloorChart,
+                    Consumable::BarbedOil,
+                    Consumable::FightersTonic,
+                ]
+                .into_iter()
+                .flat_map(|what| drinks.iter().filter_map(move |d| used_cue(Some(what), d)))
+                .collect(),
+            ),
+            (
                 "rest_cue",
                 crate::rest::Kind::ALL
                     .into_iter()
@@ -6474,6 +6505,32 @@ mod tests {
         let refused = drink_cue(&Drink::Refused("You are not hurt")).map(|c| c.id);
         assert_eq!(refused, Some(SoundId::Deny));
         assert_eq!(drink_cue(&Drink::Nothing), None);
+    }
+
+    #[test]
+    fn what_is_used_from_the_belt_and_not_drunk_is_heard_as_itself() {
+        use crate::potions::Drink;
+        let used = |what| used_cue(Some(what), &Drink::Drank(String::new())).map(|c| c.id);
+        assert_eq!(used(Consumable::FightersTonic), Some(SoundId::Drink));
+        assert_eq!(used(Consumable::BarbedOil), Some(SoundId::OilWiped));
+        assert_eq!(used(Consumable::FloorChart), Some(SoundId::ChartOpened));
+        assert_eq!(used(Consumable::BlackCandle), Some(SoundId::CandleLit));
+        // Heard by what they do, and refused as anything else is.
+        for what in [
+            Consumable::Waystone,
+            Consumable::SmokeBomb,
+            Consumable::FrostFlask,
+        ] {
+            assert_eq!(used(what), None, "{what:?}");
+            let refused = used_cue(Some(what), &Drink::Refused("No")).map(|c| c.id);
+            assert_eq!(refused, Some(SoundId::Deny), "{what:?}");
+        }
+        let pos = Vec2::new(1.0, 2.0);
+        let burst = cues_for(&[Event::FrostBurst { pos }], Hand::Light);
+        assert_eq!(burst, [Cue::new(SoundId::FrostBurst).at(pos)]);
+        // The candle keeps under the toll of the mark it brings.
+        let heard = |id| heard_db(Cue::new(id));
+        assert!(heard(SoundId::CandleLit) < heard(SoundId::MarkSettles) - 4.0);
     }
 
     /// One of each kind of thing there is to handle, and its sound.

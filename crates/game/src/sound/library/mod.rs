@@ -16,6 +16,7 @@ mod combat;
 mod creatures;
 mod enchants;
 mod finds;
+mod flasks;
 mod ground;
 mod handling;
 mod hurts;
@@ -560,10 +561,18 @@ pub enum SoundId {
     TellTroll,
     /// A Cave Troll asleep on its feet.
     IdleTroll,
+    /// A frost flask breaking, and the cold let out of it.
+    FrostBurst,
+    /// A black candle lit: a match, and a low breath.
+    CandleLit,
+    /// A floor chart unrolled.
+    ChartOpened,
+    /// Oil wiped along a weapon.
+    OilWiped,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 247] = [
+    pub const ALL: [SoundId; 251] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -811,6 +820,10 @@ impl SoundId {
         SoundId::IdleBroodmother,
         SoundId::TellTroll,
         SoundId::IdleTroll,
+        SoundId::FrostBurst,
+        SoundId::CandleLit,
+        SoundId::ChartOpened,
+        SoundId::OilWiped,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -1068,6 +1081,10 @@ impl SoundId {
             SoundId::IdleBroodmother => "idle_broodmother",
             SoundId::TellTroll => "tell_troll",
             SoundId::IdleTroll => "idle_troll",
+            SoundId::FrostBurst => "frost_burst",
+            SoundId::CandleLit => "candle_lit",
+            SoundId::ChartOpened => "chart_opened",
+            SoundId::OilWiped => "oil_wiped",
         }
     }
 
@@ -1375,6 +1392,10 @@ impl SoundId {
             SoundId::IdleBroodmother => idle_broodmother(d),
             SoundId::TellTroll => tell_troll(d),
             SoundId::IdleTroll => idle_troll(d),
+            SoundId::FrostBurst => flasks::frost_burst(d),
+            SoundId::CandleLit => flasks::candle_lit(d),
+            SoundId::ChartOpened => flasks::chart_opened(d),
+            SoundId::OilWiped => flasks::oil_wiped(d),
         };
         finish(raw, self.level())
     }

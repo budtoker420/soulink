@@ -211,6 +211,10 @@ mod tests {
             RageShort,
             FlintlockReady,
             FindFew,
+            FrostBurst,
+            CandleLit,
+            ChartOpened,
+            OilWiped,
         ] {
             let n = id.variants();
             let share = (0..n).map(|v| one_note(&id.render(v))).sum::<f32>() / n as f32;

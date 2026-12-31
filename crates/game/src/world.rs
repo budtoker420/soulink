@@ -427,11 +427,6 @@ impl World {
                 &mut self.effects,
             ),
         };
-        // What makes a sound of its own as it is used.
-        let own_sound = matches!(
-            what,
-            Some(C::Waystone | C::SmokeBomb | C::FrostFlask | C::BlackCandle | C::FloorChart)
-        );
         if let (crate::potions::Drink::Drank(_), Some(what)) = (&drink, what) {
             self.drunk(what);
             // Seen and heard with the next tick of the fight, which may be
@@ -442,10 +437,7 @@ impl World {
                 });
             }
         }
-        // A stone set down is heard as its portal tearing open, not as a
-        // swallow, and a bomb as itself.
-        let swallowed = !(own_sound && matches!(drink, crate::potions::Drink::Drank(_)));
-        if swallowed && let Some(cue) = crate::sound::drink_cue(&drink) {
+        if let Some(cue) = crate::sound::used_cue(what, &drink) {
             let me = crate::sound::Listener::of(&self.player);
             self.sfx.play(cue, me, false);
         }
