@@ -96,6 +96,7 @@ pub use self::regalia::Lit;
 pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
 #[cfg(test)]
+pub use self::slag_golem::RAKE_PALM;
 pub use self::wight::{SHIELD_AT, SHIELD_HALF};
 use self::{
     armoury::*, blaze::blaze, bloat::*, bone_abbot::*, broodmother::*, brute::*, cave_troll::*,

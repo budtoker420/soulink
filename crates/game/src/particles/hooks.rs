@@ -680,7 +680,7 @@ impl World {
             }
         }
         for lob in &self.combat.lobs {
-            let at = crate::gobs::arc(lob.from, lob.to, lob.t / lob.flight);
+            let at = crate::gobs::arc(lob, lob.t / lob.flight);
             if near(Vec2::new(at.x, at.z)) && out.due(GOB_EMBERS, dt) {
                 out.burst(Effect::Ember, at, Vec3::Y, 1.0);
             }

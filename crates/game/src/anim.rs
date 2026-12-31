@@ -2749,12 +2749,18 @@ const LOB_BACK: f32 = 0.74;
 
 /// Bent right down over fire coming up in the cup of its right hand, close
 /// to the floor, the left curled round it and its eyes on the player. For an
-/// imp: nothing else throws fire, and would only stand there.
+/// imp: a slag golem has its own in its belly to rake out, and nothing else
+/// throws fire, and would only stand there.
+/// The share of it by which a slag golem has its rake in its own grate.
+const RAKED_IN: f32 = 0.2;
 fn scooping(who: impl Into<Figure>) -> Pose {
     let who: Figure = who.into();
     let ready = stand(who);
     if who.kind != EnemyKind::Imp {
         return ready;
+    }
+    if who.kind == EnemyKind::SlagGolem {
+        return slag_golem::stoking(0.0);
     }
     Pose {
         bow: 0.5,
@@ -2865,7 +2871,16 @@ fn performing(who: impl Into<Figure>, from: Pose, feat: Feat, p: f32, clock: f32
     let up = smooth(p / FEAT_UP);
     let mut pose = if feat == Feat::Lob {
         // Down for the fire first, and then back with it.
-        from.mix(scooping(who), smooth(p / SCOOPED)).mix(
+        let mut fetched = from.mix(scooping(who), smooth(p / SCOOPED));
+        if who.kind == EnemyKind::SlagGolem {
+            // In between the bars, and dragged out through them.
+            let (into, out) = (
+                smooth(p / RAKED_IN),
+                smooth((p - RAKED_IN) / (SCOOPED - RAKED_IN)),
+            );
+            fetched = from.mix(slag_golem::stoking(out), into);
+        }
+        fetched.mix(
             worked_up(who, feat),
             smooth((p - SCOOPED) / (LOB_BACK - SCOOPED)),
         )
@@ -4329,7 +4344,8 @@ const BLINK_LIT: f32 = 0.4;
 /// How brightly what glows on `enemy` by its own light (see
 /// [`models::Rig::glow_parts`]) does so at `time`, against how it was made:
 /// breathing slowly, as embers do, blown up bright by the fire it gathers to
-/// throw, flaring at once as it gathers itself to blink (the warning, for a
+/// throw or the blow it works up to bring down on the floor, flaring at once as
+/// it gathers itself to blink (the warning, for a
 /// body balled up small in the dark) and still hot where it comes out,
 /// blazing up for a moment where it is struck, and gone out with it when it
 /// dies. A bloat's is dark until it is slain and swelling, and then comes up
@@ -4342,6 +4358,10 @@ pub fn glow_of(enemy: &Enemy, time: f32, seed: usize) -> Vec3 {
     let clock = time + seed as f32 * 2.4;
     let mut glow = 0.88 + 0.12 * (clock * 1.6).sin();
     match enemy.feat_progress() {
+/// The same for one bringing its fists down on the floor, and the seconds it
+/// takes to cool after.
+const SLAM_GLOW: f32 = 0.8;
+const SLAM_COOLS: f32 = 0.9;
         Some((Feat::Lob, p)) => glow += 0.7 * smooth(p),
         // Lit by the time it may go early, from a shot.
         Some((Feat::Blink, p)) => glow += BLINK_GLOW * smooth(p / BLINK_LIT),
@@ -4355,18 +4375,26 @@ pub fn glow_of(enemy: &Enemy, time: f32, seed: usize) -> Vec3 {
         glow *= (1.0 - 1.15 * t / DEATH_TIME).clamp(0.0, 1.0).powi(2);
     }
     Vec3::splat(glow)
+        Some((Feat::Slam, p)) => glow += SLAM_GLOW * smooth(p),
 }
 
-/// The fire an imp is gathering to throw: where it is in the cup of the hand
-/// that `parts` (from [`enemy_parts`]) puts it in, and how much of it there
-/// is, from 0 to 1. None while it gathers none.
+/// The fire an imp or a slag golem is gathering to throw: where it is in the
+/// cup of the hand that `parts` (from [`enemy_parts`]) puts it in, and how much
+/// of it there is, from 0 to 1. None while it gathers none.
 pub fn gathering_fire(enemy: &Enemy, parts: &[Mat4; part::COUNT]) -> Option<(Vec3, f32)> {
     let (Feat::Lob, p) = enemy.feat_progress()? else {
+    if let Some((Feat::Slam, t)) = enemy.since_feat() {
+        glow += SLAM_GLOW * (1.0 - t / SLAM_COOLS).clamp(0.0, 1.0);
+    }
         return None;
     };
-    let hand = parts[part::forearm(part::RIGHT)];
+    let (side, palm) = match enemy.kind {
+        EnemyKind::SlagGolem => (part::LEFT, models::RAKE_PALM),
+        _ => (part::RIGHT, models::IMP_PALM),
+    };
+    let hand = parts[part::forearm(side)];
     let grown = smooth((p - 0.4 * SCOOPED) / (0.9 * LOB_BACK));
-    (grown > 0.0).then(|| (hand.transform_point3(models::IMP_PALM), grown))
+    (grown > 0.0).then(|| (hand.transform_point3(palm), grown))
 }
 
 #[cfg(test)]

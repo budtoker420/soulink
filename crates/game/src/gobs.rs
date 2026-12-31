@@ -1,6 +1,7 @@
-//! An imp's fire as it is seen (see [`crate::combat::Lob`]): gathering in the
-//! cup of its hand, going over in a high arc, and burning on the floor where
-//! it comes down.
+//! The fire an imp or a slag golem throws as it is seen (see
+//! [`crate::combat::Lob`]): gathering in the cup of its hand, going over in a
+//! high arc, and burning on the floor where it comes down; and the floor
+//! alight round a golem that has brought its fists down on it.
 //!
 //! It is the same fire as a torch's ([`crate::fire`]), smaller: one flame in
 //! the hand and one round the gob, blown back along its flight, and over a
@@ -23,7 +24,7 @@ use engine::{
 use crate::{
     actors::ModelSet,
     anim,
-    combat::{Blaze, Combat, Lobbed},
+    combat::{Blaze, Combat, EnemyKind, Lobbed},
     fire::{Flame, Seen},
     models::{self, Model},
 };
@@ -31,12 +32,13 @@ use crate::{
 /// Seconds in a tick of the fight.
 const TICK: f32 = 1.0 / 60.0;
 
-/// How high the hand lets go of a gob, in tiles: at the top of its reach.
-const LET_GO_HIGH: f32 = 0.46;
-/// How far over the straight line from there to the floor the arc rises at
+/// How high the hand lets go of a gob, in tiles: at the top of its reach. And
+/// how far over the straight line from there to the floor the arc rises at
 /// its middle: high enough to go over anybody's head, under a ceiling at
-/// 1.5.
-const ARC: f32 = 1.02;
+/// 1.5. An imp's, thrown up from low down, and a slag golem's, hurled from
+/// over its shoulder.
+const IMPS_ARC: (f32, f32) = (0.46, 1.02);
+const GOLEMS_ARC: (f32, f32) = (1.08, 0.62);
 
 /// How big a gob's flame is against a wall torch's, and what the hand holds
 /// by the time it throws; and the hot heart of it, a soft ball of light: how
@@ -51,9 +53,13 @@ const TUMBLE: f32 = 7.0;
 /// How wide the picture of a puff is as it is modelled ([`models::Blaze`]).
 const PUFF: f32 = 0.1;
 
-/// The flames on a burning floor, and how big one is in the middle and at
-/// the edge.
+/// The flames on a floor burning as wide as an imp's gob sets it, and the most
+/// there are on one that burns wider: spread thinner, since the glow under
+/// them says where it burns and each is several pictures to draw. And how big
+/// one is in the middle and at the edge.
 const FLAMES: usize = 15;
+const FLAMES_OVER: f32 = 0.75;
+const MOST_FLAMES: usize = 28;
 const MIDDLE_FLAME: f32 = 0.82;
 const EDGE_FLAME: f32 = 0.46;
 /// How far out the last of them stands, as a share of how far the fire
@@ -86,12 +92,16 @@ pub const MOST_LIGHTS: usize = 4;
 /// Past this many tiles from the eye none of it is drawn: the fog has it.
 const FAR: f32 = 13.0;
 
-/// Where a gob is `share` of the way (0 to 1) through its flight: from the
+/// Where `lob` is `share` of the way (0 to 1) through its flight: from the
 /// hand, over in a high arc, to the floor.
-pub fn arc(from: Vec2, to: Vec2, share: f32) -> Vec3 {
+pub fn arc(lob: &Lobbed, share: f32) -> Vec3 {
     let s = share.clamp(0.0, 1.0);
-    let over = from.lerp(to, s);
-    let high = LET_GO_HIGH * (1.0 - s) + 4.0 * ARC * s * (1.0 - s);
+    let over = lob.from.lerp(lob.to, s);
+    let (let_go, rise) = match lob.kind {
+        EnemyKind::SlagGolem => GOLEMS_ARC,
+        _ => IMPS_ARC,
+    };
+    let high = let_go * (1.0 - s) + 4.0 * rise * s * (1.0 - s);
     Vec3::new(over.x, high, over.y)
 }
 
@@ -119,6 +129,12 @@ fn burning(blaze: &Blaze) -> f32 {
     (1.0 + 0.7 * flare * flare) * dying
 }
 
+/// How many flames there are on a floor that burns `radius` tiles out.
+fn flames_on(radius: f32) -> usize {
+    let wider = (radius / FLAMES_OVER).powi(2);
+    ((FLAMES as f32 * wider).round() as usize).clamp(FLAMES, MOST_FLAMES)
+}
+
 /// The flames on a burning floor, each on a spot of its own, scattered as
 /// evenly as seeds in a sunflower, biggest in the middle.
 fn flames(blaze: &Blaze) -> impl Iterator<Item = Flame> + '_ {
@@ -127,8 +143,9 @@ fn flames(blaze: &Blaze) -> impl Iterator<Item = Flame> + '_ {
     // Spreading from the middle as it bursts.
     let lit = (blaze.lasts - blaze.left).max(0.0);
     let spread = 0.35 + 0.65 * (lit / (0.5 * FLARE)).min(1.0);
-    (0..FLAMES).map(move |i| {
-        let out = (i as f32 / (FLAMES - 1) as f32).sqrt();
+    let count = flames_on(blaze.radius);
+    (0..count).map(move |i| {
+        let out = (i as f32 / (count - 1) as f32).sqrt();
         let way = phase + i as f32 * 2.4;
         let at =
             blaze.pos + Vec2::new(way.cos(), way.sin()) * (out * OUTERMOST * blaze.radius * spread);
@@ -208,7 +225,7 @@ fn gob(
     .draw(scene, models, Seen::From(eye), time, glow);
 }
 
-/// Adds every fire of the imps' to `scene` as it is seen from `eye` at
+/// Adds every fire thrown and every floor alight to `scene` as it is seen from `eye` at
 /// `time`, `alpha` of the way through the last tick. `brightness` (0 to 1)
 /// dims it all, for fades.
 pub fn draw(
@@ -243,12 +260,12 @@ pub fn draw(
     let late = (1.0 - alpha.clamp(0.0, 1.0)) * TICK;
     for lob in &combat.lobs {
         let s = share(lob, late);
-        let at = arc(lob.from, lob.to, s);
+        let at = arc(lob, s);
         if !near(at) {
             continue;
         }
         // Blown back the way it came, and still fire: never pointing down.
-        let ahead = arc(lob.from, lob.to, s + 0.02) - arc(lob.from, lob.to, s - 0.02);
+        let ahead = arc(lob, s + 0.02) - arc(lob, s - 0.02);
         let back = -ahead.normalize_or_zero();
         let up = (Vec3::new(back.x, back.y.max(0.0), back.z) + 0.5 * Vec3::Y).normalize();
         let phase = phase_at(lob.to);
@@ -287,16 +304,16 @@ pub fn draw(
 mod tests {
     use super::*;
     use crate::{
-        combat::{Enemy, EnemyKind, Feat, Mind},
+        combat::{Enemy, Feat, Mind},
         models::{TONGUE_HEIGHT, part},
     };
 
     const EYE: Vec3 = Vec3::new(4.5, 0.82, 8.5);
 
-    fn thrown(t: f32) -> Lobbed {
-        let lob = EnemyKind::Imp.lob().unwrap();
+    fn thrown(kind: EnemyKind, t: f32) -> Lobbed {
+        let lob = kind.lob().unwrap();
         Lobbed {
-            kind: EnemyKind::Imp,
+            kind,
             elite: false,
             from: Vec2::new(4.5, 2.5),
             to: Vec2::new(4.5, 7.5),
@@ -331,34 +348,65 @@ mod tests {
 
     #[test]
     fn a_gob_goes_over_high_from_the_hand_to_the_floor() {
-        let flight = thrown(0.0).flight;
-        let (from, to) = (thrown(0.0).from, thrown(0.0).to);
-        let at = |t: f32| {
+        for (kind, let_go) in [
+            (EnemyKind::Imp, IMPS_ARC.0),
+            (EnemyKind::SlagGolem, GOLEMS_ARC.0),
+        ] {
+            let Lobbed {
+                flight, from, to, ..
+            } = thrown(kind, 0.0);
+            let at = |t: f32| {
+                let mut combat = Combat::default();
+                combat.lobs.push(thrown(kind, t));
+                let scene = seen(&combat, 1.0, 1.0);
+                // One light, where the gob is, and all of it light.
+                assert_eq!(scene.light_count(), 1);
+                assert!(scene.instances().iter().all(|i| i.glow && !i.held));
+                scene.lights()[0].position
+            };
+            let start = at(0.0);
+            assert!(Vec2::new(start.x, start.z).distance(from) < 1e-4);
+            assert!((start.y - let_go).abs() < 1e-4);
+            let end = at(flight);
+            assert!(Vec2::new(end.x, end.z).distance(to) < 1e-4 && end.y.abs() < 1e-4);
+            // Over the player's head at its height, and never into the
+            // ceiling.
+            let top = (0..=100)
+                .map(|i| at(flight * i as f32 / 100.0).y)
+                .fold(0.0, f32::max);
+            assert!((1.1..1.35).contains(&top), "{kind:?}: {top}");
+            let high = at(flight / 2.0).y;
+            assert!(high > crate::player::EYE_HEIGHT + 0.3, "{kind:?}: {high}");
+            // Between two ticks it is between where it was and where it is.
             let mut combat = Combat::default();
-            combat.lobs.push(thrown(t));
-            let scene = seen(&combat, 1.0, 1.0);
-            // One light, where the gob is, and all of it light.
-            assert_eq!(scene.light_count(), 1);
-            assert!(scene.instances().iter().all(|i| i.glow && !i.held));
-            scene.lights()[0].position
+            combat.lobs.push(thrown(kind, 0.3));
+            let part = |alpha| seen(&combat, alpha, 1.0).lights()[0].position;
+            assert!(part(0.0).distance(at(0.3 - TICK)) < 1e-4);
+            assert!(part(0.5).z > part(0.0).z && part(0.5).z < part(1.0).z);
+        }
+    }
+
+    #[test]
+    fn a_floor_that_burns_wider_has_more_flames_but_only_so_many() {
+        let gob = burnt(3.0);
+        assert_eq!(flames(&gob).count(), FLAMES);
+        let slam = Blaze {
+            radius: 1.6,
+            ..burnt(3.0)
         };
-        let start = at(0.0);
-        assert!(Vec2::new(start.x, start.z).distance(from) < 1e-4);
-        assert!((start.y - LET_GO_HIGH).abs() < 1e-4);
-        let end = at(flight);
-        assert!(Vec2::new(end.x, end.z).distance(to) < 1e-4 && end.y.abs() < 1e-4);
-        // Over the player's head at its height, and never into the ceiling.
-        let top = (0..=100)
-            .map(|i| at(flight * i as f32 / 100.0).y)
-            .fold(0.0, f32::max);
-        assert!((1.1..1.35).contains(&top), "{top}");
-        assert!(at(flight / 2.0).y > crate::player::EYE_HEIGHT + 0.3);
-        // Between two ticks it is between where it was and where it is.
+        let count = flames(&slam).count();
+        assert!(count > FLAMES && count <= MOST_FLAMES, "{count}");
+        // Out to its edge, and no two far enough apart to stand between.
+        let at: Vec<Vec3> = flames(&slam).map(|f| f.foot).collect();
+        for a in &at {
+            let next = at.iter().filter(|b| *b != a).map(|b| a.distance(*b));
+            let next = next.fold(f32::MAX, f32::min);
+            assert!((0.12..0.62).contains(&next), "{next}");
+        }
+        // One light, as from any other.
         let mut combat = Combat::default();
-        combat.lobs.push(thrown(0.3));
-        let part = |alpha| seen(&combat, alpha, 1.0).lights()[0].position;
-        assert!(part(0.0).distance(at(0.3 - TICK)) < 1e-4);
-        assert!(part(0.5).z > part(0.0).z && part(0.5).z < part(1.0).z);
+        combat.blazes.push(slam);
+        assert_eq!(seen(&combat, 1.0, 1.0).light_count(), 1);
     }
 
     #[test]
@@ -433,24 +481,27 @@ mod tests {
     }
 
     #[test]
-    fn what_an_imp_gathers_burns_in_its_hand() {
-        let kind = EnemyKind::Imp;
-        let windup = kind.lob().unwrap().windup;
-        let mut combat = Combat::default();
-        let mut imp = Enemy::new(kind, false, 1, Vec2::new(4.5, 5.5));
-        combat.enemies.push(imp.clone());
-        assert!(seen(&combat, 1.0, 1.0).is_empty());
-        let feat = Feat::Lob;
-        imp.mind = Mind::Performing {
-            feat,
-            t: 0.9 * windup,
-        };
-        combat.enemies = vec![imp.clone()];
-        let scene = seen(&combat, 1.0, 1.0);
-        assert!(!scene.is_empty());
-        let hand = anim::enemy_parts(&imp, 1.0, 0.7, 0).0[part::forearm(part::RIGHT)]
-            .transform_point3(crate::models::IMP_PALM);
-        assert!(scene.lights()[0].position.distance(hand) < 1e-4);
+    fn what_is_gathered_to_throw_burns_in_the_hand_that_throws_it() {
+        for (kind, side, palm) in [
+            (EnemyKind::Imp, part::RIGHT, crate::models::IMP_PALM),
+            (EnemyKind::SlagGolem, part::LEFT, crate::models::RAKE_PALM),
+        ] {
+            let windup = kind.lob().unwrap().windup;
+            let mut combat = Combat::default();
+            let mut enemy = Enemy::new(kind, false, 1, Vec2::new(4.5, 5.5));
+            combat.enemies.push(enemy.clone());
+            assert!(seen(&combat, 1.0, 1.0).is_empty());
+            enemy.mind = Mind::Performing {
+                feat: Feat::Lob,
+                t: 0.9 * windup,
+            };
+            combat.enemies = vec![enemy.clone()];
+            let scene = seen(&combat, 1.0, 1.0);
+            assert!(!scene.is_empty());
+            let hand = anim::enemy_parts(&enemy, 1.0, 0.7, 0).0[part::forearm(side)]
+                .transform_point3(palm);
+            assert!(scene.lights()[0].position.distance(hand) < 1e-4);
+        }
         // Weaker than the floor it will set alight.
         assert!(HAND_LIGHT.0 < GOB_LIGHT.0 && GOB_LIGHT.0 < FLOOR_LIGHT.0);
         assert!(FLOOR_LIGHT.0 < crate::torches::TORCH_INTENSITY);
