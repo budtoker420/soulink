@@ -300,7 +300,7 @@ fn restore(value: &mut f32, max: f32, amount: u32) -> Option<u32> {
 pub(crate) fn on_the_belt(world: &mut crate::world::World, what: Consumable) {
     use crate::items::{Attributes, Item, ItemId, Rarity};
     let inventory = &mut world.character.inventory;
-    let _ = inventory.take(Place::Belt(0));
+    inventory.clear(Place::Belt(0));
     let item = Item {
         id: ItemId(900),
         name: what.def().name.to_string(),
