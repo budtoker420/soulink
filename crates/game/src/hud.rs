@@ -1718,6 +1718,9 @@ pub(crate) fn rest_look(view: &rest::RestView, kind: rest::Kind) -> RestLook {
 pub(crate) struct RestLayout {
     /// Each rest's iron frame, [`rest::Kind::index`] first.
     pub frames: [Rect; 2],
+    /// The box of the mark of the bargains in force, left of those and
+    /// level with their feet.
+    pub bargain: Rect,
     /// The top of the buff's box, and the right end of its words.
     buff_y: f32,
     right: f32,
@@ -1739,8 +1742,15 @@ impl RestLayout {
         let frames = [step, 0.0].map(|back| Rect::new(right - side - back, y, side, side));
         let keys_y = y - (SKILL_KEY_ABOVE + GLYPH_HEIGHT as f32) * k;
         let bar_y = sh - (HOLD_UP - GLYPH_HEIGHT as f32 - HOLD_GAP - BORDER) * k;
+        let mark = BUFF_BOX * k;
         Self {
             frames,
+            bargain: Rect::new(
+                frames[0].x - (SKILL_GAP + 2.0) * k - mark,
+                y + side - mark,
+                mark,
+                mark,
+            ),
             buff_y: keys_y - (BUFF_OVER_KEYS + BUFF_BOX) * k,
             right,
             hold: Rect::new(
@@ -1757,9 +1767,13 @@ impl RestLayout {
     /// Where the letter of `kind`'s key goes: centred over its well, as a
     /// skill's is.
     pub(crate) fn key_rect(&self, kind: rest::Kind) -> Rect {
+        self.over(self.frames[kind.index()], kind.def().key_name)
+    }
+
+    /// Where a letter or a figure goes that stands over `frame`.
+    fn over(&self, frame: Rect, text: &str) -> Rect {
         let k = self.scale as f32;
-        let frame = self.frames[kind.index()];
-        let (tw, th) = text_size(self.scale, kind.def().key_name);
+        let (tw, th) = text_size(self.scale, text);
         let cx = (frame.x + frame.w / 2.0).round();
         let y = frame.y - (SKILL_KEY_ABOVE + GLYPH_HEIGHT as f32) * k;
         Rect::new(cx - (tw as f32 / 2.0).round(), y, tw as f32, th as f32)
@@ -1803,7 +1817,7 @@ impl RestLayout {
     /// soft shadows and keys, the buff at its widest, the held key's name
     /// and framed bar with its end caps, and the word for a rest under way.
     #[cfg(test)]
-    pub(crate) fn parts(&self) -> [(&'static str, Rect); 4] {
+    pub(crate) fn parts(&self) -> [(&'static str, Rect); 5] {
         use rest::Kind;
         let k = self.scale as f32;
         let widest = |rects: Vec<Rect>| rects.into_iter().reduce(union).unwrap_or(Rect::ZERO);
@@ -1818,6 +1832,10 @@ impl RestLayout {
             ("buff", widest(buffs.concat())),
             ("held key", widest(hold)),
             ("resting", widest(words.to_vec())),
+            (
+                "bargains",
+                union(self.bargain, self.over(self.bargain, "7")),
+            ),
         ]
     }
 }
@@ -1830,6 +1848,9 @@ impl RestLayout {
 /// a rest key is held, the rest's name over a bar filling to where it
 /// begins, and its well lit. During a rest, a word in the middle of the
 /// dark that comes and goes with the eyes.
+///
+/// Beside the wells, while any bargain struck at an altar lasts, the mark of
+/// one, and how many there are over it if it is not the only one.
 pub fn draw_rest(ui: &mut Ui, view: &rest::RestView) {
     let s = scale(ui);
     let k = s as f32;
@@ -1855,6 +1876,20 @@ pub fn draw_rest(ui: &mut Ui, view: &rest::RestView) {
         etching::draw(ui, mark, well.x + k, well.y + k, size, Color::WHITE, style);
         let r = l.key_rect(kind);
         ui.text(r.x, r.y, s, key, kind.def().key_name);
+    }
+
+    if view.bargains > 0 {
+        let r = l.bargain;
+        ui.rect(r.x, r.y, r.w, r.h, WELL.with_alpha(0.7));
+        ui.rect_outline(r.x, r.y, r.w, r.h, k, RULE);
+        let art = r.inset(2.0 * k);
+        let mark = Mark::Sigil(sigils::Sigil::Bargain);
+        etching::draw(ui, mark, art.x, art.y, art.w, Color::WHITE, Style::Full);
+        if view.bargains > 1 {
+            let count = view.bargains.to_string();
+            let at = l.over(r, &count);
+            ui.text(at.x, at.y, s, TEXT, &count);
+        }
     }
 
     if let Some((kind, left)) = view.buff
@@ -4183,6 +4218,20 @@ mod tests {
             assert_eq!(time.right(), l.frames[1].right());
             assert!(icon.right() < name.x && icon.right() < time.x);
             assert!(!name.overlaps(&time));
+        }
+    }
+
+    #[test]
+    fn bargains_show_while_they_last_and_are_counted_past_the_first() {
+        let with = |bargains| RestView {
+            bargains,
+            ..both_ready()
+        };
+        for size in HUD_SIZES {
+            let none = rest_quads(&with(0), size);
+            let one = rest_quads(&with(1), size);
+            assert!(none < one);
+            assert_eq!(rest_quads(&with(2), size), one + 1, "and its figure");
         }
     }
 
