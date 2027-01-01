@@ -37,6 +37,16 @@ pub enum LoopId {
     TownAir,
     /// Crickets somewhere in the Town's dark.
     Crickets,
+    /// The score (see [`super::score`]): a quiet dungeon, and the title.
+    ScoreRest,
+    /// Something has noticed the player.
+    ScoreStalk,
+    /// The pulse of a fight.
+    ScoreFight,
+    /// A boss's or a sub-boss's weight, over the fight.
+    ScoreBoss,
+    /// The Town's.
+    ScoreTown,
 }
 
 /// The rate the beds are kept at: they are dark enough to need no more,
@@ -44,7 +54,7 @@ pub enum LoopId {
 pub const LOOP_RATE: u32 = RATE / 2;
 
 impl LoopId {
-    pub const ALL: [LoopId; 7] = [
+    pub const ALL: [LoopId; 12] = [
         LoopId::Air,
         LoopId::Draught,
         LoopId::Drone,
@@ -52,6 +62,11 @@ impl LoopId {
         LoopId::Portal,
         LoopId::TownAir,
         LoopId::Crickets,
+        LoopId::ScoreRest,
+        LoopId::ScoreStalk,
+        LoopId::ScoreFight,
+        LoopId::ScoreBoss,
+        LoopId::ScoreTown,
     ];
 
     /// Its position in [`LoopId::ALL`].
@@ -69,6 +84,11 @@ impl LoopId {
             LoopId::Portal => "bed_portal",
             LoopId::TownAir => "bed_town_air",
             LoopId::Crickets => "bed_crickets",
+            LoopId::ScoreRest => "score_rest",
+            LoopId::ScoreStalk => "score_stalk",
+            LoopId::ScoreFight => "score_fight",
+            LoopId::ScoreBoss => "score_boss",
+            LoopId::ScoreTown => "score_town",
         }
     }
 
@@ -94,6 +114,12 @@ impl LoopId {
             LoopId::Portal => &[12.0, 15.0],
             LoopId::TownAir => &[19.0, 23.0],
             LoopId::Crickets => &[11.0, 14.0],
+            // The fight's two are whole bars, so that they keep time.
+            LoopId::ScoreRest => &[38.4, 48.0],
+            LoopId::ScoreStalk => &[28.8, 33.6],
+            LoopId::ScoreFight => &[19.2, 24.0],
+            LoopId::ScoreBoss => &[24.0, 28.8],
+            LoopId::ScoreTown => &[38.4, 48.0],
         };
         lengths[variant % lengths.len()]
     }
@@ -115,6 +141,11 @@ impl LoopId {
             LoopId::Portal => super::town::portal_hum(d, seconds),
             LoopId::TownAir => super::town::town_air(d, seconds),
             LoopId::Crickets => super::town::crickets(d, seconds),
+            LoopId::ScoreRest => super::score::rest(d, seconds, variant),
+            LoopId::ScoreStalk => super::score::stalk(d, seconds, variant),
+            LoopId::ScoreFight => super::score::fight(d, seconds, variant),
+            LoopId::ScoreBoss => super::score::boss(d, seconds, variant),
+            LoopId::ScoreTown => super::score::town(d, seconds, variant),
         };
         full.truncate(full.len() & !1);
         // Halve the rate: everything above the new top is cut away first,

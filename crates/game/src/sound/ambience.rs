@@ -52,6 +52,11 @@ pub fn bed_tier(id: LoopId) -> f32 {
             LoopId::Portal => -11.0,
             LoopId::TownAir => -24.0,
             LoopId::Crickets => -29.0,
+            LoopId::ScoreRest => -19.0,
+            LoopId::ScoreStalk => -19.0,
+            LoopId::ScoreFight => -15.0,
+            LoopId::ScoreBoss => -14.0,
+            LoopId::ScoreTown => -19.0,
         }
 }
 

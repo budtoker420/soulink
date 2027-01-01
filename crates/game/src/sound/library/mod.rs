@@ -31,6 +31,7 @@ mod mourner;
 mod props;
 mod rest;
 mod reward;
+mod score;
 mod skills;
 mod town;
 mod traits;

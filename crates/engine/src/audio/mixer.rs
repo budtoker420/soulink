@@ -13,7 +13,7 @@ use super::reverb::Reverb;
 pub const MAX_VOICES: usize = 40;
 /// Beds that can sound at once, each in a slot of its own (see
 /// [`Mixer::bed`]). They are apart from the voices and never stolen.
-pub const BEDS: usize = 12;
+pub const BEDS: usize = 20;
 /// Seconds a bed takes to glide to where it was last steered (a time
 /// constant): slow enough that a turn of the head or a wall coming between
 /// never clicks or jumps, quick enough to follow them.

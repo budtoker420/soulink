@@ -14,6 +14,7 @@ pub mod ambience;
 pub mod analysis;
 pub mod dsp;
 pub mod library;
+pub mod score;
 pub mod wav;
 
 use std::{
@@ -2527,6 +2528,9 @@ pub struct Sfx {
     charging: bool,
     /// The dungeon's own noise, from one tick to the next.
     ambience: ambience::Ambience,
+    /// The score, and the gain the player has set for it.
+    score: score::Score,
+    music: f32,
 }
 
 impl Sfx {
@@ -2542,6 +2546,7 @@ impl Sfx {
             audio: Audio::open(),
             pending: Some(rx),
             dice: Some(Rng::for_floor(0x50_0D, 0, 0x5F_C0)),
+            music: 1.0,
             ..Self::default()
         }
     }
@@ -2551,6 +2556,11 @@ impl Sfx {
     pub fn set_volume(&mut self, gain: f32) {
         self.muted = gain <= 0.0;
         self.audio.set_master(gain.max(0.0));
+    }
+
+    /// Sets the gain the score plays at, under the master's.
+    pub fn set_music(&mut self, gain: f32) {
+        self.music = gain.max(0.0);
     }
 
     /// Whether anything can be heard.
