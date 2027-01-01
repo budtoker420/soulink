@@ -104,8 +104,10 @@ character's power through levels and better equipment.
 - A lever is never in a boss's arena, in a vault, beside a doorway, or
   worked from the entrance's own tile, and nothing is placed where one is
   pulled from or where a bar is taken off.
-- **Dart traps** (section 4.1e) are the one kind of trap for now.
-  **(proposed)** Where they go:
+- **Traps** (section 4.1e) are of four kinds: darts, spikes, a flame jet and
+  a gas vent. **(proposed)** Where they go is the same for all of them, each
+  being laid with a plate and a slit whether or not its kind has any use for
+  the slit:
   - A floor is given one to every six ordinary rooms and one more for every
     three floors down, at most 8, and at most 2 on the first floor.
   - The plate is 2 to 6 tiles from the slit in a straight line over plain
@@ -125,7 +127,7 @@ character's power through levels and better equipment.
   nearest thing left to do; secret rooms are not counted. The fifth floor is
   a boss's; the seventh, ninth and twelfth are sub-bosses'.
 
-  | Floor | Without | With | Shorter by | Barred doors | Gates on ways round | Vaults | Dart traps |
+  | Floor | Without | With | Shorter by | Barred doors | Gates on ways round | Vaults | Traps |
   |---|---|---|---|---|---|---|---|
   | 1 | 620 | 508 | 18.0% | 1.12 | 0.63 | 0.57 | 2.00 |
   | 3 | 628 | 524 | 16.6% | 1.06 | 0.81 | 0.68 | 3.92 |
@@ -403,7 +405,7 @@ keeps.
   before it is too common to say where one is. Torches hang as if a secret
   door were plain wall.
 
-### 4.1e Gates, levers, barred doors and dart traps
+### 4.1e Gates, levers, barred doors and traps
 Where a floor has them is in section 4.1. This is how the player meets them.
 
 - **A shut door** fills its doorway and blocks as a wall does, body, eye and
@@ -433,20 +435,38 @@ Where a floor has them is in section 4.1. This is how the player meets them.
   yet spent, a portal, one of the townsfolk and the stairs, each if it is in
   reach; then a lever or a bar; then a torch burning on the wall ahead
   (section 4.3a); and only then a search of that wall for a secret door.
-- **A dart trap** is a pressure plate in the floor and a slit in a wall that
-  looks along the floor over it. Neither is ever hidden: a careful eye finds
-  both. The plate springs under the middle of a body, whoever's it is, the
-  player's, an ally's or a living enemy's, and the darts are nobody's: each
-  strikes whoever is first in its way. Only a Gnome (section 4.6) is too
-  light for it.
+- **A trap** is a pressure plate in the floor and what comes of stepping on
+  it: darts out of a slit in a wall that looks along the floor over the
+  plate, spikes up through the plate itself, fire out of a nozzle where the
+  slit would be, or gas. None of it is ever hidden: a careful eye finds it.
+  The plate springs under the middle of a body, whoever's it is, the
+  player's, an ally's or a living enemy's, and what comes is nobody's: it
+  hurts whoever is in its way. Only a Gnome (section 4.6) is too light for
+  a plate. All four kinds have the same plate and the same rules for it.
+- **(proposed)** **Which kind** a trap is comes of the run's seed, its floor
+  and its place, and is the same each time the floor is made. How likely
+  each is goes by the stratum:
+
+  | Stratum | Darts | Spikes | Flame jet | Gas vent |
+  |---|---|---|---|---|
+  | The Cellars | 50 | 38 | 6 | 6 |
+  | The Crypt | 40 | 40 | 0 | 20 |
+  | The Caves | 15 | 45 | 0 | 40 |
+  | The Burning Deep | 8 | 10 | 60 | 40 |
+
+  The first floor has darts and spikes alone. A flame jet is only ever one
+  whose nozzle is 4 tiles or less from its plate; for a trap laid longer
+  than that the others share its part. Over 60 runs that makes 38 traps in
+  100 of the Burning Deep's flame jets and 43 gas vents.
 - **(proposed)** **The plate** is a slab 0.56 of a tile across. In a room it
   lies in the middle of its tile. In a passage it lies hard against one wall
   and leaves a lane along the other, 0.16 of a tile wide for the middle of
   the player, so it can be walked past without a dodge. Stepped on, it
-  clicks and sinks; the first dart leaves the slit 0.35 s after the click
-  and two more follow 0.12 s apart. It comes up armed once it has been clear
-  for 4 s: stood on, it stays down and looses nothing more. One with a body
-  on it already as the floor begins lies pressed, and looses nothing.
+  clicks and sinks, and 0.35 s after the click (0.33 for spikes) the trap
+  goes off. It comes up armed once it has been clear for 4 s: stood on, it
+  stays down and does nothing more. One with a body on it already as the
+  floor begins lies pressed, and does nothing.
+- **(proposed)** **Darts** come three to a step, 0.12 s apart.
 - **(proposed)** **A dart** flies level at chest height, 11 tiles a second
   as an enemy's arrow does, along the line over the slab, and is gone after
   20 tiles. It flies over props and stops at a wall, a shut door, a chest or
@@ -460,6 +480,48 @@ Where a floor has them is in section 4.1. This is how the player meets them.
     blocks it or, just raised, parries it.
   - Against an enemy's footing it has an impact of 8, and it shoves by a
     tenth of a tile: the third to strike a skeleton leaves it reeling.
+- **(proposed)** **Spikes** come up through the slab, all at once, and hurt
+  everyone whose body is over any of it, once. They stand 0.7 s and go
+  down. A player at a run is off the slab in time, and one who walks is not.
+  They catch a skeleton at its run, and a rat, a ghoul or a spider at its
+  own may be past them.
+  - They deal four darts' worth: 47.6 on the first floor, about what a
+    Brute's blow does, and as much more with depth as a dart.
+  - They come from underfoot, so no guard or shield meets them. Armour turns
+    its share, and a dodge slips them.
+  - They have an impact of 90: a skeleton reels, and so does a Brute that
+    was sure of its footing. Leading one over them is worth the trouble.
+  - Under an enemy at a charge they come up 0.08 s after the click, or it
+    would be long past them, as it may be past fire or gas; its charge ends
+    there. A charge is the one way to have a Brute cross a plate it can walk
+    round (section 4.4).
+- **(proposed)** **A flame jet** throws fire from its nozzle along the line
+  over the slab to one tile past it, for 1.2 s. A wall, a shut door, a chest
+  or an altar stops it.
+  - Everyone in the strip, 0.4 of a tile wide, burns every 0.2 s for half a
+    dart's worth: 6 on the first floor, and three darts' worth for whoever
+    stays in all of it.
+  - It is fire and no blow, as a burning floor is (section 4.4): no guard
+    meets it, armour turns its share, a dodge slips it, and it does nothing
+    to an enemy that no fire harms.
+- **(proposed)** **A gas vent** lets a cloud out of the plate that hangs 1.5
+  tiles round it for 6 s, wherever there is a clear line from the vent.
+  - Whoever is in it is given a dose of poison at once and another every half
+    second, each worth a fifth of a dart a second: 2.4 on the first floor. It
+    is the Rogue's poison (section 4.3) in all it does, and takes on the
+    undead as on anyone: a dose lasts 3 s, each more adds one second up to
+    7, and it grows to five doses, a whole dart a second. It goes on
+    working in whoever has left the cloud. This is the one thing that
+    poisons the player or their allies; no armour turns it, and only a
+    dodge as a dose falls slips that dose.
+  - If fire reaches the cloud it goes up, all at once, and is gone: everyone
+    in it takes four darts' worth, 47.6 on the first floor, with an impact
+    of 60. That is a blast like a bolt's: it can be dodged, blocked or
+    parried. What sets it off is a burning floor, which an imp's or a slag
+    golem's fire leaves, a cinder drake's breath, and a flame jet; but the
+    plates lie too far apart (section 4.1) for one trap's jet to reach
+    another's gas. A torch, on a wall or in a hand, does not, and neither
+    does a bolt, which is no fire.
 - **(proposed)** **A trap the player knows of** is marked on the map: one
   they have sprung, or that went off under somebody else within 9 tiles of
   them and in plain sight. One seen lying armed is not marked; that is for
@@ -470,6 +532,7 @@ Where a floor has them is in section 4.1. This is how the player meets them.
   open, as `--reveal` does with every secret door found. `--spring`, with
   `--screenshot`, springs the trap nearest the player, laying one before them
   on a floor that has none; with `--wait 0.45` its first dart is in the air.
+  `--trap <darts|spikes|flame|gas>` with it says what that trap is.
   `--map` prints a gate still shut as `G`, a barred door as `=`, the tile a
   lever is pulled from as `L`, a plate as `^` and a slit as `*`; a bookshelf,
   which was `=`, is `H`.
@@ -893,9 +956,10 @@ once, and leaves the character stronger for some minutes after.
   - **(proposed)** To an enemy choosing its way, the tile of an armed plate
     is 6 steps further off than it lies. So it goes round one in a room, and
     round by another passage if that is not much longer; and where the way
-    round is long, or there is none, it goes over the plate and takes the
-    darts. A plate that is down is floor like any other until it is armed
-    again. A boss on its way home goes by the same rule. An enemy making for
+    round is long, or there is none, it goes over the plate and takes what
+    comes. It is as wary of every kind, and of nothing but the plate: it
+    walks into gas that hangs. A plate that is down is floor like any other
+    until it is armed again. A boss on its way home goes by the same rule. An enemy making for
     an ally of the player's goes round the corner of a plate where there is
     room, and a spider does not circle onto one.
   - **(proposed)** Only their walking is wary. A charge, a step back and a
@@ -907,10 +971,13 @@ once, and leaves the character stronger for some minutes after.
   - **(proposed)** A dart strikes an enemy as a blow does: it rouses one
     struck unawares, a Wight's raised shield turns it, and it does nothing
     to a boss that nothing can harm.
-  - **(proposed)** What a dart kills is the player's kill, and pays the
+    So do fire and gas going up. Spikes do too, but that no shield turns
+    them.
+  - **(proposed)** What a trap kills is the player's kill, and pays the
     experience, coin and loot of any other. No blow of theirs did it, so
     no enchant that adds to a blow has a hand in it, and Reaver and
-    Siphoning (section 4.5) give nothing back for it.
+    Siphoning (section 4.5) give nothing back for it. Gas that poisons an
+    enemy to death is the exception: that pays them as all poison does.
 - Four tiers, weakest first: **normal, elite, sub-boss, boss**. Elites are
   tougher versions of normal enemies that can turn up on any floor, and
   what a secret room seals in (section 4.1) is always one.
@@ -2826,7 +2893,7 @@ once, and leaves the character stronger for some minutes after.
   waystone called up. In [Town], the merchant's goods and the
   jeweller's as they stand, with what each has been sold (and for a Thief the black market's, with which of them are unidentified), and on
   a visit by waystone the floor it goes back to (section 4.1c). What is over in a moment is not kept: a
-  swing half made, an arrow in the air, an enemy's raised arm, a door on
+  swing half made, an arrow or a trap's gas in the air, an enemy's raised arm, a door on
   its way open (it comes back open) and a plate that is down (every trap
   comes back armed), and **(proposed)** a skill's cooldown, so a character carried on finds
   their skills ready, with whatever a skill left running: Iron Body and
@@ -3913,10 +3980,11 @@ to hold every one, in the order they are declared. All of it is in
 Not in a table yet: anything else that lasts on the player (a slow, a potion
 that wears off), for which there is no system beyond the sight elixir's
 one timer, a venom vial's and barbed oil's counts of hits and the buffs of the two rests,
-whose numbers are a row each in `rest.rs` (`Kind::def`). Nor are traps, of
-which there is one kind: where one goes is worked out in
-`crates/dungeon/src/works.rs`, with the numbers for the ways round and the
-vaults, and what it does is in `traps.rs`. Gates, levers and barred doors
+whose numbers are a row each in `rest.rs` (`Kind::def`). Nor are traps:
+where one goes is worked out in `crates/dungeon/src/works.rs`, with the
+numbers for the ways round and the vaults; the plate and the darts are in
+`traps.rs`, and the other kinds (`TrapKind`) in `traps/hazards.rs`, with how
+likely each is a column of the stratum's row. Gates, levers and barred doors
 are in `doors.rs`.
 
 What the character screen says is worked out in `sheet.rs`, pure logic that
@@ -3971,8 +4039,6 @@ currency to the next one.
   Ironfist's Strength is growth enough.
 - Whether the Mage's Vitality should be raised and Cracked the Books made
   to take its 7 points openly, so the sheet shows the price.
-- What traps come after the dart trap. Spike plates, flame jets and gas
-  vents were put off, not ruled out.
 - Whether a door should ever shut again, and whether an enemy should ever
   open one. Neither happens now. (A gate on the way to the stairs is
   settled: there is none.)
