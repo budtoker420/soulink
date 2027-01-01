@@ -420,6 +420,11 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// gives the player back has to be heard in the middle of whatever put them
 /// there, and stands over the blows.
 ///
+/// Spikes coming up and a jet lighting are blows themselves, a step over a
+/// plain one; a cloud going up is bigger than either and still under a slam.
+/// Gas let out is a warning that goes on, no louder than a tell, and a torch
+/// put out is a small thing by whoever did it.
+///
 /// The player's feet are the most heard thing there is, and with what is
 /// worn over them (barely there, five decibels further down) they keep to
 /// the bottom. Their heart, near death, beats under every blow it warns of.
@@ -657,6 +662,11 @@ pub fn tier(id: SoundId) -> f32 {
         AltarTouched => -3.0,
         BargainStruck => 0.0,
         GraveRefused => 2.0,
+        SpikesUp => 1.0,
+        JetLit => 2.0,
+        GasVented => -3.0,
+        GasLit => 3.0,
+        TorchSnuffed => -7.0,
     }
 }
 
@@ -6804,6 +6814,23 @@ mod tests {
         // The candle keeps under the toll of the mark it brings.
         let heard = |id| heard_db(Cue::new(id));
         assert!(heard(SoundId::CandleLit) < heard(SoundId::MarkSettles) - 4.0);
+    }
+
+    #[test]
+    fn the_traps_are_as_loud_as_what_they_do() {
+        use SoundId::*;
+        let heard = |id| heard_db(Cue::new(id));
+        // Gas going up is the biggest of them, and no boss's slam.
+        assert!(heard(GasLit) < heard(Slam), "{}", heard(GasLit));
+        assert!(heard(GasLit) > heard(SpikesUp) && heard(GasLit) > heard(JetLit));
+        // What strikes is heard over the plate that gave, and a cloud let out
+        // under what strikes.
+        for id in [SpikesUp, JetLit] {
+            assert!(heard(id) > heard(PlateSink), "{id:?}");
+            assert!(heard(id) > heard(GasVented) + 3.0, "{id:?}");
+        }
+        assert!(heard(TorchSnuffed) < heard(ChestOpen) - 2.0);
+        assert!(heard(TorchSnuffed) > heard(Footstep) + 3.0);
     }
 
     #[test]

@@ -35,6 +35,7 @@ mod score;
 mod skills;
 mod town;
 mod traits;
+mod traps;
 mod world;
 
 use super::dsp::{Dice, finish};
@@ -654,10 +655,20 @@ pub enum SoundId {
     BargainStruck,
     /// A Second Grave Ring getting the player up from a killing blow.
     GraveRefused,
+    /// A spike trap's iron shooting up through its plate.
+    SpikesUp,
+    /// A flame trap's gas caught, and the roar of it.
+    JetLit,
+    /// A gas trap's vent letting go.
+    GasVented,
+    /// Its cloud going up.
+    GasLit,
+    /// A torch put out.
+    TorchSnuffed,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 290] = [
+    pub const ALL: [SoundId; 295] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -948,6 +959,11 @@ impl SoundId {
         SoundId::AltarTouched,
         SoundId::BargainStruck,
         SoundId::GraveRefused,
+        SoundId::SpikesUp,
+        SoundId::JetLit,
+        SoundId::GasVented,
+        SoundId::GasLit,
+        SoundId::TorchSnuffed,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -1248,6 +1264,11 @@ impl SoundId {
             SoundId::AltarTouched => "altar_touched",
             SoundId::BargainStruck => "bargain_struck",
             SoundId::GraveRefused => "grave_refused",
+            SoundId::SpikesUp => "spikes_up",
+            SoundId::JetLit => "jet_lit",
+            SoundId::GasVented => "gas_vented",
+            SoundId::GasLit => "gas_lit",
+            SoundId::TorchSnuffed => "torch_snuffed",
         }
     }
 
@@ -1599,6 +1620,11 @@ impl SoundId {
             SoundId::AltarTouched => altars::altar_touched(d),
             SoundId::BargainStruck => altars::bargain_struck(d),
             SoundId::GraveRefused => altars::grave_refused(d),
+            SoundId::SpikesUp => traps::spikes_up(d),
+            SoundId::JetLit => traps::jet_lit(d),
+            SoundId::GasVented => traps::gas_vented(d),
+            SoundId::GasLit => traps::gas_lit(d),
+            SoundId::TorchSnuffed => traps::torch_snuffed(d),
         };
         finish(raw, self.level())
     }

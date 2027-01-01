@@ -218,6 +218,10 @@ mod tests {
             AltarTouched,
             BargainStruck,
             GraveRefused,
+            SpikesUp,
+            JetLit,
+            GasLit,
+            TorchSnuffed,
         ] {
             let n = id.variants();
             let share = (0..n).map(|v| one_note(&id.render(v))).sum::<f32>() / n as f32;
