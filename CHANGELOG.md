@@ -19,6 +19,11 @@ figures quoted are the ones in force when that day's work landed; the spec
 - **A Second Grave Ring is heard saving you**: a lid shut, a breath dragged in,
   and the ground breaking open. It made only a faint glint before.
 
+#### Fixed
+
+- The line that says what the use key would do is gone while the full map is
+  open. It showed through the foot of the map.
+
 ### 31 December 2026
 
 #### Altars

@@ -1956,7 +1956,7 @@ impl World {
             up => up,
         };
 
-        // The full map covers where the banner goes.
+        // The banner and the prompt give way to the full map.
         let banner = self.banner_alpha();
         if banner > 0.0 && map != MapUp::Full {
             let (label, kind) = (self.floor_label(), self.floor_kind_label());
@@ -1966,7 +1966,9 @@ impl World {
             );
             hud::draw_banner(ui, &label, kind, calm, banner);
         }
-        if let Some(prompt) = self.prompt() {
+        if map != MapUp::Full
+            && let Some(prompt) = self.prompt()
+        {
             hud::draw_prompt(ui, &prompt);
         }
         if let Some((text, left)) = &self.notice

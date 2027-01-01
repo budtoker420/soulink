@@ -1631,6 +1631,28 @@ mod tests {
     }
 
     #[test]
+    fn the_use_prompt_gives_way_to_the_full_map_alone() {
+        let mut world = calm(4);
+        world.on_floor_for = crate::world::BANNER_TIME;
+        let (x, y) = world.floor.stairs;
+        world.player.pos = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+        for up in MAPS {
+            world.map_up = up;
+            let mut quads = |phase| {
+                world.phase = phase;
+                let mut ui = Ui::new(1280, 720);
+                world.draw_ui(&mut ui);
+                (world.prompt().is_some(), ui.quad_count())
+            };
+            let (due, with) = quads(Phase::Playing);
+            // The same view with no prompt due: there is none while arriving.
+            let (arriving, without) = quads(Phase::Arriving { t: 0.0 });
+            assert!(due && !arriving);
+            assert_eq!(with > without, up != MapUp::Full, "{up:?}");
+        }
+    }
+
+    #[test]
     fn the_hud_draws_the_minimap_and_the_full_map_when_open() {
         let mut world = calm(4);
         world.explore_everything();
