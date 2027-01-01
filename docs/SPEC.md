@@ -2987,6 +2987,29 @@ once, and leaves the character stronger for some minutes after.
   does, higher. `--sounds` writes
   `town.wav`: [Town] left to itself, then a greeting, buying and selling, a
   lesson, and a walk to the portal and through it.
+- **(proposed)** **A score follows the fight.** Low music lies with the beds,
+  in four layers. A quiet dungeon has one; a second comes in while something
+  awake is hunting the player, a third in a real fight, and a fourth over it
+  while a boss or sub-boss is awake. [Town] has one of its own, and the
+  screens before a run have the quiet dungeon's alone.
+  What brings them in is tension, from 0 to 1, out of who is after the player.
+  Each counts 1, or its share of a pack for a kind that comes in packs; twice
+  that if an elite; 4 for a sub-boss and 6 for a boss; in full within 4 tiles,
+  falling to half at 12 and beyond. The sum `d` makes a tension of
+  `1 - e^(-0.6 d)`: 0.16 for a rat close by, 0.45 for a skeleton, 0.83 for
+  three and 0.97 for a boss. Under half health it is up to 0.15 more, but only
+  while something is after them. It rises to its height in about 1.5 seconds,
+  stays for 2 once the cause is gone, and takes 8 to fall all the way, so a
+  lull between two enemies does not end the music. The hunt comes in from 0 to
+  0.4, and drops to half from 0.5 to 0.9; the fight comes in from 0.25 to
+  0.75; the quiet layer thins to a quarter from 0.15 to 0.7. The boss's takes
+  3 seconds to come and 10 to go. When the player dies all but the quiet layer
+  goes in 2.5 seconds. From one place to another the music goes in 1.5 seconds
+  and the next comes in as long. In the dungeon every layer sinks in pitch
+  with the drone, and those not heard go on unheard, so that the fight's and
+  the boss's keep time. The music stays as it is while the game is paused, and
+  takes nothing from the simulation's dice. `--sounds` writes `score.wav`: the
+  score alone, from quiet through a hunt, a pack and a boss and back.
 - **(proposed)** **Coin found rings**, and the more of it the better it
   sounds. What a kill, a chest or a secret room pays is heard by the player
   alone a moment after the deed: bright gold discs struck together, each
