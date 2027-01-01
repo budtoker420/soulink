@@ -199,7 +199,8 @@ character's power through levels and better equipment.
   put by at the moment of death and waits, with whatever other deaths add
   to it, for the next new character, who starts in [Town] with all of it;
   the class screen says how much is waiting. A saved character carried on
-  gets none of it.
+  gets none of it, and the daily dungeon (section 4.7) neither takes any nor
+  passes any on.
 
 ### 4.1b [Town]
 "[Town]" is a placeholder name; the game shows it as "Town". It is the safe
@@ -2908,13 +2909,15 @@ once, and leaves the character stronger for some minutes after.
   saved. It lists the saved characters by class, in the order the class
   screen has them, and within a class the one played last first: name, level and
   race, where they wait, coin, enemies slain and how long ago they were played, and after
-  the name of one made without permadeath "No permadeath", small and dim.
+  the name of one made without permadeath "No permadeath", or of one in a
+  daily dungeon "Daily", small and dim.
   The one played last of all is picked to begin with, and on coming back
   from a run whoever was just played. Up and Down choose, round from the last
   to the first, Enter carries the character on, Delete or X deletes it after
   asking, and under the list are New character (to the race screen, section
-  4.6), Leaderboard (the past runs, below), Settings (section 4.9) and Quit.
-  With the mouse a click takes one of those four; a click picks a character
+  4.6), Daily dungeon (below), Leaderboard (the past runs, below), Settings
+  (section 4.9) and Quit.
+  With the mouse a click takes one of those five; a click picks a character
   and a second click carries them on.
   The small X at the end of a row asks, and deletes on a second click half a
   second later or more, so a double click deletes nobody. The wheel scrolls
@@ -2926,6 +2929,26 @@ once, and leaves the character stronger for some minutes after.
   (section 4.11), and beside the seed on the pause screen. None of
   these screens takes a click in its first 0.3 s, so that a double click
   on the screen before it chooses nothing on it.
+- **The daily dungeon** is a run whose seed comes from the date in UTC and
+  nothing else, so everybody who plays that day gets the same dungeon, with
+  nothing sent or fetched. The same class with the same choices sets out with
+  the same kit, and finds the same goods, floors, enemies, altars and loot.
+  The seed of a day never changes, in any version of the game.
+  - Its plate on the characters screen leads through the race and class
+    screens as New character does, and name, race, class and trait are a free
+    choice. **(proposed)** Both say "Daily dungeon, 1 January 2027" at their
+    top right, where the class screen tells of coin passed on otherwise. The
+    day is the one it is when the class is picked.
+  - It is always with permadeath: the switch is shown on and does not turn.
+    How the player had it comes back with the next run that is not daily.
+  - It sets out with no coin passed on, which waits for the next other run,
+    and passes none on, so that the runs of a day compare. It takes no other
+    run's seed.
+  - There may be any number of tries a day. After a death the race screen
+    leads to a run like any other.
+  - The day is kept with the run, in its save and on the leaderboard: one
+    carried on after midnight counts for the day it was begun. **(proposed)**
+    The characters screen's status bar says the date.
 - **The leaderboard** lists the past runs, best first. Every death that ends
   a character for good leaves a record of the run, kept on this computer
   only: nothing of it is sent anywhere.
@@ -2939,6 +2962,12 @@ once, and leaves the character stronger for some minutes after.
     then the greatest net worth, then the latest. Over the list stand the
     bests of all the runs: how many there are, the deepest, the richest, the
     most slain and the longest.
+  - It has two tabs, Runs and Daily, turned to with Left and Right or a
+    click, and opens on Runs. The runs of daily dungeons are under Daily and
+    not among the others. There the latest day comes first, and the best
+    first within a day; **(proposed)** the status bar and, where there is the
+    room, each row say the date, and a run's place is among those of its day.
+    The bests over the list are those of the tab's own runs.
   - Up and Down or a click choose a run, the wheel scrolls the list, and the
     status bar says more of the run chosen or under the mouse. Escape, Enter
     or the Back plate goes back to the characters screen, with Leaderboard
@@ -2950,7 +2979,8 @@ once, and leaves the character stronger for some minutes after.
     the `saves` folder. One that cannot be read is skipped and left as it
     is, and deleting the file takes the run off the list. The headless runs
     neither read nor write them: `--leaderboard` in a `--screenshot`
-    pictures the screen with runs made up.
+    pictures the screen with runs made up, and `--daily` with it the Daily
+    tab.
 - **(proposed)** A character is played in one copy of the game at a time.
   Another copy still lists them, but will not carry them on or delete them,
   and says why: "Brakka is being played in another window". They are free
@@ -3033,7 +3063,10 @@ once, and leaves the character stronger for some minutes after.
   (`grave = spent`). A floor saved before there were altars has no such line
   and gets no altar, then or once it is saved again, and the version is
   unchanged. A relic is written as any
-  other piece is, and known again by its name. Whether a floor is still made
+  other piece is, and known again by its name. A run of a daily dungeon has a
+  line with its day, counted from 1 January 1970 (`daily = 20819`), in its
+  save and in its `.run` file; any other has none, as every file from before,
+  and the version is unchanged. Whether a floor is still made
   as it was is judged by its gates, levers, barred doors, traps and altar too.
 - On the command line, asking for a class, a place to start or something
   to start with (`--name`, `--race`, `--class`, `--trait`, `--specialty`, `--depth`, `--pos`,
