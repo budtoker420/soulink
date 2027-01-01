@@ -94,6 +94,7 @@ mod soak;
 #[cfg(test)]
 mod soak_goods;
 mod sound;
+mod stealth;
 mod strata;
 mod tabs;
 mod textures;

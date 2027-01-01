@@ -3,7 +3,7 @@
 //! Each attribute turns into a multiplier on something the fight already
 //! has: Strength on the damage of melee and ranged weapons (and bare hands),
 //! Wisdom on the damage of magic weapons, Dexterity on how fast melee and
-//! ranged weapons attack, Intelligence on how fast magic weapons cast,
+//! ranged weapons attack and how near enemies notice from, Intelligence on how fast magic weapons cast,
 //! Agility on how fast the player walks and runs, how much stamina they
 //! have and how fast it comes back, and Vitality on how fast health comes
 //! back. Vitality and Intelligence also set maximum health and mana, which
@@ -71,6 +71,12 @@ pub const COOLDOWN_PER_POINT: f32 = 0.01;
 /// wisest still wait, and a fool does not wait for ever.
 pub const COOLDOWN_RANGE: (f32, f32) = (0.6, 1.25);
 
+/// Dexterity: how much nearer enemies notice from, per point.
+pub const STEALTH_PER_POINT: f32 = 0.02;
+/// How far off enemies notice from never goes outside this range of their
+/// own: the clumsy are no louder than anyone.
+pub const STEALTH_RANGE: (f32, f32) = (0.5, 1.0);
+
 /// What a set of attributes does in play, as multipliers. All 1 with every
 /// attribute at [`NEUTRAL`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -98,6 +104,8 @@ pub struct Derived {
     /// Wisdom: a skill's cooldown ([`crate::skills::SkillDef::cooldown`])
     /// runs this many times as long: under 1 for the wise.
     pub cooldown: f32,
+    /// Dexterity: enemies notice from this many times as far off.
+    pub stealth: f32,
 }
 
 /// `1 + per_point * (value - NEUTRAL)`, clamped to `range`. Worked in `f32`
@@ -119,6 +127,7 @@ impl Derived {
         stamina_regen: 1.0,
         health_regen: 1.0,
         cooldown: 1.0,
+        stealth: 1.0,
     };
 
     /// The multipliers `attributes` (totals, gear included) give.
@@ -142,6 +151,7 @@ impl Derived {
                 HEALTH_REGEN_RANGE,
             ),
             cooldown: multiplier(get(Attribute::Wisdom), -COOLDOWN_PER_POINT, COOLDOWN_RANGE),
+            stealth: multiplier(get(Attribute::Dexterity), -STEALTH_PER_POINT, STEALTH_RANGE),
         }
     }
 
@@ -227,6 +237,12 @@ pub fn movement(character: &Character) -> f32 {
 /// the skill's own cooldown: Wisdom's, then what modifiers take off it.
 pub fn cooldown(character: &Character) -> f32 {
     Derived::of(&character.attributes()).cooldown * crate::traits::boons(character).cooldown
+}
+
+/// From how many times as far off as anyone `character` is noticed, by
+/// Dexterity alone.
+pub fn stealth(character: &Character) -> f32 {
+    Derived::of(&character.attributes()).stealth
 }
 
 /// `character`'s stamina when rested: [`MAX_STAMINA`] as their Agility has
@@ -555,6 +571,21 @@ mod tests {
         for magic in [staff, wand] {
             assert!((wise.weapon(magic).damage - magic.damage * 1.5).abs() < 1e-4);
             assert_eq!(strong.weapon(magic).damage, magic.damage);
+        }
+    }
+
+    #[test]
+    fn dexterity_brings_noticing_nearer_within_bounds() {
+        let of = |dex| Derived::of(&only(Attribute::Dexterity, dex)).stealth;
+        for (dex, want) in [
+            (-50, 1.0),
+            (6, 1.0),
+            (10, 1.0),
+            (20, 0.8),
+            (35, 0.5),
+            (900, 0.5),
+        ] {
+            assert!((of(dex) - want).abs() < 1e-6, "{dex}: {}", of(dex));
         }
     }
 

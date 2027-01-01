@@ -61,6 +61,7 @@ starts a mage on a chosen seed, and `--name` and `--race` say who they are.
 | T, B | Hold for a short rest, or a long one |
 | I, C | Inventory, character; Tab turns the page |
 | M | Map: at the side, then full, then away |
+| L | Put out the light you carry, or light it again |
 | 1 to 6 | Use what is on the belt |
 | Esc | Pause |
 | F11 or Alt+Enter | Fullscreen, and back |

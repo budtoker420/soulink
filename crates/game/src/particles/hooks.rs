@@ -667,7 +667,7 @@ impl World {
         let me = self.player.pos;
         let near = |p: Vec2| p.distance_squared(me) < NEARBY * NEARBY;
         let out = &mut self.particles;
-        for torch in &self.torches {
+        for torch in self.torches.iter().filter(|t| !t.out) {
             let foot = torch.mount();
             if !near(foot) {
                 continue;

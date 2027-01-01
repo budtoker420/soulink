@@ -89,7 +89,7 @@ const BELT_KEYS: [KeyCode; 6] = [
 ];
 /// Every key that does something in play or on a screen, but for the one
 /// that uses things and those that put up a screen the fight stops for.
-const KEYS: [KeyCode; 16] = [
+const KEYS: [KeyCode; 17] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -97,6 +97,7 @@ const KEYS: [KeyCode; 16] = [
     KeyCode::ShiftLeft,
     KeyCode::Space,
     KeyCode::KeyR,
+    KeyCode::KeyL,
     KeyCode::KeyZ,
     KeyCode::KeyX,
     KeyCode::ArrowUp,

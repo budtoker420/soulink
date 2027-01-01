@@ -431,8 +431,8 @@ Where a floor has them is in section 4.1. This is how the player meets them.
   (section 4.8), and has it and the tile either side of it on the map.
 - **What the use key does first**: a thing on the floor, a chest, an altar not
   yet spent, a portal, one of the townsfolk and the stairs, each if it is in
-  reach; then a lever or a bar; and only then a search of the wall ahead for
-  a secret door.
+  reach; then a lever or a bar; then a torch burning on the wall ahead
+  (section 4.3a); and only then a search of that wall for a secret door.
 - **A dart trap** is a pressure plate in the floor and a slit in a wall that
   looks along the floor over it. Neither is ever hidden: a careful eye finds
   both. The plate springs under the middle of a body, whoever's it is, the
@@ -846,12 +846,40 @@ once, and leaves the character stronger for some minutes after.
   finisher, and the poison it takes is no blow. Big Game Hunter's 25%
   multiplies all of them as it does any blow.
 
+### 4.3a Stealth and light
+- **Light gives the player away.** How much of it is on them sets how far off
+  an enemy that has not noticed them sees them from: the whole of its
+  distance (section 4.4) in full light, **(proposed)** two fifths of it in the
+  dark, and in step between. A skeleton that sees 8 tiles sees 3.2.
+- **What counts as light.** A wall torch, a floor on fire and the fire of an
+  altar not yet spent, each in plain sight of the player. **(proposed)** A
+  torch lights them fully out to 3 tiles and not at all at 5.9; a fire fades
+  out over the 4 tiles past its edge. Several add up. A torch in the hand or
+  a lantern at the belt lights whoever carries it fully, wherever they are:
+  it shows the way, and shows them.
+- **A wall torch can be put out** with the use key by a player who faces it,
+  which prompts "Put out the torch". It stays out for as long as the floor
+  lasts. None can be lit again.
+- **L puts out the light the player carries**, and lights it again. The torch
+  or the lantern stays where it is worn.
+- **(proposed)** A sub-boss or a boss sees as far in the dark as in the light.
+- **The dark does nothing for ears.** An enemy within 1.5 tiles hears the
+  player whatever the light, and the alarm (section 4.4) carries as far. What
+  brings an enemy's hearing nearer as well as its sight is quiet gear, an
+  Elf's light foot, and Dexterity: **(proposed)** 2% a point over 10, to half
+  at the most. Dexterity under 10 costs nothing. All of these multiply.
+- **The HUD shows it**: an eye in a small box over the belt, wide open in
+  the light, half shut in a dim place and shut in the dark. Its iris and the
+  edge of its box are red while any enemy on the floor is after the player.
+- Once noticed, the player is not lost again by going into the dark.
+
 ### 4.4 Enemies
 - Placed by the generator according to depth.
 - Simple state-driven behaviour: idle, notice the player, chase, attack.
   An enemy notices a player in plain sight within 8 tiles (a skeleton), 9
   (a ghoul), 10 (the sub-boss) or 12 (the boss), and one within 1.5 tiles
-  whatever stands between.
+  whatever stands between. That is in full light: section 4.3a has what the
+  dark and the player's own stealth make of it.
 - **The alarm.** An enemy that notices the player, or is struck unawares,
   rouses every idle enemy within 5 tiles that it can see. One killed
   outright by that blow rouses them as it falls. Those roused this way do
@@ -2203,7 +2231,7 @@ once, and leaves the character stronger for some minutes after.
   | Strength | Damage | 2% damage with melee and ranged weapons and bare hands |
   | Vitality | Maximum health and health regeneration | 10 maximum health, on top of 50, and 3% faster health regeneration (0.2 a second at 10) |
   | Agility | Movement speed, maximum stamina and stamina regeneration | 1% walking and running speed, 1 maximum stamina (1.25% of 80) and 1% faster stamina regeneration (19 a second at 10) |
-  | Dexterity | Attack speed and stealth | 1% faster windup and recovery with melee and ranged weapons |
+  | Dexterity | Attack speed and stealth | 1% faster windup and recovery with melee and ranged weapons, and **(proposed)** noticed from 2% nearer |
   | Intelligence | Spell memory and spell casting speed | 5 mana, on top of 10, and 1% faster casting with a staff or wand |
   | Wisdom | Spell power and cooldown reduction | 2% damage with a staff or wand, and **(proposed)** 1% shorter skill cooldowns |
 
@@ -2216,7 +2244,8 @@ once, and leaves the character stronger for some minutes after.
   over 10 shortens it, so a Mage (Wisdom 14) sets out waiting 4% less
   than a skill's row says, a Ranger (8) 2% more and a Barbarian (6) 4%
   more.
-  Stealth has no system yet. On the inventory's character sheet an
+  How far off enemies notice from stays between 0.5 x and 1 x (section
+  4.3a). On the inventory's character sheet an
   attribute says in a few words what it governs ("Governs health and
   regeneration", "Governs pace and stamina", "Governs spell power,
   cooldowns").
@@ -2793,7 +2822,7 @@ once, and leaves the character stronger for some minutes after.
   work there, what is smashed, what lies on the ground, what is on the map,
   which
   secret doors are found, which gates and barred doors are open, which
-  traps the player knows of, and an open portal, a fallen boss's or one a
+  traps the player knows of, which wall torches are out, and an open portal, a fallen boss's or one a
   waystone called up. In [Town], the merchant's goods and the
   jeweller's as they stand, with what each has been sold (and for a Thief the black market's, with which of them are unidentified), and on
   a visit by waystone the floor it goes back to (section 4.1c). What is over in a moment is not kept: a
@@ -3924,8 +3953,7 @@ currency to the next one.
 - The town's real name. "[Town]" stays for now.
 - Can the Barbarian and the Mage use any weapon, or only their own kind? (The
   Ranger is settled: bows only, the crossbow among them.)
-- What do "stealth" (Dexterity) and "spell memory" (Intelligence) mean in
-  play? Neither has a system yet.
+- What does "spell memory" (Intelligence) mean in play? It has no system yet.
 - Whether the sixteen skills proposed in section 4.6, two for each class at
   levels 3 and 7, are the ones, and their numbers: what each costs, how
   long each waits and how hard each hits. The class ideas document has

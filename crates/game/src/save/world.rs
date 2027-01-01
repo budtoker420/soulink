@@ -219,6 +219,11 @@ impl World {
                 .filter(|t| t.known)
                 .map(|t| t.at.plate)
                 .collect(),
+            torches_out: if self.torches.iter().any(|t| t.out) {
+                self.torches.iter().map(|t| t.out).collect()
+            } else {
+                Vec::new()
+            },
             altars_spent: Some(self.combat.altars.iter().map(|a| a.spent).collect()),
             grave_spent: self.combat.fighter.grave_spent,
             portal: portal.map(|p| (p.pos, p.yaw)),
@@ -394,6 +399,10 @@ impl World {
         for trap in &mut self.combat.traps {
             trap.known = state.traps_known.contains(&trap.at.plate);
         }
+        for (torch, &out) in self.torches.iter_mut().zip(&state.torches_out) {
+            torch.out = out;
+        }
+        self.places.burn(&self.torches);
         let floor = &self.floor;
         self.combat.enemies.extend(callable);
         self.combat.enemies.retain_mut(|enemy| {

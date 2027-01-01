@@ -70,6 +70,8 @@ pub struct Torch {
     pub wall: (i32, i32),
     /// Where in its flicker it is, in radians: each torch keeps its own.
     pub phase: f32,
+    /// Put out by the player (see [`crate::stealth`]), for good.
+    pub out: bool,
 }
 
 impl Torch {
@@ -138,6 +140,7 @@ pub fn place(floor: &Floor, seed: u64) -> Vec<Torch> {
                             tile: (x, y),
                             wall,
                             phase: 0.0,
+                            out: false,
                         });
                     }
                 }
@@ -237,6 +240,7 @@ pub fn lights(
 ) -> Vec<TorchLight> {
     let mut near: Vec<(f32, &Torch)> = torches
         .iter()
+        .filter(|t| !t.out)
         .map(|t| (t.light_pos().distance_squared(camera), t))
         .filter(|(d2, _)| d2.sqrt() < DRAW_DISTANCE + TORCH_RADIUS)
         .collect();
@@ -276,6 +280,9 @@ pub fn draw(
             continue;
         }
         scene.draw(sconce, at, Vec3::ONE);
+        if t.out {
+            continue;
+        }
         // The flame burns as bright as the light it throws.
         let flame = Flame {
             foot: at.transform_point3(SCONCE_FLAME_BASE),
@@ -510,6 +517,7 @@ mod tests {
             tile: (4, 6),
             wall: (0, -1),
             phase: 0.0,
+            out: false,
         };
         // On the north face of tile (4, 6), facing south into the room.
         assert_eq!(t.mount(), Vec2::new(4.5, 6.0));

@@ -220,7 +220,7 @@ impl Stat {
                 "A point of stamina a point, and 1% of pace and of stamina's return, from 10."
             }
             Stat::Attribute(Attribute::Dexterity) => {
-                "Attack speed with melee weapons, bows and bare hands: 1% a point from 10."
+                "Attack speed but for magic: 1% a point from 10. Noticed from 2% nearer a point."
             }
             Stat::Attribute(Attribute::Intelligence) => {
                 "5 mana a point, and casting speed with a staff or a wand: 1% a point from 10."
@@ -1585,7 +1585,7 @@ impl Figures {
         let boons = traits::boons(ch);
         for (label, by, less) in [
             ("Impact on footing", boons.impact, false),
-            ("Noticed from", boons.noticed, true),
+            ("Noticed from", boons.noticed * derived::stealth(ch), true),
             ("Potions restore", boons.potions, false),
             ("Healing is worth", boons.healing, false),
             ("Damage taken", boons.harm, true),

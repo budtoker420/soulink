@@ -2069,6 +2069,11 @@ pub struct Fighter {
     /// What the player's blows are multiplied by against elites, sub-bosses
     /// and bosses (a trait, see [`crate::traits::big_game`]; 1 without).
     pub big_game: f32,
+    /// From how many times as far off they are noticed, by Dexterity (see
+    /// [`crate::derived::stealth`]).
+    pub stealth: f32,
+    /// How much light is on them, 0 (none) to 1 (see [`crate::stealth`]).
+    pub lit: f32,
     /// What the worn enchants do in the fight (see [`crate::enchants`];
     /// nothing without).
     pub gear: Gear,
@@ -2226,6 +2231,8 @@ impl Default for Fighter {
             harm: 1.0,
             life_steal: 0.0,
             big_game: 1.0,
+            stealth: 1.0,
+            lit: 1.0,
             gear: Gear::NONE,
             flurry: 0,
             flurry_left: 0.0,
@@ -2342,7 +2349,7 @@ impl Fighter {
     }
 
     /// From how far a `kind` notices them, as a multiple of what it does
-    /// anyone: what they wear's, and their race's.
+    /// anyone: what they wear's, their race's and their Dexterity's.
     pub fn noticed_by(&self, kind: EnemyKind) -> f32 {
         let race = self.race.def();
         let dead = if kind.is_undead() {
@@ -2350,7 +2357,12 @@ impl Fighter {
         } else {
             1.0
         };
-        (1.0 - self.gear.muffle).max(0.0) * race.noticed * dead
+        (1.0 - self.gear.muffle).max(0.0) * race.noticed * dead * self.stealth
+    }
+
+    /// The same by sight, which the light on them has a say in too.
+    pub fn seen_by(&self, kind: EnemyKind) -> f32 {
+        self.noticed_by(kind) * crate::stealth::seen_from(self.lit, kind)
     }
 
     /// Whether the weapon in hand swings (and so chains, charges and guards).
@@ -6072,10 +6084,17 @@ impl Combat {
                 }
                 Mind::Idle => {
                     // Quiet gear brings both how far it sees and how far it
-                    // hears the player from nearer, and so may their race.
+                    // hears the player from nearer, and so may their race
+                    // and Dexterity; the dark, only how far it sees. One
+                    // lying in wait goes by touch.
                     let near = fighter.noticed_by(e.kind);
+                    let seen = if e.disguised() {
+                        near
+                    } else {
+                        fighter.seen_by(e.kind)
+                    };
                     let sees =
-                        dist <= e.stats.notice * near && line_of_sight(grid, e.pos, player_pos);
+                        dist <= e.stats.notice * seen && line_of_sight(grid, e.pos, player_pos);
                     // One lying in wait gives no sign it has heard them.
                     let hears = dist <= HEARING * near && !e.disguised();
                     if sees || hears || rival.is_some() {

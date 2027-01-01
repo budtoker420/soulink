@@ -1844,6 +1844,8 @@ pub fn use_cue(used: Used, chests: &[Chest]) -> Option<Cue> {
         Used::Unbarred(x, y) => {
             Some(Cue::new(SoundId::DoorUnbar).at(Vec2::new(x as f32 + 0.5, y as f32 + 0.5)))
         }
+        // STAND-IN: `SoundId::TorchSnuffed`, once there is one.
+        Used::Snuffed(_) => Some(Cue::new(SoundId::DoorHeld)),
         // The player's own shoulder to it: heard where they are.
         Used::Held(..) => Some(Cue::new(SoundId::DoorHeld)),
     }
@@ -5804,6 +5806,7 @@ mod tests {
             PulledLever: [Used::PulledLever(2, 2)],
             Unbarred: [Used::Unbarred(2, 2)],
             Held: [Used::Held(2, 2)],
+            Snuffed: [Used::Snuffed(0)],
         });
         let refusals = every!(Refusal: Cooldown, Stamina, Mana, Weapon, Target);
         let chests = [Chest::new((3, 4), 0)];

@@ -20,6 +20,19 @@ figures quoted are the ones in force when that day's work landed; the spec
 - **Music has a volume of its own**, under Volume in the settings. At 0% it is
   silent and every other sound is left alone.
 
+#### Stealth
+
+- **Light gives you away.** In the dark an ordinary enemy sees you from two
+  fifths as far as before; by a torch, from as far as ever. A torch in your hand
+  or a lantern at your belt lights you up wherever you go. Bosses and sub-bosses
+  do not care, and nothing within a tile and a half needs to see you.
+- **Wall torches can be put out** with the use key, for good.
+- **L puts out the light you carry**, and lights it again.
+- **Dexterity makes you harder to notice**, by sight and by ear: 2% a point over
+  10, to half at the most.
+- **An eye over the belt shows how well seen you are**: open, half shut or
+  shut. It goes red while anything is after you.
+
 #### Sound
 
 - **Altars sound like what they are.** Touching one is a hand on cold stone and

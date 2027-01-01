@@ -552,6 +552,7 @@ mod tests {
                 let boots = Place::Equipped(Slot::Feet);
                 let mut item = world.character.inventory.take(boots).unwrap();
                 item.modifiers.clear();
+                item.bonuses = Default::default();
                 assert!(world.character.inventory.restore(boots, item));
             }
             world.apply_gear();

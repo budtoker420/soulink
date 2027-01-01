@@ -129,6 +129,8 @@ pub enum Used {
     Unbarred(u32, u32),
     /// Tried the shut door on this tile, which does not open from here.
     Held(u32, u32),
+    /// Put out the wall torch at this index into [`World::torches`].
+    Snuffed(usize),
 }
 
 /// Where the player is bound while [`Phase::Leaving`] fades the floor out.
@@ -193,6 +195,9 @@ pub struct World {
     winded: f32,
     /// The torches on this floor's walls, placed when it was generated.
     pub torches: Vec<Torch>,
+    /// Whether the player has put out the light they carry, without
+    /// putting it away (see [`World::douse`]).
+    pub(crate) doused: bool,
     /// The places on this floor that make a sound of their own: the
     /// torches again, and where water drips.
     pub places: crate::sound::ambience::Places,
@@ -365,6 +370,7 @@ impl World {
             fizzle: 0.0,
             winded: 0.0,
             torches,
+            doused: false,
             places,
             litter: furnishing.litter,
             ids,
@@ -600,10 +606,10 @@ impl World {
 
     /// The light the player carries, if any: the brightest of what is
     /// equipped, a torch in the off hand or a lantern at the belt (see
-    /// [`carried_light`]). Without one the dungeon is lit by its wall
-    /// torches and nothing else.
+    /// [`carried_light`]). Without one, or with it put out, the dungeon is
+    /// lit by its wall torches and nothing else.
     pub fn light(&self) -> Option<items::LightSource> {
-        self.character.inventory.light()
+        self.character.inventory.light().filter(|_| !self.doused)
     }
 
     /// Gives the character a torch or a lantern and equips it, whatever is
@@ -759,6 +765,7 @@ impl World {
         fighter.harm = boons.harm;
         fighter.life_steal = crate::traits::life_steal(&self.character);
         fighter.big_game = crate::traits::big_game(&self.character);
+        fighter.stealth = crate::derived::stealth(&self.character);
         fighter.raises = crate::traits::raising(&self.character);
         fighter.companions = boons.companions;
         // A coat of oil goes with the weapon it was on.
@@ -1010,7 +1017,8 @@ impl World {
     /// open the chest in reach, turn to the altar in reach, step into the
     /// portal in reach, deal with whoever of the townsfolk is in reach, take
     /// the stairs if standing on them, pull the lever or take the bar off the
-    /// door in reach, search the wall the player is facing for a secret door.
+    /// door in reach, put out the torch on the wall the player is facing, or
+    /// search that wall for a secret door.
     pub fn use_key(&mut self) -> Used {
         if !self.can_use() {
             return Used::Nothing;
@@ -1038,6 +1046,10 @@ impl World {
         }
         if let Some(used) = self.use_door() {
             return used;
+        }
+        if let Some(i) = self.torch_in_reach() {
+            self.snuff(i);
+            return Used::Snuffed(i);
         }
         let facing = interact::facing_tile(
             &self.floor,
@@ -1185,6 +1197,9 @@ impl World {
         }
         let before = self.player.pos;
         let forward = self.player.forward();
+        // A light put on after the last was taken off burns.
+        self.doused &= self.character.inventory.light().is_some();
+        self.combat.fighter.lit = self.lit();
         self.events.append(&mut self.thrown);
         self.combat.tick(
             &self.floor,
@@ -1600,6 +1615,9 @@ impl World {
                     }
                 }
                 if self.phase == Phase::Playing {
+                    if input.was_pressed(crate::stealth::LIGHT_KEY) {
+                        self.douse();
+                    }
                     self.tick_rest_keys(input, dt);
                 }
             }
@@ -1765,7 +1783,11 @@ impl World {
         }
         if !self.on_stairs() {
             let spent = altar.map(|_| "The altar is spent".to_string());
-            return self.door_prompt().or(spent);
+            let torch = || {
+                self.torch_in_reach()
+                    .map(|_| "E  Put out the torch".to_string())
+            };
+            return self.door_prompt().or(spent).or_else(torch);
         }
         Some(if self.combat.boss_alive() {
             "The way down is sealed".to_string()
@@ -1868,7 +1890,8 @@ impl World {
             .inventory
             .equipped(items::Slot::OffHand)
             .and_then(items::Item::light)
-            == Some(items::LightSource::Torch);
+            == Some(items::LightSource::Torch)
+            && !self.doused;
         // The hand that fires a flintlock puts the torch away to do it.
         let shot = crate::flintlock::shown(&self.character);
         actors::draw(
@@ -3583,6 +3606,8 @@ mod tests {
             };
             world.combat.enemies.truncate(1);
             sealed += 1;
+            // Seen as far off as anyone is.
+            assert!(world.give_light(items::LightSource::Lantern));
             world.combat.fighter.max_health = 1.0e9;
             world.combat.fighter.health = 1.0e9;
 

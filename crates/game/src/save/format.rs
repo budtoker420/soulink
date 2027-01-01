@@ -97,6 +97,9 @@ pub struct FloorState {
     pub doors_opened: Vec<(u32, u32)>,
     /// The plates of the traps the player knows of.
     pub traps_known: Vec<(u32, u32)>,
+    /// For each of the floor's wall torches, in order, whether it has been
+    /// put out. Empty if none has.
+    pub torches_out: Vec<bool>,
     /// For each of the floor's altars, in order, whether it is spent. `None`
     /// from a file written before there were any: that floor has none, so
     /// that nothing stands where something was left.
@@ -406,6 +409,10 @@ fn floor_lines(f: &FloorState, line: &mut impl FnMut(&str, String)) {
     // What a plate is doing is not told: every trap comes back armed.
     for (x, y) in &f.traps_known {
         line("trap", format!("{x} {y}"));
+    }
+    // Since torches could be put out, and only once one has been.
+    if f.torches_out.contains(&true) {
+        line("snuffed", marks(&f.torches_out));
     }
     // Since altars came in, and of a floor without one too.
     if let Some(spent) = &f.altars_spent {
@@ -1253,6 +1260,11 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
         text.chars().map(mark).collect::<Result<Vec<bool>, _>>()
     };
     let chests_open = marks("chests", lines.one("chests")?, "open nor shut")?;
+    let torches_out = lines
+        .opt("snuffed")
+        .map(|text| marks("snuffed", text, "out nor burning"))
+        .transpose()?
+        .unwrap_or_default();
     let altars_spent = lines
         .opt("altars")
         .map(|text| marks("altars", text, "spent nor whole"))
@@ -1352,6 +1364,7 @@ fn parse_floor(lines: &Lines<'_>) -> Result<FloorState, String> {
         doors_found,
         doors_opened,
         traps_known,
+        torches_out,
         altars_spent,
         grave_spent,
         portal,
@@ -1443,6 +1456,7 @@ pub(crate) mod tests {
                 doors_found: vec![(3, 4), (11, 2)],
                 doors_opened: vec![(7, 1), (2, 12)],
                 traps_known: vec![(5, 9), (14, 3)],
+                torches_out: vec![false, true],
                 altars_spent: Some(vec![true]),
                 grave_spent: true,
                 portal: Some((Vec2::new(9.5, 9.5), 3.0)),
@@ -1892,6 +1906,24 @@ pub(crate) mod tests {
             let text = told.replace("trap = 5 9", &format!("trap = {bad}"));
             assert!(Save::parse(&text).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_save_of_a_floor_with_every_torch_burning_says_nothing_of_torches() {
+        let mut save = sample(Class::Monk);
+        let told = save.to_text();
+        assert!(told.contains("\nsnuffed = 01\n"), "{told}");
+        assert_eq!(Save::parse(&told).unwrap().spot, save.spot);
+        let bad = told.replace("snuffed = 01", "snuffed = 02");
+        assert!(Save::parse(&bad).is_err());
+        let Spot::Floor(floor) = &mut save.spot else {
+            unreachable!()
+        };
+        floor.torches_out.clear();
+        // As it was written before one could be put out, and still reads.
+        let quiet = save.to_text();
+        assert_eq!(told.replace("snuffed = 01\n", ""), quiet);
+        assert_eq!(Save::parse(&quiet).unwrap().spot, save.spot);
     }
 
     #[test]

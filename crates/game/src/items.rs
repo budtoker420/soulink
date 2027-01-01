@@ -86,7 +86,7 @@ impl Attribute {
             Self::Strength => "Damage",
             Self::Vitality => "Health and regeneration",
             Self::Agility => "Pace and stamina",
-            Self::Dexterity => "Attack speed",
+            Self::Dexterity => "Attack speed and stealth",
             Self::Intelligence => "Mana and casting speed",
             Self::Wisdom => "Spell power, cooldowns",
         }

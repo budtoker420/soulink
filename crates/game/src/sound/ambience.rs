@@ -199,14 +199,19 @@ impl Places {
                 drips.push(at);
             }
         }
-        Self {
-            torches: torches
-                .iter()
-                .map(|t| t.mount() + t.facing() * 0.15)
-                .collect(),
+        let mut places = Self {
+            torches: Vec::new(),
             drips,
             key: seed ^ u64::from(floor.depth).wrapping_mul(0x9e37_79b9_7f4a_7c15),
-        }
+        };
+        places.burn(torches);
+        places
+    }
+
+    /// Hears those of `torches` that burn, and no others.
+    pub fn burn(&mut self, torches: &[Torch]) {
+        let burning = torches.iter().filter(|t| !t.out);
+        self.torches = burning.map(|t| t.mount() + t.facing() * 0.15).collect();
     }
 }
 
