@@ -56,6 +56,9 @@ const JET_PAST: f32 = 1.0;
 /// How far from the vent gas hangs, in tiles, and for how many seconds.
 pub const GAS_RADIUS: f32 = 1.5;
 pub const GAS_LASTS: f32 = 6.0;
+/// Seconds gas takes to come to a torch it hangs about, and so to get clear of
+/// it in.
+pub const GAS_FUSE: f32 = 0.8;
 /// Each dose of it, in darts a second, and the seconds from one dose to the
 /// next for whoever stays in it.
 pub const GAS_DARTS: f32 = 0.2;
@@ -173,7 +176,8 @@ pub(super) fn charged(enemies: &[Enemy], trap: &Trap) -> bool {
 /// Gas let out by a trap, hanging where there is a clear line from its vent.
 /// Whoever is in it is poisoned ([`crate::poison`]), again and again while
 /// they stay. Fire that reaches it, a jet's, a drake's or a burning floor's,
-/// sets all of it off at once. No torch does.
+/// sets all of it off at once, and so does a torch ([`Combat::flames`]) once
+/// it has hung [`GAS_FUSE`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cloud {
     pub pos: Vec2,
@@ -331,7 +335,9 @@ impl Combat {
             cloud.age += dt;
             cloud.left -= dt;
             cloud.beat -= dt;
-            cloud.lit |= (self.blazes.iter()).any(|b| cloud.holds(grid, b.pos, b.radius));
+            cloud.lit |= (self.blazes.iter()).any(|b| cloud.holds(grid, b.pos, b.radius))
+                || cloud.age >= GAS_FUSE
+                    && (self.flames.iter()).any(|&flame| cloud.holds(grid, flame, 0.0));
         }
         self.clouds.retain(|c| c.left > 1e-3);
         let lit: Vec<Cloud> = self.clouds.extract_if(.., |c| c.lit).collect();

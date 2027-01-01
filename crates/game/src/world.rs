@@ -1200,6 +1200,7 @@ impl World {
         // A light put on after the last was taken off burns.
         self.doused &= self.character.inventory.light().is_some();
         self.combat.fighter.lit = self.lit();
+        self.combat.flames = self.flames();
         self.events.append(&mut self.thrown);
         self.combat.tick(
             &self.floor,

@@ -520,8 +520,11 @@ Where a floor has them is in section 4.1. This is how the player meets them.
     parried. What sets it off is a burning floor, which an imp's or a slag
     golem's fire leaves, a cinder drake's breath, and a flame jet; but the
     plates lie too far apart (section 4.1) for one trap's jet to reach
-    another's gas. A torch, on a wall or in a hand, does not, and neither
-    does a bolt, which is no fire.
+    another's gas. A bolt does not, which is no fire.
+  - A torch sets it off too, one burning on a wall the gas hangs by or in
+    the player's hand, once the gas has been out for 0.8 s: time to get
+    clear. One put out does not (section 4.3a), nor does a lantern, which is
+    shut.
 - **(proposed)** **A trap the player knows of** is marked on the map: one
   they have sprung, or that went off under somebody else within 9 tiles of
   them and in plain sight. One seen lying armed is not marked; that is for

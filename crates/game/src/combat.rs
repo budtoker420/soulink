@@ -4472,6 +4472,9 @@ pub struct Combat {
     pub traps: Vec<Trap>,
     /// Clouds of gas hanging on the floor.
     pub clouds: Vec<Cloud>,
+    /// Where torches burn that gas would catch from: those on the walls and
+    /// the one in the player's hand. Set by the world each tick there is gas.
+    pub flames: Vec<Vec2>,
     /// Those who fight on the player's side (see [`crate::allies`]).
     pub crew: Crew,
     /// Elites are this share more common than the depth makes them (a

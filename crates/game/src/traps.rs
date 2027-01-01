@@ -45,6 +45,8 @@ use crate::{
 mod hazards;
 
 use hazards::charged;
+#[cfg(test)]
+pub(crate) use hazards::GAS_FUSE;
 pub use hazards::{Cloud, TrapKind};
 
 /// Half of how wide and how deep a plate's slab is, in tiles. One against a

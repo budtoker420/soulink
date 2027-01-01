@@ -17,7 +17,8 @@ use engine::{KeyCode, glam::Vec2};
 use crate::{
     combat::{EnemyKind, line_of_sight},
     interact,
-    torches::TORCH_RADIUS,
+    items::LightSource,
+    torches::{TORCH_RADIUS, Torch},
     world::World,
 };
 
@@ -69,6 +70,17 @@ impl World {
         light.min(1.0)
     }
 
+    /// Where there is a flame that gas would catch from, while there is gas: a
+    /// torch burning on a wall, or in the player's hand. A lantern is shut.
+    pub(crate) fn flames(&self) -> Vec<Vec2> {
+        if self.combat.clouds.is_empty() {
+            return Vec::new();
+        }
+        let hand = (self.light() == Some(LightSource::Torch)).then_some(self.player.pos);
+        let walls = self.torches.iter().filter(|t| !t.out).map(Torch::light_pos);
+        walls.map(|at| Vec2::new(at.x, at.z)).chain(hand).collect()
+    }
+
     /// The torch on the wall the player is facing, if it is in reach and
     /// burns. ([Town] has none.)
     pub(crate) fn torch_in_reach(&self) -> Option<usize> {
@@ -108,12 +120,13 @@ mod tests {
 
     use super::*;
     use crate::{
-        combat::{Enemy, Mind},
-        items::{Attribute, Class, LightSource},
+        combat::{Enemy, Event, Mind},
+        items::{Attribute, Class},
         player::Player,
         run::Run,
         save::format::Save,
-        torches::{self, TORCH_LIGHT, Torch},
+        torches::{self, TORCH_LIGHT},
+        traps::{GAS_FUSE, Trap, TrapKind},
         world::{USE_KEY, Used},
     };
 
@@ -273,6 +286,49 @@ mod tests {
         press(&mut world, None);
         assert!(world.give_light(LightSource::Torch));
         assert_eq!(world.light(), Some(LightSource::Torch));
+    }
+
+    #[test]
+    fn gas_goes_up_at_a_torch_on_the_wall_or_in_the_hand_and_not_at_one_put_out() {
+        // Whether gas let out at `plate` goes up, and after how long.
+        let goes_up = |plate: (u32, u32), change: &dyn Fn(&mut World)| {
+            let mut world = hall(Class::Rogue, Vec2::new(plate.0 as f32 + 0.5, 1.5));
+            world.combat.fighter.max_health = 1.0e6;
+            world.combat.fighter.health = 1.0e6;
+            let at = dungeon::DartTrap {
+                plate,
+                slit: (0, plate.1),
+                dir: (1, 0),
+                against: (0, 0),
+            };
+            let mut trap = Trap::new(at, TrapKind::Gas, 1);
+            trap.spring();
+            world.combat.traps = vec![trap];
+            change(&mut world);
+            let mut let_out = None;
+            (0..480).find_map(|tick| {
+                press(&mut world, None);
+                let has = |f: fn(&Event) -> bool| world.events.iter().any(f);
+                if has(|e| matches!(e, Event::GasVented { .. })) {
+                    let_out = Some(tick);
+                }
+                has(|e| matches!(e, Event::GasLit { .. }))
+                    .then(|| (tick - let_out.expect("let out first")) as f32 * DT)
+            })
+        };
+        let soon = |after: Option<f32>| after.is_some_and(|t| (t - GAS_FUSE).abs() < 0.05);
+        let (by_torch, far) = ((2, 3), (7, 1));
+        assert!(soon(goes_up(by_torch, &|_| {})));
+        assert_eq!(goes_up(by_torch, &|w| w.snuff(0)), None);
+        assert_eq!(goes_up(far, &|_| {}), None);
+        let hold = |w: &mut World, light| assert!(w.give_light(light));
+        assert!(soon(goes_up(far, &|w| hold(w, LightSource::Torch))));
+        assert_eq!(goes_up(far, &|w| hold(w, LightSource::Lantern)), None);
+        let doused = |w: &mut World| {
+            hold(w, LightSource::Torch);
+            w.douse();
+        };
+        assert_eq!(goes_up(far, &doused), None);
     }
 
     #[test]
