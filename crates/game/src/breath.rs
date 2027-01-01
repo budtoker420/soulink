@@ -69,24 +69,24 @@ const RUNNER: f32 = 0.95;
 const BEDS: usize = 7;
 const BED: Vec3 = Vec3::new(0.5, 0.115, 0.02);
 /// How wide the picture of a puff is as it is modelled ([`Blaze`]).
-const PUFF: f32 = 0.1;
+pub(crate) const PUFF: f32 = 0.1;
 
 /// The tints a scrap goes through: at the teeth, in the body of the fire and
 /// going out. Orange at its hottest and never white, for there are a great
 /// many of them over one another.
-const HOT: Vec3 = Vec3::new(0.6, 0.34, 0.15);
-const BODY: Vec3 = Vec3::new(0.52, 0.18, 0.05);
-const SPENT: Vec3 = Vec3::new(0.3, 0.05, 0.012);
+pub(crate) const HOT: Vec3 = Vec3::new(0.6, 0.34, 0.15);
+pub(crate) const BODY: Vec3 = Vec3::new(0.52, 0.18, 0.05);
+pub(crate) const SPENT: Vec3 = Vec3::new(0.3, 0.05, 0.012);
 
 /// Nearer the eye than the first of these a scrap is not drawn at all, and
 /// at the second it is all there: standing in it one sees it go by, and not
 /// the back of one picture.
-const TOO_NEAR: f32 = 0.15;
-const CLEAR: f32 = 0.7;
+pub(crate) const TOO_NEAR: f32 = 0.15;
+pub(crate) const CLEAR: f32 = 0.7;
 
 /// What it lights: its colour, and how bright it is and how far it reaches
 /// at the mouth and over the floor. Two lights, however much fire there is.
-const LIGHT: Vec3 = Vec3::new(1.0, 0.46, 0.17);
+pub(crate) const LIGHT: Vec3 = Vec3::new(1.0, 0.46, 0.17);
 const MOUTH_LIGHT: (f32, f32) = (2.0, 3.0);
 const FLOOR_LIGHT: (f32, f32) = (3.0, 4.6);
 pub const LIGHTS: usize = 2;
@@ -94,7 +94,7 @@ pub const LIGHTS: usize = 2;
 /// How big the fire leaking out of its mouth is by the time it lets go.
 const LEAK: f32 = 0.55;
 
-fn smooth(t: f32) -> f32 {
+pub(crate) fn smooth(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }

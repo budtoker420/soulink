@@ -106,6 +106,7 @@ mod town_mesh;
 mod trainer_ui;
 mod training;
 mod traits;
+mod trap_fire;
 mod traps;
 mod trim;
 mod trophies;
