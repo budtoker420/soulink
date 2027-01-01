@@ -1460,15 +1460,14 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             // the warning there is of what comes next.
             Event::PlateSprung { pos } => out.push(Cue::new(SoundId::PlateSink).at(pos)),
             Event::DartLoosed { pos, .. } => out.push(Cue::new(SoundId::DartRelease).at(pos)),
-            // STAND-IN: borrowed sounds for the traps that are no dart trap.
             Event::SpikesUp { pos } => {
-                out.push(Cue::new(SoundId::DartImpact).at(pos).rate(0.8));
+                out.push(Cue::new(SoundId::SpikesUp).at(pos));
                 burst = true;
             }
-            Event::JetLit { pos, .. } => out.push(Cue::new(SoundId::GobLands).at(pos)),
-            Event::GasVented { pos } => out.push(Cue::new(SoundId::PoisonSpent).at(pos)),
+            Event::JetLit { pos, .. } => out.push(Cue::new(SoundId::JetLit).at(pos)),
+            Event::GasVented { pos } => out.push(Cue::new(SoundId::GasVented).at(pos)),
             Event::GasLit { pos, .. } => {
-                out.push(Cue::new(SoundId::BurstBloat).at(pos));
+                out.push(Cue::new(SoundId::GasLit).at(pos));
                 burst = true;
             }
             Event::Choked { .. } => out.push(Cue::new(SoundId::PlayerHurt).gain(0.5)),
@@ -1866,8 +1865,7 @@ pub fn use_cue(used: Used, chests: &[Chest]) -> Option<Cue> {
         Used::Unbarred(x, y) => {
             Some(Cue::new(SoundId::DoorUnbar).at(Vec2::new(x as f32 + 0.5, y as f32 + 0.5)))
         }
-        // STAND-IN: `SoundId::TorchSnuffed`, once there is one.
-        Used::Snuffed(_) => Some(Cue::new(SoundId::DoorHeld)),
+        Used::Snuffed(_) => Some(Cue::new(SoundId::TorchSnuffed)),
         // The player's own shoulder to it: heard where they are.
         Used::Held(..) => Some(Cue::new(SoundId::DoorHeld)),
     }

@@ -100,6 +100,7 @@ pub use self::regalia::Lit;
 pub use self::slag_golem::RAKE_PALM;
 pub use self::square::LANTERN_FLAME;
 pub use self::townsfolk::{TOWNSFOLK, build_townsfolk, townsfolk};
+pub use self::traps::SPIKES_HIGH;
 pub use self::treasure::ALTAR_FIRE;
 #[cfg(test)]
 pub use self::wight::{SHIELD_AT, SHIELD_HALF};

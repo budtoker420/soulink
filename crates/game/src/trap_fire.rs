@@ -163,7 +163,7 @@ fn jet_cards(
 /// (nothing at all) to 1. `time` runs its flicker.
 ///
 /// It costs at most 164 cards and throws one light.
-#[allow(dead_code, clippy::too_many_arguments)] // wired by the traps' rules
+#[allow(clippy::too_many_arguments)]
 pub fn draw_jet(
     scene: &mut Scene,
     models: &ModelSet,
@@ -271,7 +271,7 @@ fn cloud_cards(
 /// any side, and from inside. `time` runs its drift.
 ///
 /// It costs 48 cards at the most, whatever its size, and throws no light.
-#[allow(dead_code, clippy::too_many_arguments)] // wired by the traps' rules
+#[allow(clippy::too_many_arguments)]
 pub fn draw_cloud(
     scene: &mut Scene,
     models: &ModelSet,

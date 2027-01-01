@@ -1928,6 +1928,15 @@ impl World {
         crate::doors::draw(scene, models, &self.floor, &self.doors, p);
         let stratum = crate::strata::Stratum::at(self.floor.depth);
         crate::traps::draw(scene, models, &self.combat.traps, stratum, p);
+        crate::traps::draw_hazards(
+            scene,
+            models,
+            &self.combat,
+            &self.floor,
+            eye,
+            self.time,
+            self.brightness(),
+        );
         if let Some(town) = &self.town {
             for npc in &town.npcs {
                 town_art::draw_npc(scene, models, npc, eye, self.time);

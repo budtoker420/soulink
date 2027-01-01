@@ -279,10 +279,11 @@ pub fn draw(
         if at.transform_point3(SCONCE_FLAME_BASE).distance(camera) > DRAW_DISTANCE {
             continue;
         }
-        scene.draw(sconce, at, Vec3::ONE);
         if t.out {
+            scene.draw(models.id(Model::SconceOut), at, Vec3::ONE);
             continue;
         }
+        scene.draw(sconce, at, Vec3::ONE);
         // The flame burns as bright as the light it throws.
         let flame = Flame {
             foot: at.transform_point3(SCONCE_FLAME_BASE),

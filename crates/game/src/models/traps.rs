@@ -227,12 +227,15 @@ pub(super) fn spike_plate(art: &mut Art) {
     }
 }
 
+/// How high the tallest of the spikes stands.
+pub const SPIKES_HIGH: f32 = 0.55;
+
 /// The spikes, all the way up: nine bars of iron as they stand in the holes of
 /// [`spike_plate`], ground to points, no two quite of a height.
 pub(super) fn spikes(art: &mut Art) {
     for (i, hole) in spike_holes().enumerate() {
         let high = if i == 4 {
-            0.55
+            SPIKES_HIGH
         } else {
             0.475 + 0.011 * ((i * 5) % 7) as f32
         };

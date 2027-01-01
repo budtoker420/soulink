@@ -34,19 +34,20 @@ use crate::{
     },
     explored::SIGHT_RADIUS,
     grid::TileGrid,
-    models::Model,
+    models::{self, Model},
     player,
     rng::Rng,
     strata::Stratum,
+    trap_fire,
     weapons::WeaponKind,
     world::{FOG_END, World},
 };
 
 mod hazards;
 
-use hazards::charged;
 #[cfg(test)]
 pub(crate) use hazards::GAS_FUSE;
+use hazards::charged;
 pub use hazards::{Cloud, TrapKind};
 
 /// Half of how wide and how deep a plate's slab is, in tiles. One against a
@@ -577,16 +578,25 @@ fn stone(stratum: Stratum) -> Vec3 {
     tone * SLAB_DIM
 }
 
-/// How the plate of `trap` lies.
-fn plate_pose(trap: &Trap) -> Mat4 {
+/// How what is in the floor at the slab of `trap` lies, `up` tiles over it.
+fn laid(trap: &Trap, up: f32) -> Mat4 {
     let slab = trap.slab();
     // Every other one is laid the other way about, so that they are not all
     // chipped alike.
     let turn = (trap.at.plate.0 + trap.at.plate.1) % 4;
-    let high = 1.0 + (PRESSED - 1.0) * trap.sunk();
-    Mat4::from_translation(Vec3::new(slab.x, 0.0, slab.y))
+    Mat4::from_translation(Vec3::new(slab.x, up, slab.y))
         * Mat4::from_rotation_y(turn as f32 * std::f32::consts::FRAC_PI_2)
-        * Mat4::from_scale(Vec3::new(1.0, high, 1.0))
+}
+
+/// How the plate of `trap` lies.
+fn plate_pose(trap: &Trap) -> Mat4 {
+    let high = 1.0 + (PRESSED - 1.0) * trap.sunk();
+    laid(trap, 0.0) * Mat4::from_scale(Vec3::new(1.0, high, 1.0))
+}
+
+/// How the spikes of `trap` stand, `up` from 0 (all under the floor) to 1.
+fn spikes_pose(trap: &Trap, up: f32) -> Mat4 {
+    laid(trap, (up - 1.0) * models::SPIKES_HIGH)
 }
 
 /// How the slit or the nozzle of `trap` is set in its wall: at the height its
@@ -603,17 +613,56 @@ fn slit_pose(trap: &Trap) -> Mat4 {
 pub fn draw(scene: &mut Scene, models: &ModelSet, traps: &[Trap], stratum: Stratum, camera: Vec2) {
     let near = |p: Vec2| p.distance(camera) <= DRAW_DISTANCE;
     for trap in traps {
-        // STAND-IN: every kind has the dart trap's plate, and a flame jet's
-        // nozzle is its slit. Spikes, fire and gas are not drawn: see
-        // `Trap::spikes_up`, `Trap::jet`, `Trap::jet_reach`, `Combat::clouds`.
+        let (plate, slit) = match trap.kind {
+            TrapKind::Darts => (Model::PressurePlate, Some(Model::DartSlit)),
+            TrapKind::Spikes => (Model::SpikePlate, None),
+            TrapKind::Flame => (Model::FlamePlate, Some(Model::FlameNozzle)),
+            TrapKind::Gas => (Model::GasVent, None),
+        };
         if near(trap.slab()) {
-            let id = models.id(Model::PressurePlate);
-            scene.draw(id, plate_pose(trap), stone(stratum));
+            scene.draw(models.id(plate), plate_pose(trap), stone(stratum));
+            let up = trap.spikes_up();
+            if up > 0.0 {
+                scene.draw(models.id(Model::Spikes), spikes_pose(trap, up), Vec3::ONE);
+            }
         }
-        let slit = matches!(trap.kind, TrapKind::Darts | TrapKind::Flame);
-        if slit && near(trap.mouth()) {
-            scene.draw(models.id(Model::DartSlit), slit_pose(trap), Vec3::ONE);
+        if let Some(slit) = slit.filter(|_| near(trap.mouth())) {
+            scene.draw(models.id(slit), slit_pose(trap), Vec3::ONE);
         }
+    }
+}
+
+/// Adds the fire that traps are throwing and the gas they have let out near
+/// `camera` to `scene`, the fire as bright as `brightness` (0 to 1, for
+/// fades).
+pub fn draw_hazards(
+    scene: &mut Scene,
+    models: &ModelSet,
+    fight: &Combat,
+    grid: &impl TileGrid,
+    camera: Vec3,
+    time: f32,
+    brightness: f32,
+) {
+    let near = |p: Vec2| p.distance(Vec2::new(camera.x, camera.z)) <= DRAW_DISTANCE;
+    for trap in fight.traps.iter().filter(|t| near(t.mouth())) {
+        if let Some(strength) = trap.jet() {
+            let (mouth, reach) = (trap.mouth(), trap.jet_reach(grid, fight));
+            let strength = strength * brightness;
+            trap_fire::draw_jet(
+                scene,
+                models,
+                mouth,
+                trap.dir(),
+                reach,
+                strength,
+                camera,
+                time,
+            );
+        }
+    }
+    for c in fight.clouds.iter().filter(|c| near(c.pos)) {
+        trap_fire::draw_cloud(scene, models, c.pos, c.radius, c.age, c.left, camera, time);
     }
 }
 

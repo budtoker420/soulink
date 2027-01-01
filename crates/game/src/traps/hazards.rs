@@ -135,7 +135,6 @@ impl Trap {
 
     /// How far up its spikes are, from 0 (down) to 1. They strike as they are
     /// fully up.
-    #[allow(dead_code)] // STAND-IN: nothing draws them yet.
     pub fn spikes_up(&self) -> f32 {
         if self.kind != TrapKind::Spikes {
             return 0.0;
@@ -145,7 +144,6 @@ impl Trap {
     }
 
     /// How strongly its nozzle is throwing fire, from 0 to 1, while it is.
-    #[allow(dead_code)] // STAND-IN: nothing draws it yet.
     pub fn jet(&self) -> Option<f32> {
         let strength = self.swell(LOOSE_AFTER, 0.12, LOOSE_AFTER + JET_LASTS, 0.2);
         (self.kind == TrapKind::Flame && strength > 0.0).then_some(strength)

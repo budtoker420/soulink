@@ -513,8 +513,8 @@ impl Particles {
                 Event::PlateSprung { pos } => {
                     self.round(Effect::Grit, pos, PLATE_HALF, 0.05, 0.3);
                 }
-                // STAND-IN: borrowed flecks for the traps that are no dart
-                // trap: spikes, a jet, a cloud let out, gas going up.
+                // Spikes throw up more of the same grit; a jet spits cinders,
+                // a vent flecks of poison, and gas going up cinders all round.
                 Event::SpikesUp { pos } => {
                     self.round(Effect::Grit, pos, PLATE_HALF, 0.05, 0.6);
                 }
