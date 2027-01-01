@@ -3618,6 +3618,10 @@ once, and leaves the character stronger for some minutes after.
   - **Volume**: master volume, 0 to 100% (default 100%). The slider follows
     loudness rather than raw gain (half way is 10 dB down), and 0% is
     silence. A short sound plays as it moves.
+  - **Music**: the music's own volume under the master's, 0 to 100%
+    (default 100%), by the same taper, so it can be turned down or off
+    without losing the sounds that warn of things. No sound plays as it
+    moves: what is heard is the music.
   - **Discord**: On (the default) or Off: whether Discord is told what
     the player is doing (4.10). Off takes the game off their profile at
     once, and On puts it back.

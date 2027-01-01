@@ -4,12 +4,12 @@
 //! From the top: Resume, the frame rate cap, the screen lines (how many
 //! lines of pixels the world is drawn in, for an older look), Fullscreen
 //! (whether the game covers the whole screen or runs in a window, On or
-//! Off), mouse sensitivity, volume, Discord (whether Discord is told what
-//! the player is doing, On or Off), Check for updates (whether the game
-//! looks for a newer release when it starts, On or Off), Main menu and
-//! Quit. Main menu leaves the run for the list of characters (the game
-//! saves the run on the way out, as it does on Quit; a small line under the
-//! rows says so). The mouse clicks a row, steps the frame rate, the screen
+//! Off), mouse sensitivity, volume, music (the music's own volume under
+//! that), Discord (whether Discord is told what the player is doing, On or
+//! Off), Check for updates (whether the game looks for a newer release when
+//! it starts, On or Off), Main menu and Quit. Main menu leaves the run for
+//! the list of characters (the game saves the run on the way out, as it
+//! does on Quit; a small line under the rows says so). The mouse clicks a row, steps the frame rate, the screen
 //! lines, Fullscreen, Discord and Check for updates with the arrows either
 //! side of their values and drags the sliders; the keyboard moves up and
 //! down the rows, changes the one picked with left and right (held, a slider
@@ -58,7 +58,7 @@ const REPEAT_DELAY: f32 = 0.35;
 const REPEAT_EVERY: f32 = 0.05;
 /// Seconds between the volume's test sounds while it is being changed.
 const PREVIEW_EVERY: f32 = 0.12;
-/// The volume steps the keyboard moves it by, in percent.
+/// The steps the keyboard moves the volume and the music by, in percent.
 const VOLUME_KEY_STEP: i64 = 5;
 
 /// One line of the screen.
@@ -72,6 +72,8 @@ pub enum Row {
     Fullscreen,
     Sensitivity,
     Volume,
+    /// The music's own volume, under the master's.
+    Music,
     /// Whether Discord is told what the player is doing.
     Discord,
     /// Whether the game looks for a newer release when it starts.
@@ -85,13 +87,14 @@ pub enum Row {
 
 impl Row {
     /// The rows over a run.
-    pub const ALL: [Row; 10] = [
+    pub const ALL: [Row; 11] = [
         Row::Resume,
         Row::FrameRate,
         Row::ScreenLines,
         Row::Fullscreen,
         Row::Sensitivity,
         Row::Volume,
+        Row::Music,
         Row::Discord,
         Row::Updates,
         Row::MainMenu,
@@ -99,12 +102,13 @@ impl Row {
     ];
 
     /// The rows over the characters screen.
-    pub const FRONT: [Row; 9] = [
+    pub const FRONT: [Row; 10] = [
         Row::FrameRate,
         Row::ScreenLines,
         Row::Fullscreen,
         Row::Sensitivity,
         Row::Volume,
+        Row::Music,
         Row::Discord,
         Row::Updates,
         Row::Back,
@@ -123,6 +127,7 @@ impl Row {
             Row::Fullscreen => "Fullscreen",
             Row::Sensitivity => "Mouse sensitivity",
             Row::Volume => "Volume",
+            Row::Music => "Music",
             Row::Discord => "Discord",
             Row::Updates => "Check for updates",
             Row::MainMenu => "Main menu",
@@ -150,11 +155,13 @@ impl Row {
         }
     }
 
-    /// The slider on this row, if it has one: 0 sensitivity, 1 volume.
+    /// The slider on this row, if it has one: 0 sensitivity, 1 volume,
+    /// 2 music.
     fn slider(self) -> Option<usize> {
         match self {
             Row::Sensitivity => Some(0),
             Row::Volume => Some(1),
+            Row::Music => Some(2),
             _ => None,
         }
     }
@@ -184,6 +191,7 @@ fn slider_fill(row: Row, s: &Settings) -> f32 {
     match row {
         Row::Sensitivity => (s.sensitivity - SENSITIVITY_MIN) / (SENSITIVITY_MAX - SENSITIVITY_MIN),
         Row::Volume => s.volume as f32 / VOLUME_MAX as f32,
+        Row::Music => s.music as f32 / VOLUME_MAX as f32,
         _ => 0.0,
     }
 }
@@ -197,6 +205,7 @@ fn set_from_slider(row: Row, s: &mut Settings, t: f32) -> bool {
             s.set_sensitivity(SENSITIVITY_MIN + t * (SENSITIVITY_MAX - SENSITIVITY_MIN))
         }
         Row::Volume => s.set_volume((t * VOLUME_MAX as f32).round() as i64),
+        Row::Music => s.set_music((t * VOLUME_MAX as f32).round() as i64),
         _ => false,
     }
 }
@@ -209,6 +218,7 @@ fn step(row: Row, s: &mut Settings, dir: i32) -> bool {
         Row::ScreenLines => s.step_screen_lines(dir, false),
         Row::Sensitivity => s.step_sensitivity(dir),
         Row::Volume => s.set_volume(i64::from(s.volume) + VOLUME_KEY_STEP * i64::from(dir)),
+        Row::Music => s.set_music(i64::from(s.music) + VOLUME_KEY_STEP * i64::from(dir)),
         // Off then On, as the arrows read: left is Off, right is On.
         Row::Fullscreen => dir != 0 && s.set_fullscreen(dir > 0),
         Row::Discord => dir != 0 && s.set_discord(dir > 0),
@@ -225,6 +235,7 @@ fn value_text(row: Row, s: &Settings) -> String {
         Row::Fullscreen => on_off_label(s.fullscreen).to_string(),
         Row::Sensitivity => format!("{:.2}x", s.sensitivity),
         Row::Volume => format!("{}%", s.volume),
+        Row::Music => format!("{}%", s.music),
         Row::Discord => on_off_label(s.discord).to_string(),
         Row::Updates => on_off_label(s.updates).to_string(),
         Row::Resume | Row::MainMenu | Row::Back | Row::Quit => String::new(),
@@ -281,8 +292,8 @@ pub struct PauseLayout {
     /// The step arrows, left then right, of the frame rate, of the screen
     /// lines, of Fullscreen, of Discord and of Check for updates.
     pub arrows: [[Rect; 2]; 5],
-    /// The sliders' tracks: sensitivity, volume.
-    pub tracks: [Rect; 2],
+    /// The sliders' tracks: sensitivity, volume, music.
+    pub tracks: [Rect; 3],
 }
 
 /// What the mouse is over.
@@ -341,7 +352,7 @@ impl PauseLayout {
                     in_row(r, ROW_W - 16.0 - ARROW, mid, ARROW, ARROW),
                 ]
             }),
-            tracks: [Row::Sensitivity, Row::Volume]
+            tracks: [Row::Sensitivity, Row::Volume, Row::Music]
                 .map(|r| in_row(r, CONTROL_X, track_y, TRACK_W, TRACK_H)),
         }
     }
@@ -719,7 +730,7 @@ impl PauseMenu {
             Row::Fullscreen => out.changed |= s.set_fullscreen(!s.fullscreen),
             Row::Discord => out.changed |= s.set_discord(!s.discord),
             Row::Updates => out.changed |= s.set_updates(!s.updates),
-            Row::Sensitivity | Row::Volume => {}
+            Row::Sensitivity | Row::Volume | Row::Music => {}
         }
     }
 
@@ -887,7 +898,9 @@ impl World {
         if out.changed {
             self.prefs.touch();
             self.sfx.set_volume(self.prefs.values.volume_gain());
-            // A slider on the move would rattle; the volume has its own say.
+            self.sfx.set_music(self.prefs.values.music_gain());
+            // A slider on the move would rattle; the volume has its own say,
+            // and the music is heard itself.
             if self.pause.selected.slider().is_none() {
                 self.touched = Some(Cue::new(SoundId::UiPress));
             }
@@ -962,13 +975,14 @@ mod tests {
                 assert!(l.row(row).encloses(&down) && l.row(row).encloses(&up));
                 assert!(!down.overlaps(&up));
             }
-            // Fullscreen sits right after the screen lines, Discord right
-            // after the volume and Check for updates right after that, with
-            // the stepped rows' arrows exactly where theirs are across the
-            // row.
+            // Fullscreen sits right after the screen lines, the music right
+            // after the volume, Discord right after that and Check for
+            // updates after that, with the stepped rows' arrows exactly
+            // where theirs are across the row.
             let index = |row: Row| row.index(&Row::ALL);
             assert_eq!(index(Row::Fullscreen), index(Row::ScreenLines) + 1);
-            assert_eq!(index(Row::Discord), index(Row::Volume) + 1);
+            assert_eq!(index(Row::Music), index(Row::Volume) + 1);
+            assert_eq!(index(Row::Discord), index(Row::Music) + 1);
             assert_eq!(index(Row::Updates), index(Row::Discord) + 1);
             let [fd, fu] = l.arrows(Row::FrameRate).unwrap();
             for row in [Row::Fullscreen, Row::Discord, Row::Updates] {
@@ -979,7 +993,7 @@ mod tests {
             // The panel stays centred on the design.
             let middle = l.p(DESIGN_W / 2.0, DESIGN_H / 2.0);
             assert!((l.panel.center() - middle).length() < 1.0, "{w}x{h}");
-            for row in [Row::Sensitivity, Row::Volume] {
+            for row in [Row::Sensitivity, Row::Volume, Row::Music] {
                 assert!(l.row(row).encloses(&l.track(row).unwrap()));
             }
             // Every row and control is found where it is drawn.
@@ -1173,8 +1187,19 @@ mod tests {
         // Enter does nothing on a slider.
         let out = tick(&mut m, &mut s, keys(|i| i.activate = true));
         assert_eq!(out, PauseOutcome::default());
+        // The music, after it, alone, and without the volume's test sound.
+        tick(&mut m, &mut s, keys(|i| i.down = true));
+        assert_eq!(m.selected(), Row::Music);
+        for _ in 0..10 {
+            tick(&mut m, &mut s, PauseInput::default());
+        }
+        let out = tick(&mut m, &mut s, keys(|i| i.left = true));
+        assert_eq!((s.music, s.volume), (95, 95));
+        assert!(out.changed && !out.preview, "the music is heard itself");
+        let out = tick(&mut m, &mut s, keys(|i| i.activate = true));
+        assert_eq!(out, PauseOutcome::default());
 
-        // Discord, after the volume: on to start with. Left turns it off
+        // Discord, after the music: on to start with. Left turns it off
         // and right on, stopping at the ends; Enter goes round.
         tick(&mut m, &mut s, keys(|i| i.down = true));
         assert_eq!(m.selected(), Row::Discord);
@@ -1280,8 +1305,9 @@ mod tests {
         }
         assert!(s.sensitivity > v);
         // Discord neither runs on nor flickers with a key held.
-        tick(&mut m, &mut s, keys(|i| i.down = true));
-        tick(&mut m, &mut s, keys(|i| i.down = true));
+        for _ in 0..3 {
+            tick(&mut m, &mut s, keys(|i| i.down = true));
+        }
         assert_eq!(m.selected(), Row::Discord);
         for _ in 0..60 {
             let out = tick(&mut m, &mut s, keys(|i| i.left_held = true));
@@ -1298,9 +1324,9 @@ mod tests {
         assert!(s.updates && !m.adjusting(), "not a slider");
         tick(&mut m, &mut s, keys(|i| i.up = true));
         // Nor does Fullscreen.
-        tick(&mut m, &mut s, keys(|i| i.up = true));
-        tick(&mut m, &mut s, keys(|i| i.up = true));
-        tick(&mut m, &mut s, keys(|i| i.up = true));
+        for _ in 0..4 {
+            tick(&mut m, &mut s, keys(|i| i.up = true));
+        }
         assert_eq!(m.selected(), Row::Fullscreen);
         for _ in 0..60 {
             let out = tick(&mut m, &mut s, keys(|i| i.right_held = true));
@@ -1489,6 +1515,27 @@ mod tests {
             assert!(!m.dragging());
             assert_eq!(s.volume, 0);
 
+            // The music's slider the same, heard by itself and leaving the
+            // volume where it is.
+            for _ in 0..10 {
+                tick(&mut m, &mut s, PauseInput::default());
+            }
+            let track = l.track(Row::Music).unwrap();
+            let y = track.center().y;
+            let out = tick(
+                &mut m,
+                &mut s,
+                click(Vec2::new(track.x + track.w * 0.25, y)),
+            );
+            assert!(out.changed && !out.preview);
+            assert_eq!((m.selected(), s.music), (Row::Music, 25), "{w}x{h}");
+            let out = tick(&mut m, &mut s, drag(track.x - 30.0, y));
+            assert!(out.changed && !out.preview);
+            assert_eq!((s.music, s.volume), (0, 0));
+            tick(&mut m, &mut s, drag(track.right() + 30.0, y));
+            assert_eq!((s.music, s.volume), (100, 0));
+            tick(&mut m, &mut s, at(Vec2::new(track.x, y)));
+
             // Sensitivity maps the track's ends to its range.
             let track = l.track(Row::Sensitivity).unwrap();
             let y = track.center().y;
@@ -1522,10 +1569,10 @@ mod tests {
             leave: true,
             ..Default::default()
         };
-        // By the keyboard: eight down from Resume, then Enter.
+        // By the keyboard: nine down from Resume, then Enter.
         let mut m = menu();
         let mut s = Settings::default();
-        for _ in 0..8 {
+        for _ in 0..9 {
             tick(&mut m, &mut s, keys(|i| i.down = true));
         }
         assert_eq!(m.selected(), Row::MainMenu);
@@ -1561,7 +1608,7 @@ mod tests {
         let mut world = calm(6);
         run_ticks(&mut world, &[KeyCode::Escape], 1);
         assert!(!world.pause.leave, "not until it is chosen");
-        for _ in 0..8 {
+        for _ in 0..9 {
             run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
         }
         run_ticks(&mut world, &[KeyCode::Enter], 1);
@@ -1585,6 +1632,7 @@ mod tests {
             s.step_fps(-1, true);
             s.step_screen_lines(-1, true);
             s.set_volume(0);
+            s.set_music(0);
             s.set_sensitivity(SENSITIVITY_MAX);
             s.set_fullscreen(!s.fullscreen);
             s.set_discord(!s.discord);
@@ -1639,10 +1687,10 @@ mod tests {
     #[test]
     fn in_a_small_window_it_is_shrunk_to_fit_and_the_mouse_still_finds_it() {
         // Left as it is wherever the panel fits.
-        for size in [(1024, 700), (1280, 720), (2560, 1440), LEAST] {
+        for size in [(1024, 720), (1280, 720), (2560, 1440), LEAST] {
             assert_eq!(fitted(size, LEAST), (size, 1.0));
         }
-        for size in [(1024, 576), (800, 500), (640, 400), (300, 900)] {
+        for size in [(1024, 700), (1024, 576), (800, 500), (640, 400), (300, 900)] {
             let ((w, h), k) = fitted(size, LEAST);
             let l = PauseLayout::new(w, h);
             let screen = Rect::new(0.0, 0.0, w as f32, h as f32);
@@ -2041,7 +2089,13 @@ mod tests {
         assert_eq!(crate::settings::load(&path).volume, 100);
         run_ticks(&mut world, &[], 1);
         assert_eq!(crate::settings::load(&path).volume, volume);
-        // Discord likewise, on the row after the volume: written at once.
+        // The music likewise, on the row after the volume.
+        run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
+        run_ticks(&mut world, &[KeyCode::ArrowLeft], 1);
+        run_ticks(&mut world, &[], 1);
+        let kept = crate::settings::load(&path);
+        assert_eq!((kept.volume, kept.music), (volume, 95));
+        // Discord likewise, on the row after that: written at once.
         run_ticks(&mut world, &[KeyCode::ArrowDown], 1);
         run_ticks(&mut world, &[KeyCode::ArrowLeft], 1);
         assert!(!world.prefs.values.discord);
