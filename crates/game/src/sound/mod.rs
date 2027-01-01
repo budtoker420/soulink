@@ -2558,9 +2558,22 @@ impl Sfx {
         self.audio.set_master(gain.max(0.0));
     }
 
-    /// Sets the gain the score plays at, under the master's.
+    /// Sets the gain the score plays at, under the master's. At 0 none of it
+    /// is heard. A change is heard at once, though the world stand still.
     pub fn set_music(&mut self, gain: f32) {
-        self.music = gain.max(0.0);
+        let gain = gain.max(0.0);
+        if gain != self.music {
+            self.music = gain;
+            self.steer_score();
+        }
+    }
+
+    /// Sends the score's beds where it last said they should be.
+    fn steer_score(&self) {
+        let Some(bank) = &self.bank else { return };
+        for (slot, clip, play) in score_play(bank, &self.score, self.music) {
+            self.audio.bed(slot, clip, play);
+        }
     }
 
     /// Whether anything can be heard.
@@ -2721,6 +2734,13 @@ impl Sfx {
         }
     }
 
+    /// One tick of the score, following `scene` (see [`score`]).
+    pub fn score(&mut self, scene: &score::Scene, dt: f32) {
+        if self.ready() && !self.score.tick(scene, dt).is_empty() {
+            self.steer_score();
+        }
+    }
+
     /// A foot landing: the step, and what is worn shifting after it. The
     /// feet take turns, each a touch to its own side and no two alike.
     fn step(&mut self, body: &Body, dt: f32, listener: Listener) {
@@ -2798,12 +2818,28 @@ pub fn bed_play<'a>(bank: &'a Bank, order: &ambience::BedOrder) -> (Option<&'a C
     (clip, play)
 }
 
+/// Where the score last said its beds should be, as [`bed_play`] has them,
+/// at the gain `music`.
+fn score_play<'a>(
+    bank: &'a Bank,
+    score: &'a score::Score,
+    music: f32,
+) -> impl Iterator<Item = (usize, Option<&'a Clip>, Play)> {
+    score.said().iter().map(move |order| {
+        let (clip, mut play) = bed_play(bank, order);
+        play.gain *= music;
+        (order.slot, clip, play)
+    })
+}
+
 /// Renders every variant of every sound to a 16-bit WAV in `dir`, plus a
 /// short scene played through the real mixer (with its reverb and panning)
 /// as `scene.wav`, and returns lines of measurements: one per clip, one per
 /// moment of the scene, and the scene as a whole. The beds are written
 /// too, once round each, and `ambience.wav` is most of a minute of the
-/// dungeon left to itself (see [`hush`]); `skills.wav` is the active skills
+/// dungeon left to itself (see [`hush`]); `score.wav` is the score alone,
+/// through a fight and a boss (see [`score_scene`]); `skills.wav` is the
+/// active skills
 /// among a pack (see [`skill_scene`]) and `later_skills.wav` the later
 /// classes' (see [`later_skill_scene`]); `town.wav` is [Town], left to
 /// itself and then dealt in and left by its portal (see [`town_scene`]);
@@ -2903,6 +2939,21 @@ pub fn audition(dir: &Path) -> std::io::Result<Vec<String>> {
         analysis::LOUD_WINDOW * 1000.0,
         analysis::loudness_stereo(&quiet),
         analysis::db(dsp::peak(&quiet)),
+    ));
+    let music = score_scene(&bank);
+    wav::write(&dir.join("score.wav"), &music, dsp::RATE, 2)?;
+    lines.push(format!(
+        "score.wav: {SCORE_SECONDS:.0} s of the score alone: quiet, hunted from {:.0} s, \
+         a pack from {:.0} s, a boss from {:.0} s, over at {:.0} s: \
+         {:.1} dB over the whole, loudest {:.0} ms {:.1} dB, peak {:.1} dB",
+        SCORE_TURNS[0],
+        SCORE_TURNS[1],
+        SCORE_TURNS[2],
+        SCORE_TURNS[3],
+        analysis::loudness_mean_stereo(&music),
+        analysis::LOUD_WINDOW * 1000.0,
+        analysis::loudness_stereo(&music),
+        analysis::db(dsp::peak(&music)),
     ));
     lines.push(String::new());
     let scene = scene(&bank);
@@ -3070,6 +3121,52 @@ pub fn hush(bank: &Bank, seconds: f32, depth: u32) -> Vec<f32> {
                     delay: cue.delay,
                 },
             );
+        }
+        mixer.render(&mut buf);
+        out.extend_from_slice(&buf);
+    }
+    out
+}
+
+/// Seconds of [`score_scene`], and when in it something notices the player,
+/// a pack closes in, a boss wakes, and the last of them falls.
+pub const SCORE_SECONDS: f32 = 46.0;
+pub const SCORE_TURNS: [f32; 4] = [7.0, 14.0, 23.0, 32.0];
+
+/// The score alone on the third floor, mixed offline as the game would mix
+/// it, from a quiet dungeon through a fight and a boss and back: what is
+/// heard is the conductor's answer to creatures as the fight would have
+/// them. Interleaved stereo at the render rate.
+pub fn score_scene(bank: &Bank) -> Vec<f32> {
+    use crate::combat::{Enemy, Mind};
+    let hunting = |kind, elite, x| {
+        let mut enemy = Enemy::new(kind, elite, 3, Vec2::new(x, 0.0));
+        enemy.mind = Mind::Chasing;
+        enemy
+    };
+    let idle = [Enemy::new(EnemyKind::Ghoul, false, 3, Vec2::new(9.0, 0.0))];
+    let one = [hunting(EnemyKind::Ghoul, false, 9.0)];
+    let pack = [false, false, true].map(|elite| hunting(EnemyKind::Skeleton, elite, 2.0));
+    let boss = [hunting(EnemyKind::Lord, false, 3.0)];
+    let parts: [&[Enemy]; 5] = [&idle, &one, &pack, &boss, &[]];
+    let mut mixer = Mixer::new(dsp::RATE);
+    let mut state = score::Score::default();
+    // One tick of the game is 800 frames: 60 a second.
+    let mut buf = vec![0.0f32; 2 * dsp::RATE as usize / 60];
+    let mut out = Vec::with_capacity(2 * dsp::samples(SCORE_SECONDS));
+    for tick in 0..(SCORE_SECONDS * 60.0) as usize {
+        let t = tick as f32 / 60.0;
+        let scene = score::Scene {
+            place: score::Place::Dungeon,
+            depth: 3,
+            pos: Vec2::ZERO,
+            enemies: parts[SCORE_TURNS.iter().filter(|&&at| t >= at).count()],
+            health: 1.0,
+        };
+        if !state.tick(&scene, 1.0 / 60.0).is_empty() {
+            for (slot, clip, play) in score_play(bank, &state, 1.0) {
+                mixer.bed(slot, clip.cloned(), play);
+            }
         }
         mixer.render(&mut buf);
         out.extend_from_slice(&buf);
@@ -5910,6 +6007,46 @@ mod tests {
         for id in SoundId::ALL {
             assert_playable(Cue::new(id), "a plain cue");
         }
+    }
+
+    #[test]
+    fn the_score_is_steered_at_the_gain_it_is_set_to() {
+        let quiet = score::Scene {
+            place: score::Place::Dungeon,
+            depth: 1,
+            pos: Vec2::ZERO,
+            enemies: &[],
+            health: 1.0,
+        };
+        let mut state = score::Score::default();
+        state.tick(&quiet, 10.0);
+        let at = |music| score_play(bank(), &state, music).map(|(_, _, play)| play.gain);
+        for (half, full) in at(0.5).zip(at(1.0)) {
+            assert!(full > 0.0 && half == 0.5 * full, "{half} {full}");
+        }
+        // Turned all the way down it goes, and all of it comes back at once.
+        let mut mixer = Mixer::new(dsp::RATE);
+        let mut buf = vec![0.0f32; 2 * dsp::RATE as usize];
+        for (music, beds) in [(1.0, 8), (0.0, 0), (1.0, 8)] {
+            for (slot, clip, play) in score_play(bank(), &state, music) {
+                mixer.bed(slot, clip.cloned(), play);
+            }
+            mixer.render(&mut buf);
+            assert_eq!(mixer.beds(), beds, "at {music}");
+        }
+        // Without a device nothing is asked for, and nothing goes wrong.
+        let mut sfx = Sfx::default();
+        sfx.score(&quiet, 1.0);
+        sfx.set_music(0.5);
+        assert!(sfx.score.said().is_empty());
+    }
+
+    #[test]
+    fn the_score_goes_through_a_fight_and_a_boss_and_back() {
+        let music = score_scene(bank());
+        assert_eq!(music.len(), 2 * dsp::samples(SCORE_SECONDS));
+        assert!(music.iter().all(|x| x.is_finite()));
+        assert!(dsp::peak(&music[..96]) < 1e-3, "it starts from silence");
     }
 
     /// The dungeon's own noise and the Town's, at any depth, with every

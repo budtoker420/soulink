@@ -1370,6 +1370,32 @@ impl World {
         self.award_kills();
     }
 
+    /// Where the score has the player.
+    fn score_place(&self) -> crate::sound::score::Place {
+        use crate::sound::score::Place;
+        if self.session.menu.is_some() {
+            Place::Title
+        } else if self.town.is_some() {
+            Place::Town
+        } else {
+            Place::Dungeon
+        }
+    }
+
+    /// One tick of the score. It goes on under the screens, over the dead
+    /// and before a run, where nothing else of the sound is ticked.
+    fn tick_score(&mut self, dt: f32) {
+        let fighter = &self.combat.fighter;
+        let scene = crate::sound::score::Scene {
+            place: self.score_place(),
+            depth: self.run.depth,
+            pos: self.player.pos,
+            enemies: &self.combat.enemies,
+            health: fighter.health / fighter.max_health,
+        };
+        self.sfx.score(&scene, dt);
+    }
+
     /// The run's trait in play (spec 4.6): its clocks run on, it is told of
     /// every enemy slain this tick, and its key looses it. Whatever that
     /// does to the character's numbers reaches the fight at once.
@@ -1475,6 +1501,7 @@ impl World {
         self.particles.hold();
         // A screen before a run has the tick to itself, and all the keys.
         if self.session.menu.is_some() {
+            self.tick_score(dt);
             self.tick_menu(input, dt);
             return;
         }
@@ -1503,6 +1530,7 @@ impl World {
         let masked = self.pause.mask_click(input);
         let input = masked.as_ref().unwrap_or(input);
         self.time += dt;
+        self.tick_score(dt);
         self.events.clear();
         if self.phase == Phase::Playing {
             if self.dealing.is_some() {
@@ -3009,6 +3037,17 @@ mod tests {
 
     fn centre(tile: (u32, u32)) -> Vec2 {
         Vec2::new(tile.0 as f32 + 0.5, tile.1 as f32 + 0.5)
+    }
+
+    #[test]
+    fn the_score_knows_the_title_from_the_town_and_the_dungeon() {
+        use crate::sound::score::Place;
+        let mut world = World::new(Run::new(1));
+        assert_eq!(world.score_place(), Place::Dungeon);
+        world.enter_town(1);
+        assert_eq!(world.score_place(), Place::Town);
+        world.open_front();
+        assert_eq!(world.score_place(), Place::Title, "over the town");
     }
 
     #[test]
