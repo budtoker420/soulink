@@ -2818,6 +2818,11 @@ pub fn bed_play<'a>(bank: &'a Bank, order: &ambience::BedOrder) -> (Option<&'a C
     (clip, play)
 }
 
+/// What the score is played at when it is turned all the way down: far under
+/// the last bit of any device, so silence, but not the 0 at which the mixer
+/// lets go of a bed. Its loops keep time while they are not heard.
+const UNHEARD: f32 = 1e-12;
+
 /// Where the score last said its beds should be, as [`bed_play`] has them,
 /// at the gain `music`.
 fn score_play<'a>(
@@ -2827,7 +2832,7 @@ fn score_play<'a>(
 ) -> impl Iterator<Item = (usize, Option<&'a Clip>, Play)> {
     score.said().iter().map(move |order| {
         let (clip, mut play) = bed_play(bank, order);
-        play.gain *= music;
+        play.gain *= music.max(UNHEARD);
         (order.slot, clip, play)
     })
 }
@@ -2839,9 +2844,8 @@ fn score_play<'a>(
 /// too, once round each, and `ambience.wav` is most of a minute of the
 /// dungeon left to itself (see [`hush`]); `score.wav` is the score alone,
 /// through a fight and a boss (see [`score_scene`]); `skills.wav` is the
-/// active skills
-/// among a pack (see [`skill_scene`]) and `later_skills.wav` the later
-/// classes' (see [`later_skill_scene`]); `town.wav` is [Town], left to
+/// active skills among a pack (see [`skill_scene`]) and `later_skills.wav`
+/// the later classes' (see [`later_skill_scene`]); `town.wav` is [Town], left to
 /// itself and then dealt in and left by its portal (see [`town_scene`]);
 /// `coins.wav` is coin found, a little to a hoard (see [`coin_scene`]);
 /// `blinks.wav` is imps blinking about the player (see [`blink_scene`]);
@@ -6024,15 +6028,17 @@ mod tests {
         for (half, full) in at(0.5).zip(at(1.0)) {
             assert!(full > 0.0 && half == 0.5 * full, "{half} {full}");
         }
-        // Turned all the way down it goes, and all of it comes back at once.
+        // Turned all the way down it is silent, and still keeps time.
         let mut mixer = Mixer::new(dsp::RATE);
-        let mut buf = vec![0.0f32; 2 * dsp::RATE as usize];
-        for (music, beds) in [(1.0, 8), (0.0, 0), (1.0, 8)] {
+        let mut buf = vec![0.0f32; 6 * dsp::RATE as usize];
+        for (music, heard) in [(1.0, true), (0.0, false), (1.0, true)] {
             for (slot, clip, play) in score_play(bank(), &state, music) {
                 mixer.bed(slot, clip.cloned(), play);
             }
             mixer.render(&mut buf);
-            assert_eq!(mixer.beds(), beds, "at {music}");
+            assert_eq!(mixer.beds(), 8, "at {music}");
+            let last = dsp::peak(&buf[4 * dsp::RATE as usize..]);
+            assert!(if heard { last > 1e-3 } else { last < 1e-6 }, "{last}");
         }
         // Without a device nothing is asked for, and nothing goes wrong.
         let mut sfx = Sfx::default();
