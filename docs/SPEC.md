@@ -3645,7 +3645,7 @@ once, and leaves the character stronger for some minutes after.
   the screen lines or flips one that is On or Off, Escape resumes.
 - Kept between runs in `settings.cfg`, plain `key = value` lines
   (`fps_cap`, `screen_lines`, `fullscreen`, `mouse_sensitivity`, `volume`,
-  `discord_presence`, `check_for_updates`; the screen lines as `native` or the
+  `music`, `discord_presence`, `check_for_updates`; the screen lines as `native` or the
   number, the last two and fullscreen as `on` or `off`, read too as true, yes
   or 1 and
   false, no or 0, in any case), in the folder of the executable, on every

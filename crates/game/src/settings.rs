@@ -1,10 +1,10 @@
 //! The player's settings: the frame rate cap, how many lines of pixels the
 //! world is drawn in, whether the game covers the whole screen or runs in a
-//! window, mouse sensitivity, the sound volume, whether Discord is told
-//! what the player is doing (Rich Presence) and whether the game looks for
-//! a newer release when it starts. Changed on the pause screen
-//! ([`crate::settings_ui`]) and kept between runs in a small text file of
-//! `key = value` lines:
+//! window, mouse sensitivity, the sound volume, the music's own volume under
+//! it, whether Discord is told what the player is doing (Rich Presence) and
+//! whether the game looks for a newer release when it starts. Changed on the
+//! pause screen ([`crate::settings_ui`]) and kept between runs in a small
+//! text file of `key = value` lines:
 //!
 //! ```text
 //! fps_cap = vsync
@@ -12,6 +12,7 @@
 //! fullscreen = off
 //! mouse_sensitivity = 1.00
 //! volume = 100
+//! music = 100
 //! discord_presence = on
 //! check_for_updates = on
 //! ```
@@ -65,7 +66,7 @@ pub const SENSITIVITY_MIN: f32 = 0.2;
 pub const SENSITIVITY_MAX: f32 = 3.0;
 /// The steps it moves in.
 pub const SENSITIVITY_STEP: f32 = 0.05;
-/// The most the volume goes up to, in percent.
+/// The most the volume and the music go up to, in percent.
 pub const VOLUME_MAX: u32 = 100;
 
 const FILE_NAME: &str = "settings.cfg";
@@ -80,6 +81,7 @@ const KEY_SCREEN_LINES: &str = "screen_lines";
 const KEY_FULLSCREEN: &str = "fullscreen";
 const KEY_SENSITIVITY: &str = "mouse_sensitivity";
 const KEY_VOLUME: &str = "volume";
+const KEY_MUSIC: &str = "music";
 const KEY_DISCORD: &str = "discord_presence";
 const KEY_UPDATES: &str = "check_for_updates";
 const KEY_DISCORD_APP_ID: &str = "discord_app_id";
@@ -100,6 +102,9 @@ pub struct Settings {
     pub sensitivity: f32,
     /// Master volume in percent, 0 to [`VOLUME_MAX`].
     pub volume: u32,
+    /// The music's volume under the master's, in percent, 0 to
+    /// [`VOLUME_MAX`].
+    pub music: u32,
     /// Whether Discord is told what the player is doing (Rich Presence).
     pub discord: bool,
     /// Whether the game looks for a newer release when it starts.
@@ -120,6 +125,7 @@ impl Default for Settings {
             fullscreen: false,
             sensitivity: 1.0,
             volume: VOLUME_MAX,
+            music: VOLUME_MAX,
             discord: true,
             updates: true,
             discord_app_id: None,
@@ -202,6 +208,13 @@ impl Settings {
         self.volume != before
     }
 
+    /// Sets the music to `percent`, kept in range. True if it changed.
+    pub fn set_music(&mut self, percent: i64) -> bool {
+        let before = self.music;
+        self.music = percent.clamp(0, i64::from(VOLUME_MAX)) as u32;
+        self.music != before
+    }
+
     /// Turns telling Discord what the player is doing on or off. True if it
     /// changed.
     pub fn set_discord(&mut self, on: bool) -> bool {
@@ -221,6 +234,11 @@ impl Settings {
     /// The master gain the volume gives (see [`volume_gain`]).
     pub fn volume_gain(&self) -> f32 {
         volume_gain(self.volume)
+    }
+
+    /// The gain of the music under the master's, by the same taper.
+    pub fn music_gain(&self) -> f32 {
+        volume_gain(self.music)
     }
 
     /// Reads settings from the text of a settings file. Anything missing or
@@ -248,10 +266,13 @@ impl Settings {
                     }
                 }
                 KEY_VOLUME => {
-                    if let Ok(x) = value.parse::<f64>()
-                        && x.is_finite()
-                    {
-                        s.set_volume(x.round().clamp(-1.0, 1000.0) as i64);
+                    if let Some(x) = parse_percent(value) {
+                        s.set_volume(x);
+                    }
+                }
+                KEY_MUSIC => {
+                    if let Some(x) = parse_percent(value) {
+                        s.set_music(x);
                     }
                 }
                 KEY_DISCORD => s.discord = parse_on_off(value).unwrap_or(s.discord),
@@ -282,6 +303,7 @@ impl Settings {
              # screen or runs in a window;\n\
              # mouse_sensitivity is a multiple of the default\n\
              # ({SENSITIVITY_MIN:.1} to {SENSITIVITY_MAX:.1}); volume is a percentage;\n\
+             # music is a percentage too, of the music alone, under volume;\n\
              # discord_presence is on or off, whether Discord shows what you\n\
              # are doing in the game. A line discord_app_id = a number may be\n\
              # added: the id of a Discord application of your own, to show\n\
@@ -293,9 +315,10 @@ impl Settings {
              {KEY_FULLSCREEN} = {fullscreen}\n\
              {KEY_SENSITIVITY} = {:.2}\n\
              {KEY_VOLUME} = {}\n\
+             {KEY_MUSIC} = {}\n\
              {KEY_DISCORD} = {discord}\n\
              {KEY_UPDATES} = {updates}\n",
-            self.sensitivity, self.volume
+            self.sensitivity, self.volume, self.music
         );
         if let Some(id) = self.discord_app_id {
             text.push_str(&format!("{KEY_DISCORD_APP_ID} = {id}\n"));
@@ -329,6 +352,13 @@ fn parse_fps(value: &str) -> Option<FrameCap> {
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(c, _)| c)
+}
+
+/// A whole percentage from the file, which may be out of range. `None` if
+/// it is not a number.
+fn parse_percent(value: &str) -> Option<i64> {
+    let x: f64 = value.parse().ok().filter(|x: &f64| x.is_finite())?;
+    Some(x.round().clamp(-1.0, 1000.0) as i64)
 }
 
 /// On or off from the file, in any case: `on`, `true`, `yes` or `1`, or
@@ -569,6 +599,8 @@ mod tests {
         assert_eq!(s.sensitivity, 1.0);
         assert_eq!(s.volume, 100);
         assert_eq!(s.volume_gain(), 1.0);
+        assert_eq!(s.music, 100);
+        assert_eq!(s.music_gain(), 1.0);
         assert!(s.discord, "Discord is told unless the player says not");
         assert!(s.updates, "looked for unless the player says not");
         assert_eq!(s.discord_app_id, None, "the game's own application");
@@ -585,6 +617,7 @@ mod tests {
                 fullscreen: i % 4 < 2,
                 sensitivity: snap_sensitivity(0.2 + 0.35 * i as f32),
                 volume: (i as u32 * 13) % 101,
+                music: (i as u32 * 29) % 101,
                 discord: i % 2 == 0,
                 updates: i % 4 > 1,
                 discord_app_id: [None, Some(1), Some(731_604_219_558_812_345)][i % 3],
@@ -596,6 +629,7 @@ mod tests {
             fullscreen: true,
             sensitivity: SENSITIVITY_MIN,
             volume: 0,
+            music: 0,
             discord: false,
             updates: false,
             discord_app_id: Some(u64::MAX),
@@ -614,6 +648,7 @@ mod tests {
             fullscreen: true,
             sensitivity: 1.25,
             volume: 40,
+            music: 25,
             ..Settings::default()
         }
         .to_text();
@@ -621,7 +656,7 @@ mod tests {
         assert!(text.contains("\nscreen_lines = 480\n"), "{text}");
         assert!(text.contains("\nfullscreen = on\n"), "{text}");
         assert!(text.contains("\nmouse_sensitivity = 1.25\n"), "{text}");
-        assert!(text.contains("\nvolume = 40\n"), "{text}");
+        assert!(text.contains("\nvolume = 40\nmusic = 25\n"), "{text}");
         assert!(text.contains("\ndiscord_presence = on\n"), "{text}");
         assert!(text.ends_with("\ncheck_for_updates = on\n"), "{text}");
         let text = Settings::default().to_text();
@@ -651,6 +686,7 @@ mod tests {
             .take_while(|l| l.starts_with('#'))
             .collect::<Vec<_>>()
             .join("\n");
+        assert!(comment.contains("music"), "{comment}");
         assert!(comment.contains("discord_presence"), "{comment}");
         assert!(comment.contains("discord_app_id"), "{comment}");
         assert!(comment.contains("check_for_updates"), "{comment}");
@@ -665,6 +701,7 @@ mod tests {
                 "fullscreen = off",
                 "mouse_sensitivity = 1.00",
                 "volume = 100",
+                "music = 100",
                 "discord_presence = on",
                 "check_for_updates = on",
             ]
@@ -843,6 +880,7 @@ mod tests {
                 fullscreen: false,
                 sensitivity: 1.25,
                 volume: 40,
+                music: 100,
                 discord: false,
                 updates: true,
                 discord_app_id: Some(42),
@@ -856,7 +894,8 @@ mod tests {
         );
         assert!(
             again.ends_with(
-                "\ndiscord_presence = off\ncheck_for_updates = on\ndiscord_app_id = 42\n"
+                "\nvolume = 40\nmusic = 100\ndiscord_presence = off\n\
+                 check_for_updates = on\ndiscord_app_id = 42\n"
             ),
             "{again}"
         );
@@ -906,25 +945,28 @@ mod tests {
              \tmouse_sensitivity   =   2.5   \n\
              SCREEN_LINES = 360\n\
              screen_lines =  540 \n\
-             volume = 35.4\n",
+             volume = 35.4\n\
+             music = 64.6\n",
         );
         assert_eq!(s.fps, FrameCap::Unlimited, "keys are exact, values not");
         assert_eq!(s.screen_lines, Some(540));
         assert_eq!(s.sensitivity, 2.5);
-        assert_eq!(s.volume, 35);
+        assert_eq!((s.volume, s.music), (35, 65));
         // Out of range clamps; nonsense keeps the default.
-        let s = Settings::parse("mouse_sensitivity = 50\nvolume = 250\nfps_cap = 1000");
-        assert_eq!(
-            (s.fps, s.sensitivity, s.volume),
-            (FrameCap::Fps(240), 3.0, 100)
-        );
-        let s = Settings::parse("mouse_sensitivity = -1\nvolume = -20\nfps_cap = 0");
-        assert_eq!(
-            (s.fps, s.sensitivity, s.volume),
-            (FrameCap::Fps(30), 0.2, 0)
-        );
         let s =
-            Settings::parse("mouse_sensitivity = NaN\nvolume = inf\nfps_cap = fast\nvolume\n= 3\n");
+            Settings::parse("mouse_sensitivity = 50\nvolume = 250\nmusic = 250\nfps_cap = 1000");
+        assert_eq!(
+            (s.fps, s.sensitivity, s.volume, s.music),
+            (FrameCap::Fps(240), 3.0, 100, 100)
+        );
+        let s = Settings::parse("mouse_sensitivity = -1\nvolume = -20\nmusic = -20\nfps_cap = 0");
+        assert_eq!(
+            (s.fps, s.sensitivity, s.volume, s.music),
+            (FrameCap::Fps(30), 0.2, 0, 0)
+        );
+        let s = Settings::parse(
+            "mouse_sensitivity = NaN\nvolume = inf\nmusic = loud\nfps_cap = fast\nvolume\n= 3\n",
+        );
         assert_eq!(s, Settings::default());
         // Screen lines: native in any case, nonsense the default, and any
         // number to the nearest choice, the ends included.
@@ -1016,6 +1058,13 @@ mod tests {
         assert!(!s.set_volume(0));
         assert!(s.set_volume(500));
         assert_eq!(s.volume, 100);
+
+        assert!(s.set_music(-5));
+        assert_eq!((s.music, s.music_gain()), (0, 0.0), "0% is silence");
+        assert!(!s.set_music(0));
+        assert_eq!(s.volume, 100, "the sounds are left alone");
+        assert!(s.set_music(500));
+        assert_eq!(s.music, 100);
 
         assert!(s.discord);
         assert!(!s.set_discord(true), "already on");
@@ -1119,6 +1168,7 @@ mod tests {
             fullscreen: true,
             sensitivity: 0.75,
             volume: 64,
+            music: 32,
             discord: false,
             updates: false,
             discord_app_id: Some(u64::MAX),

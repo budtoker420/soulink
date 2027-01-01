@@ -725,6 +725,7 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
             world.prefs = settings::Prefs::user();
             world.sfx = sound::Sfx::open();
             world.sfx.set_volume(world.prefs.values.volume_gain());
+            world.sfx.set_music(world.prefs.values.music_gain());
             // And only a real game tells Discord. It is opened whatever the
             // setting says, so that turning it on mid-game is heard; what is
             // told goes by it.
