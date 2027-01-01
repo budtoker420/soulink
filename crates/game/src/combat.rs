@@ -4499,6 +4499,8 @@ impl Combat {
         self.traps = floor.traps.iter().map(|&t| Trap::new(t, depth)).collect();
         self.crew.dismiss();
         self.fighter.slain.clear();
+        // A blow put off on the last floor does not land on this one.
+        self.fighter.knack.deeds.clear();
         self.flow = Flow::default();
         self.way_home = Flow::default();
         self.lair = None;

@@ -335,6 +335,18 @@ mod tests {
     }
 
     #[test]
+    fn thirdfall_lands_no_second_time_on_another_floor() {
+        let mut c = with(Relic::Thirdfall, WeaponKind::Warhammer);
+        c.fighter.knack.streak = THIRDFALL_EVERY - 1;
+        c.enemies.push(foe(EnemyKind::Brute, HERE + NORTH));
+        rules::tests::swing(&mut c, Stroke::Finisher);
+        c.populate(&crate::run::Run::new(3).generate_floor(), 3);
+        c.enemies = vec![foe(EnemyKind::Brute, HERE + NORTH)];
+        go(&mut c, Controls::default(), 2.0 * THIRDFALL_AFTER);
+        nearly(lost(&c)[0], 0.0);
+    }
+
+    #[test]
     fn what_open_vein_opens_never_stops_and_goes_deeper() {
         let deepest = |c: &mut Combat| {
             for _ in 0..20 {
