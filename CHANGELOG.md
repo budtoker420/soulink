@@ -33,6 +33,27 @@ figures quoted are the ones in force when that day's work landed; the spec
 - **An eye over the belt shows how well seen you are**: open, half shut or
   shut. It goes red while anything is after you.
 
+#### Traps
+
+- **Three new traps lie under the plates**: spikes, flame jets and gas vents.
+  Each has a plate of its own to be told by, and how deep you are decides which
+  you meet. The first floor has only darts and spikes.
+- **Spikes stop a charge.** Lead a charging Brute over them and it stands there
+  reeling, badly hurt.
+- **Gas poisons whoever stands in it**, you included, and goes up all at once if
+  fire reaches it. A torch is fire, on the wall or in your hand. A lantern is
+  not.
+- **Deaths by each trap are named**, on the death screen and the leaderboard.
+
+#### The daily dungeon
+
+- **A daily dungeon**, from its own plate on the characters screen. Its seed
+  comes from the date (UTC), so everybody gets the same one that day, with no
+  network. It is always permadeath, no coin is passed on to it or from it, and
+  you may try as often as you like.
+- **The leaderboard has two tabs**, Runs and Daily. Daily runs are listed by
+  day, latest first, and are not among the others.
+
 #### Sound
 
 - **Altars sound like what they are.** Touching one is a hand on cold stone and
