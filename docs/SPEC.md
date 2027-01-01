@@ -3553,7 +3553,10 @@ once, and leaves the character stronger for some minutes after.
   quarter of the screen's width at most, clear of the middle and of the rest
   of the HUD, and the purse goes under it. It stays up from floor to floor
   and comes back when a screen that took its place closes; the full map does
-  not. A rest or a death closes either. An open portal shows as a ring and
+  not. A rest or a death closes either. Under the full map, which hides what
+  it would be used on, the use key does nothing and is not prompted for; what
+  just happened ("The pack is full") is told over the map, on a dark plate at
+  its foot. An open portal shows as a ring and
   each of the townsfolk as a dot. **(proposed)** A gate or a barred door still shut is
   marked in rust, redder and darker than the bronze of a door that is open;
   a lever is a dot of worn iron against its wall, dull once it is pulled;

@@ -1000,13 +1000,19 @@ impl World {
         self.tile_underfoot() == Tile::StairsDown
     }
 
+    /// Whether the use key does anything: not in the dark between floors, and
+    /// not under the full map, which hides what it would be used on.
+    fn can_use(&self) -> bool {
+        self.phase == Phase::Playing && self.map_up != MapUp::Full
+    }
+
     /// The use key, first that applies: take the item on the floor in reach,
     /// open the chest in reach, turn to the altar in reach, step into the
     /// portal in reach, deal with whoever of the townsfolk is in reach, take
     /// the stairs if standing on them, pull the lever or take the bar off the
     /// door in reach, search the wall the player is facing for a secret door.
     pub fn use_key(&mut self) -> Used {
-        if self.phase != Phase::Playing {
+        if !self.can_use() {
             return Used::Nothing;
         }
         if let Some(used) = self.use_on_loot() {
@@ -1716,7 +1722,7 @@ impl World {
     /// What the use key would do right now, as a prompt for the player.
     /// Secret doors never prompt: finding them is the player's job.
     pub fn prompt(&self) -> Option<String> {
-        if self.phase != Phase::Playing {
+        if !self.can_use() {
             return None;
         }
         if let Some(prompt) = self.loot_prompt() {
@@ -1956,7 +1962,7 @@ impl World {
             up => up,
         };
 
-        // The banner and the prompt give way to the full map.
+        // The full map covers where the banner goes.
         let banner = self.banner_alpha();
         if banner > 0.0 && map != MapUp::Full {
             let (label, kind) = (self.floor_label(), self.floor_kind_label());
@@ -1966,15 +1972,8 @@ impl World {
             );
             hud::draw_banner(ui, &label, kind, calm, banner);
         }
-        if map != MapUp::Full
-            && let Some(prompt) = self.prompt()
-        {
+        if let Some(prompt) = self.prompt() {
             hud::draw_prompt(ui, &prompt);
-        }
-        if let Some((text, left)) = &self.notice
-            && matches!(self.phase, Phase::Playing | Phase::Arriving { .. })
-        {
-            hud::draw_notice(ui, text, (left / NOTICE_FADE).clamp(0.0, 1.0));
         }
 
         // The enemy in the player's sights, top centre.
@@ -2023,6 +2022,18 @@ impl World {
             MapUp::Off => map_ui::draw_minimap(ui, &view),
             MapUp::Side => map_ui::draw_side_map(ui, &view),
             MapUp::Full => map_ui::draw_full_map(ui, &view),
+        }
+
+        // What just happened, over whichever map is up.
+        if let Some((text, left)) = &self.notice
+            && matches!(self.phase, Phase::Playing | Phase::Arriving { .. })
+        {
+            let alpha = (left / NOTICE_FADE).clamp(0.0, 1.0);
+            if map == MapUp::Full {
+                map_ui::draw_full_notice(ui, (fw, fh), text, alpha);
+            } else {
+                hud::draw_notice(ui, text, hud::notice_rect(w, h, text).y, alpha);
+            }
         }
 
         // A blood wash when hurt.

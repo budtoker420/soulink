@@ -243,6 +243,8 @@ const FULL_MAX_TILE: f32 = 12.0;
 const FULL_HINT: &str = "M  CLOSE";
 /// Height kept under the map for that line, at the design size.
 const FULL_HINT_H: f32 = GLYPH_HEIGHT as f32 + 4.0;
+/// Around a notice over the map, to the edge of the plate it is read on.
+const NOTICE_PAD: f32 = 6.0;
 
 /// Most of the screen's width the side map takes: clear of the middle, where
 /// the fight is, and of the enemy bar.
@@ -327,6 +329,15 @@ impl FullMapLayout {
             mark: k.max((tile / 4.0).round()),
             floor: (floor_w, floor_h),
         }
+    }
+
+    /// Where a notice goes while the map is up, its shadow included: over the
+    /// foot of the tiles. Where it goes otherwise, the line under the map may
+    /// be.
+    fn notice(&self, w: u32, h: u32, text: &str) -> Rect {
+        let k = hud::scale_for(w, h) as f32;
+        let r = hud::notice_rect(w, h, text);
+        Rect::new(r.x, self.view.bottom() - NOTICE_PAD * k - r.h, r.w, r.h)
     }
 
     /// The side map's instead: at the right edge under the floor label, where
@@ -707,6 +718,18 @@ pub fn draw_full_map<G: TileGrid>(ui: &mut Ui, view: &MapView<G>) {
     let cx = (p.x + p.w / 2.0).round();
     let spacing = LABEL_SPACING * s;
     ui.text_centered_spaced(cx, l.hint_y, s, spacing, hud::TEXT_DIM, FULL_HINT);
+}
+
+/// A notice over the full map of a `floor` of this size, on a plate of its
+/// own: the map's rooms are nearly as pale as the lettering. `alpha` fades it.
+pub fn draw_full_notice(ui: &mut Ui, floor: (u32, u32), text: &str, alpha: f32) {
+    let (w, h) = ui.size();
+    let k = hud::scale(ui) as f32;
+    let r = FullMapLayout::new(w, h, floor.0, floor.1).notice(w, h, text);
+    let plate = r.inset(-NOTICE_PAD * k);
+    let dark = BACKING.with_alpha(BACKING.a * alpha);
+    ui.rect(plate.x, plate.y, plate.w, plate.h, dark);
+    hud::draw_notice(ui, text, r.y, alpha);
 }
 
 #[cfg(test)]
@@ -1631,7 +1654,8 @@ mod tests {
     }
 
     #[test]
-    fn the_use_prompt_gives_way_to_the_full_map_alone() {
+    fn under_the_full_map_alone_the_use_key_does_nothing_and_says_so() {
+        use crate::world::Used;
         let mut world = calm(4);
         world.on_floor_for = crate::world::BANNER_TIME;
         let (x, y) = world.floor.stairs;
@@ -1647,8 +1671,47 @@ mod tests {
             let (due, with) = quads(Phase::Playing);
             // The same view with no prompt due: there is none while arriving.
             let (arriving, without) = quads(Phase::Arriving { t: 0.0 });
-            assert!(due && !arriving);
-            assert_eq!(with > without, up != MapUp::Full, "{up:?}");
+            let works = up != MapUp::Full;
+            assert!(due == works && !arriving, "{up:?}");
+            assert_eq!(with > without, works, "{up:?}");
+            world.phase = Phase::Playing;
+            let used = world.use_key();
+            assert_eq!(used == Used::Stairs, works, "{up:?}: {used:?}");
+            assert_eq!(world.phase == Phase::Playing, !works, "{up:?}");
+        }
+    }
+
+    #[test]
+    fn what_just_happened_is_told_over_the_full_map() {
+        let mut world = calm(4);
+        world.explore_everything();
+        world.map_up = MapUp::Full;
+        let drawn = |world: &World| {
+            let mut ui = Ui::new(1280, 720);
+            world.draw_ui(&mut ui);
+            (ui.quad_count(), format!("{ui:?}"))
+        };
+        let (count, before) = drawn(&world);
+        world.notify("The pack is full");
+        let (with, after) = drawn(&world);
+        assert!(with > count);
+        // All there was is drawn first and as it was, the map with it, and
+        // the line over that.
+        let same = before
+            .bytes()
+            .zip(after.bytes())
+            .take_while(|(a, b)| a == b);
+        let corners = before[..same.count()].matches("UiVertex {").count();
+        assert!(corners >= 4 * count, "{corners} of {}", 4 * count);
+        // Clear of the line under the map, at every size.
+        for (w, h) in HUD_SIZES {
+            for floor in [(40, 40), (64, 64), (100, 40)] {
+                let l = FullMapLayout::new(w, h, floor.0, floor.1);
+                let k = scale_for(w, h) as f32;
+                let plate = l.notice(w, h, "The pack is full").inset(-NOTICE_PAD * k);
+                assert!(plate.bottom() < l.hint_y, "{w}x{h} {floor:?}: {plate:?}");
+                assert!(plate.y > l.view.y, "{w}x{h} {floor:?}: {plate:?}");
+            }
         }
     }
 

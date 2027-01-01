@@ -2446,13 +2446,13 @@ pub fn draw_prompt(ui: &mut Ui, prompt: &str) {
     ui.text_centered_spaced(w / 2.0, y, s, 3 * s, TEXT, &text);
 }
 
-/// A line telling the player what just happened, above where the prompt
-/// goes. `alpha` fades it.
-pub fn draw_notice(ui: &mut Ui, text: &str, alpha: f32) {
+/// A line telling the player what just happened, its top at `y`: above where
+/// the prompt goes (see [`notice_rect`]), or wherever the full map has room
+/// for it. `alpha` fades it.
+pub fn draw_notice(ui: &mut Ui, text: &str, y: f32, alpha: f32) {
     let s = scale(ui);
     let k = s as f32;
     let w = ui.width() as f32;
-    let y = notice_rect(ui.width(), ui.height(), text).y;
     let spacing = 2 * s;
     let shadow = Color::rgb8(12, 11, 9).with_alpha(0.7 * alpha);
     ui.text_centered_spaced(w / 2.0 + k, y + k, s, spacing, shadow, text);

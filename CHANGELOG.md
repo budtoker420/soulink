@@ -21,8 +21,11 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 #### Fixed
 
-- The line that says what the use key would do is gone while the full map is
-  open. It showed through the foot of the map.
+- **The use key does nothing while the full map is open**, and the line that says
+  what it would do is gone. It showed through the foot of the map, and you could
+  take the stairs without meaning to.
+- **What just happened is told over the full map**, "The pack is full" and the
+  like, where it was hidden under it.
 
 ### 31 December 2026
 
