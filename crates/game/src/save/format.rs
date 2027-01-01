@@ -165,6 +165,8 @@ pub struct Save {
     pub kills: u32,
     /// Whole seconds played ([`crate::world::World::played`]).
     pub played: u64,
+    /// The day whose daily dungeon it is ([`crate::daily`]), if any.
+    pub daily: Option<u32>,
     /// The id the run's next new item takes.
     pub next_item_id: u32,
     /// Who they are and what they carry. Their perks are as
@@ -209,6 +211,7 @@ impl Save {
             kills: self.kills,
             saved_at: self.saved_at,
             permadeath: self.character.permadeath,
+            daily: self.daily,
             unread: None,
         }
     }
@@ -451,6 +454,10 @@ impl Save {
         // Any other file reads as it always did and the version stands.
         if self.played > 0 {
             line("played", self.played.to_string());
+        }
+        // Written since there were daily dungeons, and only of a run in one.
+        if let Some(day) = self.daily {
+            line("daily", day.to_string());
         }
         line("next_item_id", self.next_item_id.to_string());
         line("name", one_line(&ch.name));
@@ -952,6 +959,11 @@ impl<'a> Lines<'a> {
         Race::from_key(key).ok_or_else(|| format!("race: no such race as {key:?}"))
     }
 
+    /// The day whose daily dungeon it is of, if it is of one.
+    pub(super) fn daily(&self) -> Result<Option<u32>, String> {
+        self.opt("daily").map(|_| self.num("daily")).transpose()
+    }
+
     /// The trait it names, if any, which must be one of `class`'s.
     pub(super) fn run_trait(&self, class: Class) -> Result<Option<Trait>, String> {
         let Some(name) = self.opt("trait") else {
@@ -1178,6 +1190,7 @@ impl Save {
                 None => 0,
                 Some(_) => lines.num("played")?,
             },
+            daily: lines.daily()?,
             next_item_id: lines.num::<u32>("next_item_id")?.max(1),
             character: ch,
             health,
@@ -1407,6 +1420,7 @@ pub(crate) mod tests {
             depth: 8,
             kills: 41,
             played: 5000,
+            daily: None,
             next_item_id: 600,
             health: ch.max_health() as f32 - 12.5,
             mana: 3.25,
@@ -1992,6 +2006,24 @@ pub(crate) mod tests {
         assert_eq!(Save::parse(&old).unwrap().played, 0);
         let bad = text.replace("played = 5000", "played = long");
         assert!(Save::parse(&bad).unwrap_err().starts_with("played:"));
+    }
+
+    #[test]
+    fn the_day_of_a_daily_dungeon_comes_back_and_no_other_save_says_a_thing_of_it() {
+        let mut save = sample(Class::Mage);
+        let old = save.to_text();
+        assert!(!old.contains("daily"), "{old}");
+        assert_eq!(Save::parse(&old).unwrap().daily, None);
+        save.daily = Some(20_819);
+        let text = save.to_text();
+        assert_eq!(text.replace("\ndaily = 20819\n", "\n"), old);
+        let back = Save::parse(&text).unwrap();
+        assert_eq!(back.daily, save.daily);
+        assert_eq!(back.summary(SaveId("x".into())).daily, save.daily);
+        for bad in ["", "-1", "today", "1 2", "4294967296"] {
+            let bad = text.replace("daily = 20819", &format!("daily = {bad}"));
+            assert!(Save::parse(&bad).unwrap_err().starts_with("daily:"));
+        }
     }
 
     #[test]

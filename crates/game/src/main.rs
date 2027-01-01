@@ -25,6 +25,7 @@ mod classes;
 mod cli;
 mod collision;
 mod combat;
+mod daily;
 mod decor;
 mod derived;
 mod doll;

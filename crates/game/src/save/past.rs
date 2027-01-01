@@ -8,7 +8,7 @@
 use std::cmp::Reverse;
 
 use super::{
-    SAMPLE_NOW,
+    SAMPLE_DAY, SAMPLE_NOW,
     format::{Lines, one_line},
 };
 use crate::{
@@ -39,6 +39,8 @@ pub struct PastRun {
     pub worth: u64,
     /// Seconds played.
     pub played: u64,
+    /// The day whose daily dungeon it was ([`crate::daily`]), if any.
+    pub daily: Option<u32>,
     /// What dealt the last blow, as a list says it: "Elite Ghoul". Empty if
     /// nobody knows.
     pub slain_by: String,
@@ -50,9 +52,12 @@ impl PastRun {
         let run_trait = self
             .run_trait
             .map_or_else(String::new, |t| format!("trait = {}\n", t.def().key));
+        let daily = self
+            .daily
+            .map_or_else(String::new, |day| format!("daily = {day}\n"));
         format!(
             "ended_at = {}\nname = {}\nrace = {}\nclass = {}\n{run_trait}level = {}\n\
-             depth = {}\nkills = {}\nworth = {}\nplayed = {}\nslain_by = {}\n",
+             depth = {}\nkills = {}\nworth = {}\nplayed = {}\n{daily}slain_by = {}\n",
             self.ended_at,
             one_line(&self.name),
             self.race.def().key,
@@ -84,15 +89,17 @@ impl PastRun {
             kills: lines.num("kills")?,
             worth: lines.num("worth")?,
             played: lines.num("played")?,
+            daily: lines.daily()?,
             slain_by: shown(lines.one("slain_by")?),
         })
     }
 }
 
 /// `runs` best first: the deepest, and of those as deep the highest level,
-/// then the greatest worth, then the latest.
+/// then the greatest worth, then the latest. Before them all come the runs of
+/// daily dungeons, the latest day first, and the best first within a day.
 pub fn ranked(mut runs: Vec<PastRun>) -> Vec<PastRun> {
-    runs.sort_by_key(|r| Reverse((r.depth, r.level, r.worth, r.ended_at)));
+    runs.sort_by_key(|r| Reverse((r.daily, r.depth, r.level, r.worth, r.ended_at)));
     runs
 }
 
@@ -112,6 +119,7 @@ pub fn past_samples() -> Vec<PastRun> {
             kills,
             worth,
             played,
+            daily: None,
             slain_by: by.to_string(),
         };
     use {Class::*, Race::*};
@@ -169,6 +177,18 @@ pub fn past_samples() -> Vec<PastRun> {
     ])
 }
 
+/// The same for runs of daily dungeons: three of the latest day, and one each
+/// of two before.
+pub fn daily_samples() -> Vec<PastRun> {
+    let days = [0, 0, 0, 1, 3];
+    let of = |(run, ago): (PastRun, u32)| PastRun {
+        daily: Some(SAMPLE_DAY - ago),
+        ended_at: SAMPLE_NOW - u64::from(ago) * 24 * 3600,
+        ..run
+    };
+    ranked(past_samples().into_iter().zip(days).map(of).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,7 +198,13 @@ mod tests {
         for mut run in past_samples() {
             assert_eq!(PastRun::parse(&run.to_text()), Ok(run.clone()));
             run.run_trait = None;
-            assert_eq!(PastRun::parse(&run.to_text()), Ok(run));
+            let old = run.to_text();
+            assert!(!old.contains("daily"), "{old}");
+            assert_eq!(PastRun::parse(&old), Ok(run.clone()));
+            run.daily = Some(20_819);
+            let text = run.to_text();
+            assert_eq!(text.replace("\ndaily = 20819\n", "\n"), old);
+            assert_eq!(PastRun::parse(&text), Ok(run));
         }
     }
 
@@ -228,6 +254,26 @@ mod tests {
             run(2, 8, 40, 6),
         ];
         let mut shuffled = best_first.clone();
+        shuffled.reverse();
+        shuffled.swap(0, 2);
+        assert_eq!(ranked(shuffled), best_first);
+    }
+
+    #[test]
+    fn daily_runs_come_first_by_day_and_within_one_as_any_are_ranked() {
+        let run = |daily, depth| PastRun {
+            daily,
+            depth,
+            ..past_samples()[0].clone()
+        };
+        let best_first = [
+            run(Some(8), 2),
+            run(Some(8), 1),
+            run(Some(7), 9),
+            run(None, 30),
+            run(None, 4),
+        ];
+        let mut shuffled = best_first.to_vec();
         shuffled.reverse();
         shuffled.swap(0, 2);
         assert_eq!(ranked(shuffled), best_first);

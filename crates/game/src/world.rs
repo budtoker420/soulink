@@ -172,6 +172,8 @@ pub struct World {
     /// Seconds played this run, paused and in menus not counted. Not an
     /// `f32`: after a few days of play a tick would no longer add to one.
     pub played: f64,
+    /// The day whose daily dungeon this run is ([`crate::daily`]), if any.
+    pub daily: Option<u32>,
     /// Uploaded models, once the GPU is ready.
     models: Option<ModelSet>,
     /// Who the player is: class, attributes, gear.
@@ -359,6 +361,7 @@ impl World {
             thrown: Vec::new(),
             kills: 0,
             played: 0.0,
+            daily: None,
             models: None,
             character,
             screen: InventoryScreen::new(),

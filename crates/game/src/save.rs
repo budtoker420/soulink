@@ -12,7 +12,7 @@ pub mod past;
 pub mod store;
 pub mod world;
 
-pub use past::{PastRun, past_samples, ranked};
+pub use past::{PastRun, daily_samples, past_samples, ranked};
 pub use store::{Held, Lock, Store};
 
 use crate::{items::Class, races::Race, run::FLOORS_PER_LAYER};
@@ -83,6 +83,8 @@ pub struct Summary {
     /// Whether death is the end of them
     /// ([`crate::items::Character::permadeath`]).
     pub permadeath: bool,
+    /// The day whose daily dungeon they are in ([`crate::daily`]), if any.
+    pub daily: Option<u32>,
     /// Why its file cannot be read, if it cannot. Only the id and the name
     /// then mean anything.
     pub unread: Option<String>,
@@ -102,6 +104,7 @@ impl Summary {
             kills: 0,
             saved_at: 0,
             permadeath: true,
+            daily: None,
             unread: Some(why),
         }
     }
@@ -123,6 +126,8 @@ pub fn in_order(mut saves: Vec<Summary>) -> Vec<Summary> {
 
 /// The moment [`samples`] were "saved" before.
 pub const SAMPLE_NOW: u64 = 1_800_000_000;
+/// The day it was ([`crate::daily`]).
+const SAMPLE_DAY: u32 = (SAMPLE_NOW / (24 * 3600)) as u32;
 
 /// A handful of made-up saved characters, in listing order, for picturing
 /// the list and for tests. The headless modes show these and never read the
@@ -140,6 +145,7 @@ pub fn samples() -> Vec<Summary> {
         kills,
         saved_at,
         permadeath: true,
+        daily: None,
         unread: None,
     };
     // One whom death is not the end of.
@@ -148,6 +154,11 @@ pub fn samples() -> Vec<Summary> {
         ..s
     };
     let of = |race: Race, s: Summary| Summary { race, ..s };
+    // One in the daily dungeon of the day before.
+    let daily = |s: Summary| Summary {
+        daily: Some(SAMPLE_DAY - 1),
+        ..s
+    };
     in_order(vec![
         of(
             Race::Orc,
@@ -174,7 +185,7 @@ pub fn samples() -> Vec<Summary> {
         )),
         of(
             Race::Goblin,
-            save(
+            daily(save(
                 "sample-3",
                 "Senna",
                 Class::Ranger,
@@ -183,7 +194,7 @@ pub fn samples() -> Vec<Summary> {
                 512,
                 48,
                 ago(26 * 3600),
-            ),
+            )),
         ),
         of(
             Race::Elf,

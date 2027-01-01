@@ -100,6 +100,7 @@ impl World {
             depth: self.run.depth,
             kills: self.kills,
             played: self.played as u64,
+            daily: self.daily,
             next_item_id: self.ids.peek(),
             character,
             health,
@@ -134,6 +135,7 @@ impl World {
                 .map(|(_, item)| shop::value(item))
                 .fold(ch.currency, u64::saturating_add),
             played: self.played as u64,
+            daily: self.daily,
             slain_by: slain_by.map_or_else(String::new, |by| by.to_string()),
         }
     }
@@ -250,6 +252,7 @@ impl World {
         crate::training::refresh(&mut world.character);
         world.kills = save.kills;
         world.played = save.played as f64;
+        world.daily = save.daily;
         let as_left = match &save.spot {
             Spot::Town {
                 leads_to,
@@ -624,6 +627,7 @@ mod tests {
         world.combat.enemies.remove(1);
         world.kills = 2;
         world.played = 61.75;
+        world.daily = Some(20_819);
         let hurt = &mut world.combat.enemies[0];
         hurt.health = (hurt.stats.max_health / 3.0).max(1.0);
         hurt.mind = Mind::Chasing;
@@ -664,6 +668,7 @@ mod tests {
         assert_ne!(back.floor, fresh.floor);
         assert_eq!(back.kills, 2);
         assert_eq!(back.played, 61.0, "whole seconds");
+        assert_eq!(back.daily, world.daily);
         assert_eq!(back.deeds, 1);
         assert_eq!(back.made, world.made);
         // Who is left, where, and how they are.
