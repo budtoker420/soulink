@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use crate::{altars::Bargain, race_ui, races::Race, relics::Relic, tabs::Tab};
 
 pub const USAGE: &str = "\
-usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--page <stats|perks|bonuses>] [--loot] [--altar] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--relic <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--name <name>] [--race <name>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--bargain <name>] [--map-screen] [--map-side] [--settings] [--lines <n>] [--race-select] [--class-select] [--saves] [--leaderboard] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
+usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z>] [--yaw <degrees>] [--map] [--reveal] [--open-doors] [--model <name>] [--pose <name>] [--wield <weapon>] [--swing <0..1>] [--clock <seconds>] [--inventory] [--character] [--page <stats|perks|bonuses>] [--loot] [--altar] [--waystone] [--enchanted] [--hold <name>] [--rarity <name>] [--relic <name>] [--xp <n>] [--skills] [--perks <first|second>] [--coins <n>] [--name <name>] [--race <name>] [--class <name>] [--trait <name>] [--trait-count <n>] [--specialty <weapon>] [--no-permadeath] [--town] [--shop] [--trainer] [--jeweller] [--valuables] [--attack <seconds>] [--use-skill <z|x>] [--meet <kinds>] [--spring] [--trap <darts|spikes|flame|gas>] [--wait <seconds>] [--dead] [--rested <short|long>] [--resting <short|long>] [--explored] [--bargain <name>] [--map-screen] [--map-side] [--settings] [--lines <n>] [--race-select] [--class-select] [--saves] [--leaderboard] [--update <out|getting|failed>] [--light <torch|lantern>] [--sounds <dir>] [--zoom <k>] [--aim <0..1>] [--wares <file.png>] [--moves <file.png>] [--textures <file.png>] [--layer <name>]
 
   --seed <u64>          run seed (default: a new one each game; 1 with
                         --screenshot or --map, so they come out the same)
@@ -61,10 +61,12 @@ usage: game [--seed <u64>] [--depth <n>] [--screenshot <file.png>] [--pos <x> <z
                         (wight, spider,spider,spider, imp, gaoler, ghoul...),
                         an elite with -elite after it; --pos and --yaw say
                         where the player stands to meet them
-  --spring              with --screenshot: spring the dart trap nearest the
+  --spring              with --screenshot: spring the trap nearest the
                         player, one being laid before them on a floor that
                         has none; with --wait 0.45 its first dart is in the
                         air, and without --wait its plate is still up
+  --trap <kind>         with --spring: what that trap is, whatever it was:
+                        darts, spikes, flame or gas
   --wait <seconds>      with --screenshot: let the game run on for this long
                         with nothing pressed before the picture is taken, to
                         picture what was met part way through its fight
@@ -297,8 +299,10 @@ pub struct Options {
     pub attack: Option<f32>,
     /// The enemies to put before the player, as named on the command line.
     pub meet: Option<String>,
-    /// Spring the dart trap nearest the player.
+    /// Spring the trap nearest the player.
     pub spring: bool,
+    /// What kind that trap is to be.
+    pub trap: Option<crate::traps::TrapKind>,
     /// Seconds to let the game run on, nothing pressed, before the picture.
     pub wait: Option<f32>,
     /// Picture the death screen.
@@ -496,6 +500,14 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options> {
             "--meet" => opts.meet = Some(value("--meet")?),
             "--wait" => opts.wait = Some(parse_f32("--wait", &value("--wait")?)?),
             "--spring" => opts.spring = true,
+            "--trap" => {
+                let v = value("--trap")?;
+                let kinds = crate::traps::TrapKind::ALL;
+                opts.trap = Some(kinds.into_iter().find(|k| k.name() == v).with_context(|| {
+                    let names = kinds.map(|k| k.name());
+                    format!("--trap: {v:?} is not {}", one_of(&names))
+                })?);
+            }
             "--dead" => opts.dead = true,
             "--rested" => opts.rested = Some(parse_rest("--rested", &value("--rested")?)?),
             "--resting" => opts.resting = Some(parse_rest("--resting", &value("--resting")?)?),
@@ -816,6 +828,12 @@ mod tests {
         assert!(p(&["--permadeath"]).is_err(), "it is so unless told");
         assert!(p(&["--spring"]).unwrap().spring && !p(&[]).unwrap().spring);
         assert!(USAGE.contains("\n  --spring ") && USAGE.contains("[--spring]"));
+        for kind in crate::traps::TrapKind::ALL {
+            let o = p(&["--spring", "--trap", kind.name()]).unwrap();
+            assert_eq!((o.spring, o.trap), (true, Some(kind)));
+        }
+        assert!(p(&["--trap"]).is_err() && p(&["--trap", "pit"]).is_err());
+        assert!(USAGE.contains("\n  --trap <kind> ") && p(&[]).unwrap().trap.is_none());
         assert!(p(&["--altar"]).unwrap().altar && !p(&[]).unwrap().altar);
         assert!(USAGE.contains("\n  --altar ") && USAGE.contains("[--altar]"));
         use crate::items::LightSource;
