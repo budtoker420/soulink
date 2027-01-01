@@ -1886,7 +1886,7 @@ once, and leaves the character stronger for some minutes after.
     |---|---|---|
     | Homeward Longbow | An arrow whose flight is over, in an enemy, at a wall or in the air, flies back to where the player now is, through everyone in its way, those it struck on the way out too. It strikes each once, with a fifth of its damage and impact and no shove. | Draws and recovers 20% slower |
     | Twinspite Wand | A bolt that strikes an enemy splits in two. Each half goes for another enemy in sight within 5 tiles of that one, the nearest first, or flies on and aside if there is none, with a quarter of the bolt's damage, impact and shove and no blast. Neither strikes the first again. | The bolt's own blow deals 10% less. Its blast is whole |
-    | Thirdfall Warhammer | Every third blow in a row lands again 0.2 s later, whole, on whoever is then within its arc. A swing at the air begins the row again. | The other two deal 10% less |
+    | Thirdfall Warhammer | Every third blow in a row lands again 0.2 s later, whole, on whoever is then within its arc; only the second landing shoves. A swing at the air begins the row again. | The other two deal 10% less |
     | Open Vein Dirk | Each swing that lands leaves a dose of bleeding (section 4.6). While the dirk is in hand all bleeding of the player's grows to seven doses, not three, and does not stop. | 25% less melee damage |
     | Tollkeeper's Longsword | 1% more damage for every 50 coin carried, up to 30% | A blow that costs health spills a twentieth of the coin carried, rounded up, and it is gone |
     | Crown of the Unburied | The raised last twice as long, and companions deal 50% more | Whatever gives health back gives half: potions, rests, health's own return, and what blows and rules give |

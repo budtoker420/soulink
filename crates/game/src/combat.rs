@@ -5091,14 +5091,11 @@ impl Combat {
         events: &mut Vec<Event>,
     ) {
         let weapon = self.fighter.weapon;
-        let blow = Blow {
-            damage: blow.damage * self.fighter.unthird(),
-            ..blow
-        };
+        let first = self.fighter.thirds(blow);
         let forward = forward.try_normalize().unwrap_or(Vec2::NEG_Y);
         let all_round = half_arc >= std::f32::consts::PI - 1e-4;
         let cos_arc = if all_round { -1.0 } else { half_arc.cos() };
-        let damage = blow.damage;
+        let damage = first.damage;
         let mut hit_any = false;
         let mut hit_enemy = false;
         for e in self.enemies.iter_mut().filter(|e| e.is_alive()) {
@@ -5129,7 +5126,7 @@ impl Combat {
                 e,
                 Blow {
                     dir: toward,
-                    ..blow
+                    ..first
                 },
                 Hit::Swing(stroke),
                 events,

@@ -45,15 +45,18 @@ impl Fighter {
         shot.kind == ShotKind::Bolt && !shot.unbidden && self.has(Twist::Relic(Relic::Twinspite))
     }
 
-    /// Thirdfall: what the damage of a swing about to land is multiplied by,
-    /// for not being the third.
-    pub(in crate::combat) fn unthird(&self) -> f32 {
-        let third = (self.knack.streak + 1).is_multiple_of(THIRDFALL_EVERY);
-        if third || !self.has(Twist::Relic(Relic::Thirdfall)) {
-            1.0
-        } else {
-            THIRDFALL_OTHERS
+    /// Thirdfall: `blow` as a swing about to land strikes with it. The third
+    /// leaves the shove to the second time it lands, or it would find nobody
+    /// there; the others deal less.
+    pub(in crate::combat) fn thirds(&self, mut blow: Blow) -> Blow {
+        if self.has(Twist::Relic(Relic::Thirdfall)) {
+            if (self.knack.streak + 1).is_multiple_of(THIRDFALL_EVERY) {
+                blow.knockback = 0.0;
+            } else {
+                blow.damage *= THIRDFALL_OTHERS;
+            }
         }
+        blow
     }
 
     /// Thirdfall: a swing has just landed, `arc` radians either side of
@@ -290,6 +293,30 @@ mod tests {
         blow(&mut c);
         c.enemies[0].pos = there;
         nearly(blow(&mut c).0, once * THIRDFALL_OTHERS);
+    }
+
+    #[test]
+    fn the_third_of_thirdfalls_lands_twice_on_whoever_it_struck() {
+        let heavy = Stroke::Heavy { charge: 0.0 };
+        for stroke in [Stroke::Light { step: 1 }, Stroke::Finisher, heavy] {
+            for kind in [EnemyKind::Rat, EnemyKind::Skeleton, EnemyKind::Brute] {
+                let mut c = with(Relic::Thirdfall, WeaponKind::Warhammer);
+                let mut e = foe(kind, HERE);
+                e.pos = before(e.stats.radius + player::RADIUS + 0.05);
+                // Easily thrown off its footing, and so driven all the way.
+                e.poise = 1.0;
+                let at = e.pos;
+                c.enemies.push(e);
+                c.fighter.knack.streak = THIRDFALL_EVERY - 1;
+                rules::tests::swing(&mut c, stroke);
+                let first = lost(&c)[0];
+                go(&mut c, Controls::default(), 2.0 * THIRDFALL_AFTER);
+                assert!(lost(&c)[0] > 1.5 * first, "{stroke:?} {kind:?}");
+                // It is driven off all the same, if anything drives it.
+                let gone = c.enemies[0].pos.distance(at);
+                assert_eq!(gone > 0.1, kind != EnemyKind::Brute, "{gone}");
+            }
+        }
     }
 
     #[test]
