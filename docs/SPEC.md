@@ -3237,6 +3237,25 @@ once, and leaves the character stronger for some minutes after.
     body or a wall. All of these are sounds of their own (nine of them),
     and `--sounds` writes each and a `hazards.wav` of them together. They
     have been measured and tested but not yet listened to by anyone.
+- **(proposed)** **Spike plates, flame jets and gas vents are seen and
+  heard**, each told from the others and from a dart trap's plate by what is
+  done to its slab.
+  - *Seen*: a spike plate is bored through nine times and bloodied, and iron
+    0.55 of a tile high stands up out of it. A flame plate is burnt black
+    round its edge; its fire is a tongue straight out of an iron nozzle in
+    the wall, with soot above it, at the height the darts fly, and it throws
+    one light. A gas vent is an iron grate in stone stained yellow; its gas is
+    a low yellow-green cloud that swells out of the grate in about a second,
+    ends where it stops hurting, can be seen through from inside and out, and
+    thins away over its last second and a half.
+  - *Heard*: spikes come up with a short shriek of iron in stone and a slam
+    under it, and are left shivering. A jet lights with a whoomph, fullest at
+    once, and roars for 1.2 s. A vent's grate jumps and the gas hisses out
+    from hard to nothing for nearly two seconds. Gas going up is one wide
+    thump with fire rolling after it, the loudest of them and still under a
+    boss's slam. None of the air or fire in them swells.
+  - A wall torch put out is left on its bracket with its head charred, and
+    goes with a short wet hiss.
 - **(proposed)** **Enchants are heard**, by the player alone, when they do
   their work (section 4.5), each a small sound set down by the footsteps,
   well under the blow, the parry or the death cry it rides on: a thin steel

@@ -396,6 +396,26 @@ off):
   - The *dart* is a spike of dark steel ground bright at its four-sided point,
     on a short wooden stock with three stub vanes of tin. It is a third of a
     tile long and stouter than an arrow, to be seen coming.
+- **(proposed)** **Each kind of trap is known by its plate.** All are the one
+  slab, and what has been done to it says what it springs, by shape first and
+  then by stain, so that it is told from 3 to 4 tiles off in poor light.
+  - The *spike plate* is bored through nine times in three rows, black in the
+    holes, a ground point standing just proud in each and old blood run over
+    the stone. The *spikes* are bars of iron with long bright points, the
+    middle one 0.55 of a tile high and the rest a little under it.
+  - The *flame plate* is baked pale in the middle, burnt black all round its
+    edge and cracked inward by the heat. Its *nozzle* is a round iron flange
+    with a short flared pipe out of it, on the wall where a slit would be,
+    and soot climbs the wall nearly half a tile above it.
+  - The *gas vent* has an iron grate let into it, four bars in a square frame
+    over black, and the stone round that is eaten a sulphur yellow.
+  - The *jet* is a drake's fire kept to a pipe: small and orange at the
+    mouth, 0.6 of a tile wide and dull red at the end, never white. The *gas*
+    is yellow-green, low and dim, heaped over the vent and thin at its edge,
+    which is where it stops hurting. It glows a little and lights nothing,
+    and what stands in it or behind it can always be made out.
+- **A torch that is out** is the same bracket and stick with its head eaten
+  thin and everything from the cup up charred black.
 
 - **An altar is the one furnishing with something still in it.** It is worked
   stone, waist high and nearly twice as wide as it is deep, its back to the
