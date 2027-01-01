@@ -14,6 +14,7 @@ use crate::{
     inventory_ui::Layout,
     items::{BACKPACK_SIZE, BELT_SIZE, Class, Item, Place, Slot},
     loot::{self, Source},
+    relics::Relic,
     rest::Kind,
     rng::Rng,
     run::Run,
@@ -91,6 +92,8 @@ fn check(world: &mut World, what: &str) {
         !both || inv.equipped(Slot::OffHand).is_none(),
         "{what}: three hands"
     );
+    let relics = inv.worn().filter_map(Relic::of_item).count();
+    assert!(relics <= 1, "{what}: {relics} relics on");
 
     for lying in world.ground.items() {
         let (x, y) = crate::combat::tile_of(lying.pos);
@@ -414,6 +417,10 @@ fn act(world: &mut World, rng: &mut Rng, input: &mut InputState) -> String {
                 if rng.chance(0.4) {
                     let make = *rng.pick(&loot::FOR_ANYONE);
                     items.push(make(&mut loot::Smith::new(rng, &mut world.ids, who, depth)));
+                }
+                if rng.chance(0.3) {
+                    let relic = *rng.pick(&Relic::ALL);
+                    items.push(loot::relic(relic, who, depth, rng, &mut world.ids));
                 }
                 world.drop_at_feet(items);
                 done.push("finds".to_string());

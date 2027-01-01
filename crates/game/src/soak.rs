@@ -1,15 +1,17 @@
 //! Plays every class with every trait for a while, hard and without sense:
-//! what each brings (allies, poison, smoke, pistols, particles, saves) has
-//! tests of its own, and this is for where they meet.
+//! what each brings (allies, poison, smoke, pistols, particles, relics,
+//! bargains, saves) has tests of its own, and this is for where they meet.
 
 use engine::{InputState, KeyCode, Ui, glam::Vec2};
 
 use crate::{
+    classes::Wearer,
     grid::TileGrid,
     items::{
         AttackKind, Attributes, Class, Consumable, Item, ItemId, ItemKind, Place, Rarity, Slot,
         WeaponKind,
     },
+    relics::Relic,
     rng::Rng,
     run::Run,
     save::format::Save,
@@ -58,6 +60,34 @@ fn on_the_belt(world: &mut World, cell: usize, what: Consumable) {
         modifiers: Vec::new(),
     };
     assert!(world.character.inventory.restore(at, item));
+}
+
+/// Strikes the bargain at the floor's altar, if there is one and nobody
+/// about, and takes up what it gives.
+fn bargain(world: &mut World) {
+    let Some(altar) = world.combat.altars.first().copied() else {
+        return;
+    };
+    let start = world.player;
+    let before = Vec2::new(altar.yaw.sin(), -altar.yaw.cos());
+    world.player = crate::player::Player::new(altar.pos + before, 0.0);
+    world.character.currency = 1_000;
+    world.approach_altar(0);
+    if world.bargain.is_some() {
+        let mut input = InputState::default();
+        for tick in 0..40 {
+            input.key(KeyCode::KeyE, tick == 30);
+            world.tick(&input, DT);
+            input.end_tick();
+        }
+        assert!(world.combat.altars[0].spent && world.bargain.is_none());
+        for gift in std::mem::take(&mut world.ground).items() {
+            let at = world.character.inventory.add(gift.item.clone()).unwrap();
+            let _ = world.character.inventory.equip(at);
+        }
+        world.apply_gear();
+    }
+    world.player = start;
 }
 
 /// `seconds` of standing up to whatever is nearest, the player kept alive
@@ -161,6 +191,13 @@ fn every_class_with_every_trait_fights_down_and_is_saved_and_carried_on() {
                     world.gain_xp(if go % 2 == 0 { 70_000 } else { 4_000 });
                     crate::training::learn_all(&mut world.character, go / 2 % 2);
                     world.apply_gear();
+                    // Two of the three runs with a relic on.
+                    if go >= 3 {
+                        let who = Wearer::of(&world.character);
+                        let mut fit = Relic::ALL.into_iter().filter(|r| r.suits(who)).cycle();
+                        assert!(world.give_relic(fit.nth(n + go).unwrap()), "{what}");
+                    }
+                    bargain(&mut world);
                     felled += brawl(&mut world, 12.0, &mut rng, &what);
 
                     let save = world.to_save(0).expect("a run in play is saved");
