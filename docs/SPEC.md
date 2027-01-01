@@ -2923,7 +2923,7 @@ once, and leaves the character stronger for some minutes after.
   second later or more, so a double click deletes nobody. The wheel scrolls
   the list. With nothing saved the game opens on the race screen instead.
   Main menu on the pause screen (section 4.9) comes back here.
-- The game's version ("V0.8.1") is written small at the foot of the
+- The game's version ("V0.9.0") is written small at the foot of the
   characters screen's, the leaderboard's, the race screen's and the class
   screen's panel, where word of a newer one goes instead when there is one
   (section 4.11), and beside the seed on the pause screen. None of

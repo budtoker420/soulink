@@ -1,4 +1,4 @@
-SOULINK 0.8.1 (pre-alpha)
+SOULINK 0.9.0 (pre-alpha)
 =========================
 
 Soulink is a real-time, first-person 3D roguelike dungeon crawler with a
@@ -42,8 +42,8 @@ CONTROLS
   Right mouse or Q    Guard (raise it just before a blow lands to parry)
   Space               Dodge
   E                   Use: take, open, go down stairs, enter a portal,
-                      pull a lever, unbar a door, search a wall, trade,
-                      train
+                      pull a lever, unbar a door, search a wall, put out
+                      a wall torch, bargain at an altar, trade, train
   Z, X                First and second skill, once trained
   T, B                Hold to rest where it is quiet: a short rest
                       (once a floor), a long rest (once a layer)
@@ -51,7 +51,8 @@ CONTROLS
   1 to 6              Use an item on the belt
   I                   Inventory
   C                   Character: your numbers, and where each comes from
-  M                   Map
+  M                   Map: at the side, then full, then away
+  L                   Put out the light you carry, or light it again
   Esc                 Pause and settings
   F11 or Alt+Enter    Fullscreen, and back to a window (also a setting on
                       the pause screen; the game remembers it)
@@ -63,6 +64,14 @@ In the inventory:
   Left click          Pick up or put down
   Right click         Equip or use
   Shift + right click Drop
+
+Up to three of the same consumable share a cell. Dragging moves them all;
+using, dropping or selling takes one.
+
+At an altar:
+
+  E or Enter          Strike the bargain
+  Esc                 Walk away
 
 In the shops and at the trainer:
 
@@ -78,6 +87,7 @@ On the character screen:
 
 On the leaderboard:
 
+  Left, Right         Turn between runs and daily runs, or click the tab
   Up, Down or mouse   Choose a run
   Mouse wheel         Go through the runs
   Esc                 Back to the characters
@@ -89,8 +99,19 @@ On the race screen:
 
 On the class screen:
 
-  P                   Turn permadeath off, or on again
+  P                   Turn permadeath off, or on again (not for the daily
+                      dungeon)
   Esc                 Back to the races
+
+
+THE DAILY DUNGEON
+-----------------
+
+Daily dungeon on the characters screen begins a run that is the same for
+everybody who plays this version that day. The day changes at midnight UTC.
+Death is always the end there, and no coin is passed on to it or from it. You
+may try as often as you like. The leaderboard keeps those runs on a tab of
+their own.
 
 
 SAVING
@@ -115,15 +136,18 @@ A character is played in one copy of the game at a time. A second copy says
 who is being played, and will not carry them on or delete them. 0.3.0 does
 not check, so do not have the same character open in both versions.
 
-Characters from 0.3.0 and later carry over with their gear and coin, on the
-floor they were on as they left it. Once in a great while that floor has shifted:
-you begin it again at its entrance, and the game says so. What lay on it is
-gone, the slain stand again and the chests are shut. A floor saved part way
-through in 0.2.0 always begins again so, once.
+Characters from 0.3.0 and later carry over with their gear and coin. New
+enemies have moved into the dungeon in this version, so a floor that an older
+one saved part way through nearly always begins again at its entrance, and the
+game says so. What lay on it is gone, the slain stand again and the chests are
+shut. That holds for a floor left by waystone too. One saved in town between
+layers loses nothing.
 
-A character played in this version can still be opened in an older one,
-until they learn one of the passives picked from level 11 on: older versions
-cannot read those. But it costs them. 0.5.2 and older take the modifiers and
+Do not take a character played in this version back to an older one. Older
+versions cannot read most of them, and list them in grey and leave them alone.
+One they can read loses things for good when they save it: 0.8.1 and older
+begin the floor again, and take off the newest enchants and modifiers and any
+bargain struck at an altar. 0.5.2 and older take the modifiers and
 the newest enchants off their gear for good, and 0.6.0 takes Ambush off a
 dagger and forgets what you could have bought back. 0.7.0 and older forget a
 character's race, who is a Human from then on, and the time they were played,

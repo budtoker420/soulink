@@ -6,7 +6,19 @@ Each release is a heading, and under it the days its work landed on. The
 figures quoted are the ones in force when that day's work landed; the spec
 (`docs/SPEC.md`) holds the current ones.
 
-## Unreleased
+## 0.9.0, pre-alpha (1 January 2027)
+
+The twelfth release, and still a pre-alpha. It gives the dungeon more to fear
+and more to gamble on: light that gives you away, three new traps, altars and
+relics, new enemies and masters for the Burning Deep, a dungeon of the day, and
+music.
+
+**Save in town before you update.** Characters from 0.8.1 keep their level,
+coin and gear, but new enemies have moved into the dungeon, so a floor you are
+part way through nearly always begins again at its entrance, and what lay on it
+is gone. That holds for one you left by waystone too. Do not take a character
+back to an older version: it cannot open most of them, and takes things from
+the rest.
 
 ### 1 January 2027
 
@@ -57,11 +69,10 @@ figures quoted are the ones in force when that day's work landed; the spec
 #### Sound
 
 - **Altars sound like what they are.** Touching one is a hand on cold stone and
-  low voices answering, where it was one dull note. Striking a bargain is an
-  iron weight coming down and a grave toll, where it was a whisper. A Purse
-  still pours its coin out over that.
+  low voices answering. Striking a bargain is an iron weight coming down and a
+  grave toll, and a Purse pours its coin out over that.
 - **A Second Grave Ring is heard saving you**: a lid shut, a breath dragged in,
-  and the ground breaking open. It made only a faint glint before.
+  and the ground breaking open.
 
 #### Fixed
 
@@ -87,7 +98,7 @@ figures quoted are the ones in force when that day's work landed; the spec
   maps the whole floor, secrets and all, and brings everyone on it to you.
 - **An altar offers nothing you could not use**, and will not bargain with
   enemies about. What is still in force shows beside the rests on the HUD, and
-  on the Bonuses page. A floor you were on before this has no altar.
+  on the Bonuses page.
 
 #### Relics
 
@@ -138,8 +149,8 @@ figures quoted are the ones in force when that day's work landed; the spec
   come down to 20%.
 - **Lines nobody would have picked are worth having**: Reaver gives 12 to 20
   stamina a kill, up from 8 to 15, and Practised sharpens the blow after a skill
-  by 30 to 60%, up from 15 to 30%. Stamina recovery goes to 10 to 16% a piece,
-  from 6 to 10%, and all attributes to 2 to 4 points, from 1 to 3.
+  by 30 to 60%. Stamina recovery goes to 10 to 16% a piece, from 4 to 8%, and
+  all attributes to 2 to 4 points, from 1 to 3.
 - **Cruel holds them there**: a staggered enemy reels for longer by the same
   share as the damage it adds, 15 to 30% a piece. Sub-bosses and bosses shrug
   that part off.
@@ -178,8 +189,7 @@ figures quoted are the ones in force when that day's work landed; the spec
   Muffled (quiet), Mending (potions), Gilded (coin) and Scholar (experience).
   Gear you already have keeps its name and its powers.
 - **Two new modifiers**: mana recovery and guard. The one for poison now counts
-  for bleeding too. Attack speed goes from 3 to 6% a piece, from 2 to 4%, and
-  stamina recovery from 6 to 10%, from 4 to 8%.
+  for bleeding too. Attack speed goes to 3 to 6% a piece, from 2 to 4%.
 - **Modifiers sit in fewer places**: coin found on rings, experience on the
   head, amulets and trinkets, and stamina recovery and movement speed no longer
   on jewellery. What old pieces have of them stays.
