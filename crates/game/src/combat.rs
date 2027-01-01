@@ -4176,7 +4176,7 @@ fn strike_as(
         }
     }
     blow.damage *= 1.0 + share.max(0.0);
-    if how != Hit::Blast {
+    if how != Hit::Blast && !fighter.strikes_in_part() {
         blow.damage += gear.runed.max(0.0);
     }
     let brittle = if foe.chilled { gear.brittle } else { 0.0 };
@@ -5430,7 +5430,12 @@ impl Combat {
     /// floor if it is a piercing one: spent on a wall after that, it is no
     /// miss.
     fn pierced_any(&self, shot: &Shot) -> bool {
-        shot.passed || shot.pierce != 0 && self.enemies.iter().any(|e| e.pierced.contains(&shot.pierce))
+        shot.passed
+            || shot.pierce != 0
+                && self
+                    .enemies
+                    .iter()
+                    .any(|e| e.pierced.contains(&shot.pierce))
     }
 
     /// Looses a shot of `kind` from the player along `forward`.

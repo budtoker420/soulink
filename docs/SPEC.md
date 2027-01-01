@@ -1877,7 +1877,8 @@ once, and leaves the character stronger for some minutes after.
     as its rule does its work.
   - **What its rule does sets off no rule**, as with a passive's (section
     4.6): an arrow on its way back, half a bolt, a blow that lands again or
-    a shot thrown back is no attack of the player's.
+    a shot thrown back is no attack of the player's. Nor does magic on hit go
+    with an arrow on its way back or half a bolt.
   - **What it does to a number** multiplies with whatever else moves it,
     outside the caps on modifiers. Tollkeeper's share adds with the
     enchants' on a blow.
@@ -1888,7 +1889,7 @@ once, and leaves the character stronger for some minutes after.
     | Twinspite Wand | A bolt that strikes an enemy splits in two. Each half goes for another enemy in sight within 5 tiles of that one, the nearest first, or flies on and aside if there is none, with a quarter of the bolt's damage, impact and shove and no blast. Neither strikes the first again. | The bolt's own blow deals 10% less. Its blast is whole |
     | Thirdfall Warhammer | Every third blow in a row lands again 0.2 s later, whole, on whoever is then within its arc; only the second landing shoves. A swing at the air begins the row again. | The other two deal 10% less |
     | Open Vein Dirk | Each swing that lands leaves a dose of bleeding (section 4.6). While the dirk is in hand all bleeding of the player's grows to seven doses, not three, and does not stop. | 25% less melee damage |
-    | Tollkeeper's Longsword | 1% more damage for every 50 coin carried, up to 30% | A blow that costs health spills a twentieth of the coin carried, rounded up, and it is gone |
+    | Tollkeeper's Longsword | 1% more damage for every 50 coin carried, up to 30% | A blow that gets past the guard and costs health spills a twentieth of the coin carried, rounded up, and it is gone. One taken on the guard spills none |
     | Crown of the Unburied | The raised last twice as long, and companions deal 50% more | Whatever gives health back gives half: potions, rests, health's own return, and what blows and rules give |
     | Mirrorwall Shield | A shot blocked or parried, a trap's dart too, flies back the way it came with its own damage | A block costs 50% more stamina, but a shot's never more than a third of the maximum |
     | Gloves of the Hollow Hand | The first blow to meet a dodge in its first 0.18 s, as long as a raised guard has to parry, is parried, whatever is in hand | No guard can be raised. En Garde is as ever |

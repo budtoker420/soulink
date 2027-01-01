@@ -45,6 +45,16 @@ impl Fighter {
         shot.kind == ShotKind::Bolt && !shot.unbidden && self.has(Twist::Relic(Relic::Twinspite))
     }
 
+    /// Whether what lands now is only part of a shot, an arrow of Homeward's
+    /// on its way back or half a bolt of Twinspite's: magic on hit goes with
+    /// the whole one alone.
+    /// shortcut: a whole bolt a passive looses beside Twinspite goes without
+    /// too, until a shot can say what share of one it is.
+    pub(in crate::combat) fn strikes_in_part(&self) -> bool {
+        let parts = [Relic::Homeward, Relic::Twinspite];
+        self.knack.hushed && parts.into_iter().any(|r| self.has(Twist::Relic(r)))
+    }
+
     /// Thirdfall: `blow` as a swing about to land strikes with it. The third
     /// leaves the shove to the second time it lands, or it would find nobody
     /// there; the others deal less.
@@ -215,6 +225,26 @@ mod tests {
         assert_eq!(told(&events), 1);
         // Caught, and not flying about for good.
         assert!(c.shots.is_empty());
+    }
+
+    #[test]
+    fn magic_on_hit_goes_with_the_whole_shot_and_not_its_parts() {
+        let mut c = with(Relic::Homeward, WeaponKind::Bow);
+        c.fighter.gear.runed = 5.0;
+        c.enemies.push(foe(EnemyKind::Skeleton, before(4.0)));
+        go(&mut c, Controls::tap(true), 2.0);
+        nearly(lost(&c)[0], 15.0 + 10.0 * HOMEWARD_SHARE);
+
+        let mut c = with(Relic::Twinspite, WeaponKind::Wand);
+        c.fighter.weapon.splash = 0.0;
+        c.fighter.gear.runed = 5.0;
+        for aside in [Vec2::ZERO, Vec2::X * 1.8] {
+            let at = before(3.0) + aside;
+            c.enemies.push(foe(EnemyKind::Skeleton, at));
+        }
+        go(&mut c, Controls::tap(true), 1.5);
+        nearly(lost(&c)[0], 10.0 * TWIN_FIRST + 5.0);
+        nearly(lost(&c)[1], 10.0 * TWIN_HALF);
     }
 
     #[test]
