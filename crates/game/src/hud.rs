@@ -1644,6 +1644,9 @@ const BUFF_LINE: f32 = 11.0;
 /// The top of the name over the bar a held rest key fills, up from the
 /// bottom of the screen at the design size: just under the prompt.
 const HOLD_UP: f32 = 112.0;
+/// The top of the eye's box, up from the bottom of the screen at the design
+/// size.
+const EYE_UP: f32 = 87.0;
 /// Air from the foot of that name to the bar's frame, at the design size.
 const HOLD_GAP: f32 = 3.0;
 /// The width and height of that bar, at the design size.
@@ -1721,6 +1724,9 @@ pub(crate) struct RestLayout {
     /// The box of the mark of the bargains in force, left of those and
     /// level with their feet.
     pub bargain: Rect,
+    /// The eye that says how well seen the player is, in the middle between
+    /// the belt and the held key's bar.
+    pub eye: Rect,
     /// The top of the buff's box, and the right end of its words.
     buff_y: f32,
     right: f32,
@@ -1743,14 +1749,16 @@ impl RestLayout {
         let keys_y = y - (SKILL_KEY_ABOVE + GLYPH_HEIGHT as f32) * k;
         let bar_y = sh - (HOLD_UP - GLYPH_HEIGHT as f32 - HOLD_GAP - BORDER) * k;
         let mark = BUFF_BOX * k;
+        let bargain = Rect::new(
+            frames[0].x - (SKILL_GAP + 2.0) * k - mark,
+            y + side - mark,
+            mark,
+            mark,
+        );
         Self {
             frames,
-            bargain: Rect::new(
-                frames[0].x - (SKILL_GAP + 2.0) * k - mark,
-                y + side - mark,
-                mark,
-                mark,
-            ),
+            bargain,
+            eye: Rect::new(((sw - mark) / 2.0).round(), sh - EYE_UP * k, mark, mark),
             buff_y: keys_y - (BUFF_OVER_KEYS + BUFF_BOX) * k,
             right,
             hold: Rect::new(
@@ -1817,7 +1825,7 @@ impl RestLayout {
     /// soft shadows and keys, the buff at its widest, the held key's name
     /// and framed bar with its end caps, and the word for a rest under way.
     #[cfg(test)]
-    pub(crate) fn parts(&self) -> [(&'static str, Rect); 5] {
+    pub(crate) fn parts(&self) -> [(&'static str, Rect); 6] {
         use rest::Kind;
         let k = self.scale as f32;
         let widest = |rects: Vec<Rect>| rects.into_iter().reduce(union).unwrap_or(Rect::ZERO);
@@ -1836,6 +1844,7 @@ impl RestLayout {
                 "bargains",
                 union(self.bargain, self.over(self.bargain, "7")),
             ),
+            ("eye", self.eye),
         ]
     }
 }
@@ -1936,6 +1945,73 @@ pub fn draw_rest(ui: &mut Ui, view: &rest::RestView) {
         }
     }
 }
+
+/// The eye, a letter to a pixel: wide open in the light, half shut in a dim
+/// place, and shut in the dark. `#` is its lids, `o` its iris.
+const EYES: [[&str; 7]; 3] = [
+    [
+        "...##########...",
+        ".##...oooo...##.",
+        "#....oooooo....#",
+        "#....oooooo....#",
+        ".##...oooo...##.",
+        "...##########...",
+        "................",
+    ],
+    [
+        "................",
+        "...##########...",
+        "###..oooooo..###",
+        ".##...oooo...##.",
+        "...##########...",
+        "................",
+        "................",
+    ],
+    [
+        "................",
+        "................",
+        "##............##",
+        ".###........###.",
+        "...##########...",
+        "..#...#..#...#..",
+        "................",
+    ],
+];
+
+/// How well seen the player is: an eye in a box over the belt, open as far
+/// as there is light on them, `lit` from 0 to 1. It is dull while nobody
+/// is after them, and its iris is blood once somebody is (`hunted`).
+pub fn draw_eye(ui: &mut Ui, lit: f32, hunted: bool) {
+    let k = scale(ui) as f32;
+    let r = RestLayout::new(ui.width(), ui.height()).eye;
+    let edge = if hunted { HUNTED } else { RULE };
+    ui.rect(r.x, r.y, r.w, r.h, WELL.with_alpha(0.7));
+    ui.rect_outline(r.x, r.y, r.w, r.h, k, edge);
+    let eye = match lit {
+        lit if lit >= 0.75 => &EYES[0],
+        lit if lit >= 0.25 => &EYES[1],
+        _ => &EYES[2],
+    };
+    let (lids, iris) = if hunted {
+        (TEXT, HUNTED)
+    } else {
+        (TEXT_DIM, SKILL_LIT)
+    };
+    let (x, y) = (r.x + 2.0 * k, r.y + 7.0 * k);
+    for (row, line) in eye.iter().enumerate() {
+        for (col, c) in line.chars().enumerate() {
+            let color = match c {
+                '#' => lids,
+                'o' => iris,
+                _ => continue,
+            };
+            ui.rect(x + col as f32 * k, y + row as f32 * k, k, k, color);
+        }
+    }
+}
+
+/// The eye's iris and the edge of its box while somebody is after the player.
+const HUNTED: Color = Color::rgb8(196, 62, 46);
 
 /// A skill well's inside, at the design size: a sigil at two pixels to
 /// each of its own, filling it.
@@ -4104,6 +4180,21 @@ mod tests {
         let mut ui = Ui::new(w, h);
         draw_rest(&mut ui, view);
         ui.quad_count()
+    }
+
+    #[test]
+    fn the_eye_is_open_as_far_as_there_is_light_and_bloods_once_hunted() {
+        let drawn = |lit, hunted| {
+            let mut ui = Ui::new(1280, 720);
+            draw_eye(&mut ui, lit, hunted);
+            ui.quad_count()
+        };
+        let [shut, half, open] = [0.0, 0.5, 1.0].map(|lit| drawn(lit, false));
+        assert!(shut < half && half < open, "{shut} {half} {open}");
+        assert_eq!(drawn(1.0, true), open);
+        for row in EYES.concat() {
+            assert_eq!(row.len(), REST_ART as usize);
+        }
     }
 
     #[test]

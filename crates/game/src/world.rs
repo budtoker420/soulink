@@ -2050,6 +2050,9 @@ impl World {
         hud::draw_belt(ui, &self.character.inventory, self.effects.sight_left());
         hud::draw_coats(ui, fighter.coated, fighter.oiled);
         hud::draw_rest(ui, &self.rest_view());
+        if self.town.is_none() {
+            hud::draw_eye(ui, self.lit(), !self.combat.unnoticed());
+        }
         hud::draw_skills(ui, fighter);
         hud::draw_perk_lights(ui, &self.perk_lights);
         hud::draw_experience(ui, &self.character, fighter, &self.xp_feed);
