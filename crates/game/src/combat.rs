@@ -23,7 +23,7 @@ use crate::{
     rng::Rng,
     skills::{Cost, InHand, Refusal, SLOTS, Skill},
     sound::Call,
-    traps::{self, Trap},
+    traps::{self, Cloud, Trap},
 };
 
 // What each active skill does as it lands (spec 4.6; see
@@ -1670,6 +1670,9 @@ pub enum Slayer {
         elite: bool,
     },
     DartTrap,
+    SpikeTrap,
+    FlameJet,
+    GasVent,
     BurningGround,
 }
 
@@ -1691,6 +1694,9 @@ impl std::fmt::Display for Slayer {
                 write!(f, "{elite}{name}")
             }
             Self::DartTrap => f.write_str("Dart trap"),
+            Self::SpikeTrap => f.write_str("Spike trap"),
+            Self::FlameJet => f.write_str("Flame jet"),
+            Self::GasVent => f.write_str("Gas vent"),
             Self::BurningGround => f.write_str("Burning ground"),
         }
     }
@@ -2005,6 +2011,9 @@ pub struct Fighter {
     pub strokes: u32,
     /// Seconds of hurt flash left.
     pub hurt: f32,
+    /// The gas they have breathed in, still at its work (see
+    /// [`crate::traps::Cloud`]).
+    pub ails: crate::poison::Ails,
     pub weapon: Weapon,
     pub mana: f32,
     pub max_mana: f32,
@@ -2204,6 +2213,7 @@ impl Default for Fighter {
             stroke: Stroke::Light { step: 1 },
             strokes: 0,
             hurt: 0.0,
+            ails: Default::default(),
             race: Race::Human,
             weapon: SWORD,
             mana: 30.0,
@@ -3679,7 +3689,7 @@ pub enum Event {
         from: Vec2,
         to: Vec2,
     },
-    /// Somebody stepped on the plate of a dart trap (see [`crate::traps`]),
+    /// Somebody stepped on the plate of a trap (see [`crate::traps`]),
     /// the middle of whose slab is at `pos`: it has clicked and sunk.
     PlateSprung {
         pos: Vec2,
@@ -3693,6 +3703,32 @@ pub enum Event {
     /// The plate at `pos` has come up again, armed.
     PlateReset {
         pos: Vec2,
+    },
+    /// Spikes have come up through the plate at `pos`. An [`Event::Struck`]
+    /// for each enemy on them follows.
+    SpikesUp {
+        pos: Vec2,
+    },
+    /// A trap's nozzle, whose mouth is at `pos`, has begun to throw fire
+    /// along the unit vector `dir`.
+    JetLit {
+        pos: Vec2,
+        dir: Vec2,
+    },
+    /// The plate at `pos` has let out a cloud of gas.
+    GasVented {
+        pos: Vec2,
+    },
+    /// Fire has reached the gas that hung `radius` round `pos`, and it has
+    /// gone up. An [`Event::Struck`] for each enemy in it follows.
+    GasLit {
+        pos: Vec2,
+        radius: f32,
+    },
+    /// The gas the player breathed in took its toll, twice a second:
+    /// `damage` of their health.
+    Choked {
+        damage: f32,
     },
 }
 
@@ -4430,10 +4466,12 @@ pub struct Combat {
     pub lobs: Vec<Lobbed>,
     /// Patches of floor on fire.
     pub blazes: Vec<Blaze>,
-    /// This floor's dart traps (see [`crate::traps`]), each with what its
-    /// plate is doing and whether the player knows of it. Set by
+    /// This floor's traps (see [`crate::traps`]), each with its kind, what
+    /// its plate is doing and whether the player knows of it. Set by
     /// [`Combat::populate`].
     pub traps: Vec<Trap>,
+    /// Clouds of gas hanging on the floor.
+    pub clouds: Vec<Cloud>,
     /// Those who fight on the player's side (see [`crate::allies`]).
     pub crew: Crew,
     /// Elites are this share more common than the depth makes them (a
@@ -4510,7 +4548,9 @@ impl Combat {
         self.shots.clear();
         self.lobs.clear();
         self.blazes.clear();
-        self.traps = floor.traps.iter().map(|&t| Trap::new(t, depth)).collect();
+        self.clouds.clear();
+        self.fighter.ails = Default::default();
+        self.traps = traps::lay(floor, seed);
         self.crew.dismiss();
         self.fighter.slain.clear();
         // A blow put off on the last floor does not land on this one.
@@ -4700,6 +4740,8 @@ impl Combat {
         self.shots.clear();
         self.lobs.clear();
         self.blazes.clear();
+        self.clouds.clear();
+        self.fighter.ails = Default::default();
         for trap in &mut self.traps {
             trap.reset();
         }
@@ -4849,7 +4891,7 @@ impl Combat {
         self.tick_bursts(grid, *player_pos, player_forward, dt, events);
         self.tick_lobs(grid, *player_pos, player_forward, dt, events);
         self.tick_blazes(grid, *player_pos, dt, events);
-        self.tick_traps(grid, *player_pos, dt, events);
+        self.tick_traps(grid, *player_pos, player_forward, dt, events);
         let fallen: Vec<Vec2> = (told..events.len())
             .filter(|i| !own.contains(i))
             .filter_map(|i| match events[i] {
@@ -5524,6 +5566,16 @@ impl Combat {
         }
     }
 
+    /// Whether a wall, a shut door, a chest or an altar stops what flies as
+    /// high as a shot at `p`.
+    pub(crate) fn stops_a_shot(&self, grid: &impl TileGrid, p: Vec2) -> bool {
+        let tile = tile_of(p);
+        let by = |at: Vec2, radius: f32| at.distance(p) <= radius + SHOT_RADIUS;
+        grid.blocks(tile.0, tile.1)
+            || self.chests.iter().any(|c| by(c.pos, CHEST_RADIUS))
+            || self.altars.iter().any(|a| by(a.pos, ALTAR_RADIUS))
+    }
+
     /// Flies every shot forward, landing those that meet what they can hit
     /// (an enemy or a standing prop for the player's shots, the player for
     /// an enemy's, whoever is first in its way for a trap's), a wall, a
@@ -5554,16 +5606,7 @@ impl Combat {
                 let step = budget.min(STEP);
                 budget -= step;
                 let next = shot.pos + shot.dir * step;
-                let tile = tile_of(next);
-                let blocked = grid.blocks(tile.0, tile.1)
-                    || self
-                        .chests
-                        .iter()
-                        .any(|c| c.pos.distance(next) <= CHEST_RADIUS + SHOT_RADIUS)
-                    || self
-                        .altars
-                        .iter()
-                        .any(|a| a.pos.distance(next) <= ALTAR_RADIUS + SHOT_RADIUS);
+                let blocked = self.stops_a_shot(grid, next);
                 // The player's shot smashes the prop it meets. An enemy's or
                 // a trap's flies over them: none stands as high as a shot
                 // flies.

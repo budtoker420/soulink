@@ -1450,6 +1450,18 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
             // the warning there is of what comes next.
             Event::PlateSprung { pos } => out.push(Cue::new(SoundId::PlateSink).at(pos)),
             Event::DartLoosed { pos, .. } => out.push(Cue::new(SoundId::DartRelease).at(pos)),
+            // STAND-IN: borrowed sounds for the traps that are no dart trap.
+            Event::SpikesUp { pos } => {
+                out.push(Cue::new(SoundId::DartImpact).at(pos).rate(0.8));
+                burst = true;
+            }
+            Event::JetLit { pos, .. } => out.push(Cue::new(SoundId::GobLands).at(pos)),
+            Event::GasVented { pos } => out.push(Cue::new(SoundId::PoisonSpent).at(pos)),
+            Event::GasLit { pos, .. } => {
+                out.push(Cue::new(SoundId::BurstBloat).at(pos));
+                burst = true;
+            }
+            Event::Choked { .. } => out.push(Cue::new(SoundId::PlayerHurt).gain(0.5)),
             // The plate up again and catching.
             Event::PlateReset { pos } => out.push(Cue::new(SoundId::PlateRise).at(pos)),
             Event::ShotHit {
@@ -5709,6 +5721,11 @@ mod tests {
             PlateSprung: [Event::PlateSprung { pos }],
             DartLoosed: [Event::DartLoosed { pos, dir: Vec2::X }],
             PlateReset: [Event::PlateReset { pos }],
+            SpikesUp: [Event::SpikesUp { pos }],
+            JetLit: [Event::JetLit { pos, dir: Vec2::X }],
+            GasVented: [Event::GasVented { pos }],
+            GasLit: [Event::GasLit { pos, radius: 1.5 }],
+            Choked: damages.map(|damage| Event::Choked { damage }),
         })
     }
 

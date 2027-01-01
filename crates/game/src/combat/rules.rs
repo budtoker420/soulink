@@ -864,7 +864,7 @@ impl Fighter {
     /// off a Ward, then off their health, and if that is the end of them
     /// whatever keeps them from it ([`When::Brink`], and last of all Second
     /// Grave) does. Returns what it took off their health.
-    pub(super) fn suffer(&mut self, damage: f32, events: &mut Vec<Event>) -> f32 {
+    pub(crate) fn suffer(&mut self, damage: f32, events: &mut Vec<Event>) -> f32 {
         let damage = damage * self.harm;
         let soaked = self.knack.ward.min(damage).max(0.0);
         self.knack.ward -= soaked;

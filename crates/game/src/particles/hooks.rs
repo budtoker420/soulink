@@ -513,6 +513,20 @@ impl Particles {
                 Event::PlateSprung { pos } => {
                     self.round(Effect::Grit, pos, PLATE_HALF, 0.05, 0.3);
                 }
+                // STAND-IN: borrowed flecks for the traps that are no dart
+                // trap: spikes, a jet, a cloud let out, gas going up.
+                Event::SpikesUp { pos } => {
+                    self.round(Effect::Grit, pos, PLATE_HALF, 0.05, 0.6);
+                }
+                Event::JetLit { pos, dir } => {
+                    self.burst(Effect::Cinder, over(pos, SHOT_HEIGHT), over(dir, 0.1), 1.0);
+                }
+                Event::GasVented { pos } => {
+                    self.round(Effect::Poison, pos, PLATE_HALF, 0.1, 1.0);
+                }
+                Event::GasLit { pos, radius } => {
+                    self.round(Effect::Cinder, pos, 0.5 * radius, 0.3, 1.5);
+                }
                 // Old dust blown out of the slit ahead of each dart.
                 Event::DartLoosed { pos, dir } => {
                     let at = over(pos + dir * 0.04, SHOT_HEIGHT);

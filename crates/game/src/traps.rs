@@ -1,13 +1,15 @@
-//! Dart traps: the plate that springs one, the darts it looses, and how
-//! they are drawn. (Where a floor has them is the generator's: see
-//! [`dungeon::DartTrap`].)
+//! Traps: the plate that springs one, the darts it looses, and how they are
+//! drawn. (Where a floor has them is the generator's: see
+//! [`dungeon::DartTrap`]. What is there is settled here: see [`lay`]. What
+//! the other kinds do is in [`hazards`].)
 //!
 //! A plate springs when the middle of a body comes over its slab, whoever's
 //! body it is: the player's, an ally's or a living enemy's. It clicks and
-//! sinks, a moment later the slit looses its darts one after another over
-//! the slab, and the plate rises again, armed, once it has been clear for a
-//! while. A dart is a shot like any other ([`Shot`]) and nobody's
-//! ([`Side::Trap`]): it strikes whoever is first in its way.
+//! sinks, a moment later the trap goes off, and the plate rises again,
+//! armed, once it has been clear for a while. All of that is the same
+//! whatever its kind ([`TrapKind`]). A dart trap's slit looses its darts one
+//! after another over the slab. A dart is a shot like any other ([`Shot`])
+//! and nobody's ([`Side::Trap`]): it strikes whoever is first in its way.
 //!
 //! Enemies know the plates for what they are. An armed one is so much
 //! further to walk ([`WARY`]) that they go round it where there is a way
@@ -26,23 +28,30 @@ use crate::{
     actors::{self, ModelSet},
     allies::Harm,
     combat::{
-        Arms, Blow, Combat, EnemyKind, Event, Outcome, SHOT_RADIUS, Shot, ShotKind, Side, Slayer,
-        clear_walk, enemy_stats, line_of_sight, strike, tile_centre, tile_of,
+        Arms, Blow, Combat, Enemy, EnemyKind, Event, HURT_TIME, Outcome, SHOT_RADIUS, Shot,
+        ShotKind, Side, Slayer, clear_walk, enemy_stats, line_of_sight, strike, tile_centre,
+        tile_of,
     },
     explored::SIGHT_RADIUS,
     grid::TileGrid,
     models::Model,
     player,
+    rng::Rng,
     strata::Stratum,
     weapons::WeaponKind,
     world::{FOG_END, World},
 };
 
+mod hazards;
+
+use hazards::charged;
+pub use hazards::{Cloud, TrapKind};
+
 /// Half of how wide and how deep a plate's slab is, in tiles. One against a
 /// corridor's wall leaves the middle of a body as wide as the player's a
 /// lane of 0.16 along the other.
 pub const PLATE_HALF: f32 = 0.28;
-/// Seconds from the click to the first dart.
+/// Seconds from the click to the first dart, to the fire or to the gas.
 pub const LOOSE_AFTER: f32 = 0.35;
 /// How many darts a trap looses, and the seconds from one to the next.
 pub const DARTS: u32 = 3;
@@ -90,17 +99,18 @@ pub enum Plate {
     Fresh,
     /// Up, and waiting for a step.
     Armed,
-    /// Pressed `t` seconds ago, with `loosed` of its darts gone and `clear`
-    /// seconds since there was anybody on it.
+    /// Pressed `t` seconds ago, having gone off `loosed` times since (once
+    /// for each dart), and `clear` seconds since there was anybody on it.
     Sprung { t: f32, loosed: u32, clear: f32 },
 }
 
-/// One of a floor's dart traps.
+/// One of a floor's traps.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Trap {
     pub at: DartTrap,
+    pub kind: TrapKind,
     pub plate: Plate,
-    /// What each dart does.
+    /// What a dart does on its floor, by which every kind is measured.
     pub damage: f32,
     /// Whether the player knows of it, and so has it on the map: they have
     /// sprung it, or seen it sprung.
@@ -130,11 +140,20 @@ pub fn mouth(trap: &DartTrap) -> Vec2 {
     wall + dir * 0.5 + (to - dir * to.dot(dir))
 }
 
+/// Every trap of `floor`, freshly laid, each of the kind the run's `seed`
+/// makes it.
+pub(crate) fn lay(floor: &Floor, seed: u64) -> Vec<Trap> {
+    let depth = floor.depth.max(1);
+    let trap = |&at| Trap::new(at, TrapKind::pick(&at, depth, seed), depth);
+    floor.traps.iter().map(trap).collect()
+}
+
 impl Trap {
     /// `at` as it is on the floor at `depth`, freshly laid.
-    pub fn new(at: DartTrap, depth: u32) -> Self {
+    pub fn new(at: DartTrap, kind: TrapKind, depth: u32) -> Self {
         Self {
             at,
+            kind,
             plate: Plate::Fresh,
             damage: dart_damage(depth),
             known: false,
@@ -156,7 +175,7 @@ impl Trap {
         (p - self.slab()).abs().max_element() <= PLATE_HALF
     }
 
-    /// The way its darts fly.
+    /// The way its darts or its fire fly.
     pub fn dir(&self) -> Vec2 {
         way(self.at.dir)
     }
@@ -380,17 +399,21 @@ impl Combat {
         self.traps.iter().any(|t| t.under(p))
     }
 
-    /// Springs each armed plate somebody has stepped on, looses the darts
-    /// of those already sprung, and arms again each that has been clear for
-    /// long enough. Where the armed ones are is part of how everyone finds
-    /// their way, so that is worked out afresh whenever it changes.
+    /// Springs each armed plate somebody has stepped on, sets off those
+    /// already sprung, and arms again each that has been clear for long
+    /// enough. Where the armed ones are is part of how everyone finds their
+    /// way, so that is worked out afresh whenever it changes. And the gas
+    /// that hangs about runs its course.
     pub(crate) fn tick_traps(
         &mut self,
         grid: &impl TileGrid,
         player_pos: Vec2,
+        player_forward: Vec2,
         dt: f32,
         events: &mut Vec<Event>,
     ) {
+        let player = (player_pos, player_forward);
+        self.tick_gas(grid, player, dt, events);
         if self.traps.is_empty() {
             return;
         }
@@ -398,7 +421,9 @@ impl Combat {
         // A race too light for a plate passes over it.
         let light = self.fighter.race.def().light_tread;
         let mut changed = false;
+        let mut going_off = Vec::new();
         for trap in &mut self.traps {
+            let (after, times, spacing) = trap.kind.volley();
             let stepped = !light && trap.under(player_pos);
             let on = stepped
                 || standing.iter().any(|a| trap.under(a.pos))
@@ -410,10 +435,11 @@ impl Combat {
             match trap.plate {
                 Plate::Fresh => {
                     trap.plate = if on {
-                        // Under it since before anybody came.
+                        // Under it since before anybody came, and all that
+                        // comes of it long over.
                         Plate::Sprung {
-                            t: LOOSE_AFTER,
-                            loosed: DARTS,
+                            t: f32::INFINITY,
+                            loosed: times,
                             clear: 0.0,
                         }
                     } else {
@@ -426,6 +452,9 @@ impl Combat {
                         || player_pos.distance(slab) <= SIGHT_RADIUS
                             && line_of_sight(grid, player_pos, slab);
                     trap.spring();
+                    if trap.kind == TrapKind::Spikes && charged(&self.enemies, trap) {
+                        trap.hurry();
+                    }
                     events.push(Event::PlateSprung { pos: slab });
                 }
                 Plate::Armed => {}
@@ -435,17 +464,13 @@ impl Combat {
                     clear,
                 } => {
                     let t = t + dt;
-                    let due = |n: u32| LOOSE_AFTER + DART_SPACING * n as f32 - 1e-4;
-                    while loosed < DARTS && t >= due(loosed) {
+                    let due = |n: u32| after + spacing * n as f32 - 1e-4;
+                    while loosed < times && t >= due(loosed) {
                         loosed += 1;
-                        self.shots.push(trap.dart());
-                        events.push(Event::DartLoosed {
-                            pos: trap.mouth(),
-                            dir: trap.dir(),
-                        });
+                        going_off.push((*trap, loosed));
                     }
                     let clear = if on { 0.0 } else { clear + dt };
-                    trap.plate = if loosed == DARTS && clear >= REARM - 1e-4 {
+                    trap.plate = if loosed == times && clear >= REARM - 1e-4 {
                         events.push(Event::PlateReset { pos: trap.slab() });
                         Plate::Armed
                     } else {
@@ -457,6 +482,9 @@ impl Combat {
         }
         if changed {
             self.ground_changed();
+        }
+        for (trap, nth) in going_off {
+            self.go_off(grid, &trap, nth, player, events);
         }
     }
 
@@ -559,24 +587,29 @@ fn plate_pose(trap: &Trap) -> Mat4 {
         * Mat4::from_scale(Vec3::new(1.0, high, 1.0))
 }
 
-/// How the slit of `trap` is set in its wall: at the height its darts fly.
+/// How the slit or the nozzle of `trap` is set in its wall: at the height its
+/// darts fly.
 fn slit_pose(trap: &Trap) -> Mat4 {
     let dir = trap.dir();
     Mat4::from_translation(Vec3::Y * actors::SHOT_HEIGHT)
         * actors::standing(trap.mouth(), dir.x.atan2(-dir.y))
 }
 
-/// Adds the plate and the slit of each of `traps` near `camera` (a point on
-/// the ground) to `scene`, on a floor cut from `stratum`. (Their darts are
-/// drawn with the other shots.)
+/// Adds the plate of each of `traps` near `camera` (a point on the ground) to
+/// `scene`, on a floor cut from `stratum`, and the slit of each that has one.
+/// (Their darts are drawn with the other shots.)
 pub fn draw(scene: &mut Scene, models: &ModelSet, traps: &[Trap], stratum: Stratum, camera: Vec2) {
     let near = |p: Vec2| p.distance(camera) <= DRAW_DISTANCE;
     for trap in traps {
+        // STAND-IN: every kind has the dart trap's plate, and a flame jet's
+        // nozzle is its slit. Spikes, fire and gas are not drawn: see
+        // `Trap::spikes_up`, `Trap::jet`, `Trap::jet_reach`, `Combat::clouds`.
         if near(trap.slab()) {
             let id = models.id(Model::PressurePlate);
             scene.draw(id, plate_pose(trap), stone(stratum));
         }
-        if near(trap.mouth()) {
+        let slit = matches!(trap.kind, TrapKind::Darts | TrapKind::Flame);
+        if slit && near(trap.mouth()) {
             scene.draw(models.id(Model::DartSlit), slit_pose(trap), Vec3::ONE);
         }
     }
@@ -584,10 +617,11 @@ pub fn draw(scene: &mut Scene, models: &ModelSet, traps: &[Trap], stratum: Strat
 
 impl World {
     /// Springs the plate nearest the player, for a picture (`--spring`),
-    /// and has it known. On a floor with no trap one is laid first: its
-    /// plate two tiles before the player, its slit in the wall beyond.
-    /// False if there is no room for one.
-    pub fn picture_trap(&mut self) -> bool {
+    /// and has it known: of `kind`, if that is given (`--trap`), whatever it
+    /// was. On a floor with no trap one is laid first, darts unless told
+    /// otherwise: its plate two tiles before the player, its slit in the wall
+    /// beyond. False if there is no room for one.
+    pub fn picture_trap(&mut self, kind: Option<TrapKind>) -> bool {
         let me = self.player.pos;
         if self.combat.traps.is_empty() {
             let f = self.player.forward();
@@ -610,7 +644,8 @@ impl World {
                 against: (0, 0),
             };
             self.floor.traps.push(trap);
-            self.combat.traps.push(Trap::new(trap, self.floor.depth));
+            let trap = Trap::new(trap, TrapKind::Darts, self.floor.depth);
+            self.combat.traps.push(trap);
         }
         let nearest = self
             .combat
@@ -618,6 +653,7 @@ impl World {
             .iter_mut()
             .min_by(|a, b| a.slab().distance(me).total_cmp(&b.slab().distance(me)));
         if let Some(trap) = nearest {
+            trap.kind = kind.unwrap_or(trap.kind);
             trap.spring();
             trap.known = true;
         }
@@ -642,16 +678,16 @@ mod tests {
         world::{Phase, slain_by},
     };
 
-    const DT: f32 = 1.0 / 60.0;
+    pub(in crate::traps) const DT: f32 = 1.0 / 60.0;
     /// The passage's plate: on tile (6, 1), against the north wall, its
     /// slit in the west end. And the room's, in the middle of tile (6, 4).
-    const PASSAGE: DartTrap = DartTrap {
+    pub(in crate::traps) const PASSAGE: DartTrap = DartTrap {
         plate: (6, 1),
         slit: (0, 1),
         dir: (1, 0),
         against: (0, -1),
     };
-    const ROOM: DartTrap = DartTrap {
+    pub(in crate::traps) const ROOM: DartTrap = DartTrap {
         plate: (6, 4),
         slit: (0, 4),
         dir: (1, 0),
@@ -659,13 +695,13 @@ mod tests {
     };
 
     /// A passage one tile wide, east to west.
-    fn passage() -> Floor {
+    pub(in crate::traps) fn passage() -> Floor {
         let mut floor = Floor::from_ascii(&["##############", "#@...........#", "##############"]);
         floor.traps.push(PASSAGE);
         floor
     }
 
-    fn room() -> Floor {
+    pub(in crate::traps) fn room() -> Floor {
         let mut floor = Floor::from_ascii(&[
             "##############",
             "#@...........#",
@@ -682,22 +718,28 @@ mod tests {
     }
 
     /// The fight on `floor`, its plates armed.
-    fn fight(floor: &Floor) -> Combat {
+    pub(in crate::traps) fn fight(floor: &Floor) -> Combat {
         let mut c = Combat::new();
         c.populate(floor, 1);
         for trap in &mut c.traps {
             trap.plate = Plate::Armed;
+            trap.kind = TrapKind::Darts;
         }
         c
     }
 
-    fn tick(c: &mut Combat, floor: &Floor, player: Vec2, forward: Vec2) -> Vec<Event> {
+    pub(in crate::traps) fn tick(
+        c: &mut Combat,
+        floor: &Floor,
+        player: Vec2,
+        forward: Vec2,
+    ) -> Vec<Event> {
         hands(c, floor, player, forward, Controls::default(), DT)
     }
 
     /// `seconds` with the player held at `player` and doing as `controls`
     /// say.
-    fn hands(
+    pub(in crate::traps) fn hands(
         c: &mut Combat,
         floor: &Floor,
         player: Vec2,
@@ -719,15 +761,20 @@ mod tests {
         events
     }
 
-    fn wait(c: &mut Combat, floor: &Floor, player: Vec2, seconds: f32) -> Vec<Event> {
+    pub(in crate::traps) fn wait(
+        c: &mut Combat,
+        floor: &Floor,
+        player: Vec2,
+        seconds: f32,
+    ) -> Vec<Event> {
         hands(c, floor, player, Vec2::X, Controls::default(), seconds)
     }
 
-    fn count(events: &[Event], f: impl Fn(&Event) -> bool) -> usize {
+    pub(in crate::traps) fn count(events: &[Event], f: impl Fn(&Event) -> bool) -> usize {
         events.iter().filter(|e| f(e)).count()
     }
 
-    fn springs(events: &[Event]) -> usize {
+    pub(in crate::traps) fn springs(events: &[Event]) -> usize {
         count(events, |e| matches!(e, Event::PlateSprung { .. }))
     }
 
@@ -736,7 +783,7 @@ mod tests {
     }
 
     /// One that stands where it is put.
-    fn stood(kind: EnemyKind, pos: Vec2) -> Enemy {
+    pub(in crate::traps) fn stood(kind: EnemyKind, pos: Vec2) -> Enemy {
         let mut e = Enemy::new(kind, false, 1, pos);
         e.mind = Mind::Recovering { t: -600.0 };
         e
@@ -746,10 +793,10 @@ mod tests {
 
     #[test]
     fn a_plate_lies_in_the_middle_of_a_room_s_tile_and_against_a_passage_s_wall() {
-        let trap = Trap::new(ROOM, 1);
+        let trap = Trap::new(ROOM, TrapKind::Darts, 1);
         assert_eq!(trap.slab(), Vec2::new(6.5, 4.5));
         assert_eq!(trap.mouth(), Vec2::new(1.0, 4.5));
-        let trap = Trap::new(PASSAGE, 1);
+        let trap = Trap::new(PASSAGE, TrapKind::Darts, 1);
         assert!(trap.slab().distance(Vec2::new(6.5, 1.28)) < 1e-6);
         // The slit is in line with the slab, not with the passage.
         assert!(trap.mouth().distance(Vec2::new(1.0, 1.28)) < 1e-6);
@@ -759,7 +806,7 @@ mod tests {
             ((-1, 0), (13, 4), Vec2::new(13.0, 4.5)),
             ((0, -1), (6, 8), Vec2::new(6.5, 8.0)),
         ] {
-            let trap = Trap::new(DartTrap { slit, dir, ..ROOM }, 1);
+            let trap = Trap::new(DartTrap { slit, dir, ..ROOM }, TrapKind::Darts, 1);
             assert_eq!(trap.mouth(), mouth);
         }
     }
@@ -868,7 +915,7 @@ mod tests {
 
     #[test]
     fn a_plate_drops_at_once_and_comes_up_as_it_is_armed() {
-        let mut trap = Trap::new(ROOM, 1);
+        let mut trap = Trap::new(ROOM, TrapKind::Darts, 1);
         assert_eq!(trap.sunk(), 0.0);
         trap.spring();
         assert_eq!(trap.sunk(), 0.0);
@@ -1096,17 +1143,20 @@ mod tests {
 
     /// A world on `floor`, with nobody about but the player, stood at `at`,
     /// and its plates armed.
-    fn world_on(floor: Floor, at: Vec2) -> World {
+    pub(in crate::traps) fn world_on(floor: Floor, at: Vec2) -> World {
         let mut world = World::new(Run::new(3));
         world.set_floor(floor);
         world.combat.enemies.clear();
+        for trap in &mut world.combat.traps {
+            trap.kind = TrapKind::Darts;
+        }
         world.player = player::Player::new(at, std::f32::consts::FRAC_PI_2);
         world.look_around();
         world.tick(&InputState::default(), DT);
         world
     }
 
-    fn play(world: &mut World, seconds: f32) {
+    pub(in crate::traps) fn play(world: &mut World, seconds: f32) {
         for _ in 0..(seconds / DT).round() as u32 {
             world.tick(&InputState::default(), DT);
         }
@@ -1233,7 +1283,12 @@ mod tests {
     /// Has `kind` come at a player stood at `player` from `from`, and gives
     /// back the events and every place it was. Whoever they are, they have
     /// to get there.
-    fn come(floor: &Floor, kind: EnemyKind, from: Vec2, player: Vec2) -> (Vec<Event>, Vec<Vec2>) {
+    pub(in crate::traps) fn come(
+        floor: &Floor,
+        kind: EnemyKind,
+        from: Vec2,
+        player: Vec2,
+    ) -> (Vec<Event>, Vec<Vec2>) {
         let mut c = fight(floor);
         c.fighter.max_health = 1.0e6;
         c.fighter.health = 1.0e6;
@@ -1264,7 +1319,8 @@ mod tests {
     }
 
     /// What fights hand to hand, and does nothing else.
-    const PLAIN: [EnemyKind; 3] = [EnemyKind::Skeleton, EnemyKind::Bloat, EnemyKind::Wight];
+    pub(in crate::traps) const PLAIN: [EnemyKind; 3] =
+        [EnemyKind::Skeleton, EnemyKind::Bloat, EnemyKind::Wight];
 
     #[test]
     fn an_enemy_goes_round_a_plate_in_a_room() {
@@ -1680,7 +1736,7 @@ mod tests {
     #[test]
     fn the_slit_looks_along_the_flight_at_the_height_the_darts_fly() {
         for dir in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
-            let trap = Trap::new(DartTrap { dir, ..ROOM }, 1);
+            let trap = Trap::new(DartTrap { dir, ..ROOM }, TrapKind::Darts, 1);
             let pose = slit_pose(&trap);
             let out = pose.transform_vector3(Vec3::NEG_Z);
             assert!(out.distance(Vec3::new(dir.0 as f32, 0.0, dir.1 as f32)) < 1e-5);
@@ -1693,7 +1749,7 @@ mod tests {
         // side.
         let finish = |_: i32, _: i32| crate::strata::finish(11, None);
         for floor in [room(), passage()] {
-            let at = Trap::new(floor.traps[0], 11).mouth();
+            let at = Trap::new(floor.traps[0], TrapKind::Darts, 11).mouth();
             let mut bare = floor.clone();
             bare.traps.clear();
             let rock = |floor: &Floor| crate::rock::Rock::new(floor, &[], finish);
@@ -1710,12 +1766,12 @@ mod tests {
     #[test]
     fn one_can_be_laid_and_sprung_for_a_picture() {
         let mut world = world_on(room(), Vec2::new(9.5, 4.5));
-        assert!(world.picture_trap());
+        assert!(world.picture_trap(None));
         assert!(world.combat.traps[0].known && !world.combat.traps[0].is_armed());
         let mut bare = room();
         bare.traps.clear();
         let mut world = world_on(bare, Vec2::new(2.5, 4.5));
-        assert!(world.picture_trap());
+        assert!(world.picture_trap(None));
         let laid = world.combat.traps[0].at;
         assert_eq!(
             (laid.plate, laid.slit, laid.dir),

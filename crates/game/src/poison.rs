@@ -10,6 +10,9 @@
 //! the player has killed. To add another: its variant in [`Lasting`] and in
 //! [`Lasting::ALL`], its row, and whatever gives a dose of it.
 //!
+//! A trap's gas ([`crate::traps::Cloud`]) is this same poison, and the one
+//! thing that gives it to the player and those on their side.
+//!
 //! The poison itself is on the blades of whoever's passive it is
 //! ([`crate::traits::POISONED_WEAPON`]): [`venom`] says how strong a dose
 //! their weapon gives, and each hit with it gives one.
@@ -96,7 +99,7 @@ impl Ail {
     }
 }
 
-/// Everything at work on one enemy: room for one of each [`Lasting`].
+/// Everything at work on one body: room for one of each [`Lasting`].
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Ails([Option<Ail>; Lasting::ALL.len()]);
 
@@ -112,7 +115,6 @@ impl Ails {
     }
 
     /// Gives one more dose, growing by as many as the row says.
-    #[cfg(test)]
     pub fn dose(&mut self, what: Lasting, strength: f32) {
         self.dose_to(what, strength, what.def().doses);
     }
@@ -169,7 +171,7 @@ impl Ails {
 
     /// Runs what is on it `dt` seconds on. For each toll taken, `took` is
     /// told what it was and how much health it costs.
-    fn run(&mut self, dt: f32, mut took: impl FnMut(Lasting, f32)) {
+    pub(crate) fn run(&mut self, dt: f32, mut took: impl FnMut(Lasting, f32)) {
         for what in Lasting::ALL {
             let slot = &mut self.0[what as usize];
             let Some(mut on) = *slot else {

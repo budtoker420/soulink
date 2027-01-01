@@ -281,7 +281,7 @@ impl Fighter {
     /// Fire takes `burn` of them, which is no blow: no guard meets it and
     /// nothing answers it, a dodge passes through it early on and armour
     /// turns its share. `by` is whose it is.
-    pub(super) fn burn(&mut self, burn: f32, by: Slayer, events: &mut Vec<Event>) {
+    pub(crate) fn burn(&mut self, burn: f32, by: Slayer, events: &mut Vec<Event>) {
         if self.is_dead() || self.is_invulnerable() {
             return;
         }
@@ -341,6 +341,7 @@ impl Combat {
         player_pos: Vec2,
         events: &mut Vec<Event>,
     ) {
+        self.light_gas(|cloud| gout.catches(grid, cloud.pos, cloud.radius));
         if gout.catches(grid, player_pos, player::RADIUS) {
             self.fighter.burn(gout.damage, gout.by, events);
         }

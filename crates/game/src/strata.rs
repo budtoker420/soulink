@@ -70,6 +70,9 @@ pub struct StratumDef {
     pub rooms: [f32; 4],
     /// What the litter of its rooms and passages is multiplied by.
     pub litter: Gathers,
+    /// How often a trap here is each [`crate::traps::TrapKind`]: darts,
+    /// spikes, a flame jet or a gas vent.
+    pub traps: [f32; 4],
 }
 
 const CELLAR_STONE: Finish = Finish {
@@ -128,6 +131,7 @@ const CELLARS: StratumDef = StratumDef {
         rubble: 1.0,
         bones: 1.0,
     },
+    traps: [50.0, 38.0, 6.0, 6.0],
 };
 
 /// Still, dry and old: the palest fire, webs in every corner and the dead
@@ -150,6 +154,7 @@ const CRYPT: StratumDef = StratumDef {
         rubble: 0.7,
         bones: 2.5,
     },
+    traps: [40.0, 40.0, 0.0, 20.0],
 };
 
 /// Damp and close: a green cast to the dark, which comes nearer.
@@ -171,6 +176,7 @@ const CAVES: StratumDef = StratumDef {
         rubble: 3.0,
         bones: 1.2,
     },
+    traps: [15.0, 45.0, 0.0, 40.0],
 };
 
 /// The one light here that is not fire is the heat in the ground
@@ -193,6 +199,7 @@ const BURNING_DEEP: StratumDef = StratumDef {
         rubble: 2.2,
         bones: 2.0,
     },
+    traps: [8.0, 10.0, 60.0, 40.0],
 };
 
 /// From this floor of a layer down, its ruined rooms have broken through
