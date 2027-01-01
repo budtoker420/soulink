@@ -10,6 +10,16 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ### 1 January 2027
 
+#### Music
+
+- **The game has a score**, made in code like everything else. A quiet dungeon
+  has low strings and a far voice. Something hunting you brings in trembling
+  strings, a real fight a drum and a driving pulse, and a boss low brass and
+  men's voices. It rises in a second or two and lets go slowly, so a lull is
+  not the end of it. The Town has a lute, and the title the dungeon's quiet.
+- **Music has a volume of its own**, under Volume in the settings. At 0% it is
+  silent and every other sound is left alone.
+
 #### Sound
 
 - **Altars sound like what they are.** Touching one is a hand on cold stone and

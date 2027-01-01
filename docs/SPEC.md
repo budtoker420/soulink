@@ -2945,7 +2945,8 @@ once, and leaves the character stronger for some minutes after.
 
 ### 4.8 Presentation
 - **Assets are generated in code**: procedural textures, low-poly meshes built
-  in code, synthesised sound effects. No painted art, no recorded music.
+  in code, synthesised sound effects and a synthesised score. No painted
+  art, no recorded music.
 - **The look** is a PC role-playing game from around 2001: low-polygon
   models, small smoothed textures, a muted earth palette, small pools of
   warm torchlight in a deep, dark murk. [ART.md](ART.md) is the art direction
@@ -2992,6 +2993,16 @@ once, and leaves the character stronger for some minutes after.
   awake is hunting the player, a third in a real fight, and a fourth over it
   while a boss or sub-boss is awake. [Town] has one of its own, and the
   screens before a run have the quiet dungeon's alone.
+  All of it is in F, where the drone lies. The quiet layer is low strings that
+  come and go and one far voice with a few notes of a tune; the hunt is
+  strings trembling a semitone apart; the fight is low strings digging in
+  eighths at 100 beats a minute over a great drum; the boss's is low brass,
+  men's voices and a drum on every bar; and [Town]'s is a lute over quiet
+  strings. Each is a part for either ear, of different lengths, so a layer
+  takes from a minute and a half to over three to come back to where it
+  started. It plays at about -36 dB when quiet and -28 dB with a boss, where
+  a blow landing is about -20. It has been measured and tested but not yet
+  listened to by anyone.
   What brings them in is tension, from 0 to 1, out of who is after the player.
   Each counts 1, or its share of a pack for a kind that comes in packs; twice
   that if an elite; 4 for a sub-boss and 6 for a boss; in full within 4 tiles,
