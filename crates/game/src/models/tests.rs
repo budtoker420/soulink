@@ -1550,3 +1550,21 @@ fn every_trap_s_plate_is_the_same_slab_and_the_spikes_come_up_through_theirs() {
     assert!(slo.cmpge(lo).all() && shi.x < hi.x && shi.z < hi.z);
     assert!((shi.y - 0.55).abs() < 1e-3, "{shi}");
 }
+
+#[test]
+fn a_torch_put_out_is_charred_where_a_live_one_is_not() {
+    let (live, out) = (build(Model::Sconce), build(Model::SconceOut));
+    let head = |mesh: &MeshData| {
+        let of: Vec<f32> = mesh
+            .vertices
+            .iter()
+            .filter(|v| v.layer == textures::layer::GEAR && v.position[1] > 1.0)
+            .map(|v| v.tint[0])
+            .collect();
+        of.iter().sum::<f32>() / of.len() as f32
+    };
+    assert!(head(&out) < 0.4 * head(&live));
+    let ((lo, hi), (olo, ohi)) = (bounds(&live), bounds(&out));
+    assert!(ohi.y < hi.y - 0.005 && ohi.y > hi.y - 0.03);
+    assert!((olo - lo).abs().max_element() < 0.01, "{lo} {olo}");
+}

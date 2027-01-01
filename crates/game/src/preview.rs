@@ -213,7 +213,7 @@ pub fn stage(
         Model::Arrow | Model::Flintlock => (0.6, true),
         Model::Bolt => (0.5, true),
         // A torch is seen on a wall, a little above the eyes.
-        Model::Sconce => (0.9, false),
+        Model::Sconce | Model::SconceOut => (0.9, false),
         Model::Fire(_) => (0.5, true),
         Model::GaolerHook | Model::GaolerChain => (0.6, true),
         Model::Embers => (0.8, false),

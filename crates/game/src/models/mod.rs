@@ -429,6 +429,8 @@ pub enum Model {
     FlameNozzle,
     /// A gas trap's plate, as [`Model::PressurePlate`] is but for its grate.
     GasVent,
+    /// [`Model::Sconce`] with its torch put out.
+    SconceOut,
 }
 
 /// How a thing is shown: what glows on it and how it is turned to have its
@@ -597,7 +599,7 @@ impl Model {
         }
     }
 
-    pub const ALL: [Model; 116] = [
+    pub const ALL: [Model; 117] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -714,6 +716,7 @@ impl Model {
         Model::FlamePlate,
         Model::FlameNozzle,
         Model::GasVent,
+        Model::SconceOut,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -865,6 +868,7 @@ impl Model {
             Model::FlamePlate => "flame-plate",
             Model::FlameNozzle => "flame-nozzle",
             Model::GasVent => "gas-vent",
+            Model::SconceOut => "sconce-out",
             Model::Arm(..)
             | Model::Gear(..)
             | Model::ArmGlow(..)
@@ -1192,7 +1196,7 @@ pub fn build(model: Model) -> MeshData {
         Model::Wand => wand(&mut art),
         Model::Arrow => arrow(&mut art),
         Model::Bolt => bolt(&mut art),
-        Model::Sconce => sconce(&mut art),
+        Model::Sconce => sconce(&mut art, false),
         Model::Fire(card) => blaze(&mut art, card),
         Model::HandTorch => hand_torch(&mut art),
         Model::Helm => helm(&mut art),
@@ -1288,6 +1292,7 @@ pub fn build(model: Model) -> MeshData {
         Model::FlamePlate => traps::flame_plate(&mut art),
         Model::FlameNozzle => traps::flame_nozzle(&mut art),
         Model::GasVent => traps::gas_vent(&mut art),
+        Model::SconceOut => sconce(&mut art, true),
         Model::Arm(form, _) | Model::ArmGlow(form, _) => arsenal::build(form, &mut art),
         Model::Gear(base, _) | Model::GearGlow(base, _) => match base.def().piece {
             Piece::Armour(_) => wardrobe::build(base, &mut art),

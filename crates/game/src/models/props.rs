@@ -266,8 +266,9 @@ pub const SCONCE_FLAME_BASE: Vec3 = Vec3::new(0.0, 1.075, -0.196);
 /// brace holding a ring, and through it a rough wooden stick leaning a
 /// little out from the wall, its head bound in pitch-soaked rag, charred
 /// where the fire has been. Hung on the wall plane z = 0, about a metre
-/// up, reaching about 0.2 out along -Z.
-pub(super) fn sconce(art: &mut Art) {
+/// up, reaching about 0.2 out along -Z. One that is `out` has been burnt and
+/// put out: its head eaten thin, and all of it black.
+pub(super) fn sconce(art: &mut Art, out: bool) {
     let iron = Mat::new(layer::IRON, 0.7, 0.66, 0.62);
     let at = |y: f32, z: f32| Vec3::new(0.0, y, z);
 
@@ -323,7 +324,27 @@ pub(super) fn sconce(art: &mut Art) {
         (0.985, 0.017),
         (1.0, 0.0),
     ];
-    torch_stick(art, foot, top, &profile);
+    let burnt = [
+        (0.0, 0.0),
+        (0.012, 0.0105),
+        (0.35, 0.0115),
+        (rag - 0.02, 0.0125),
+        (rag + 0.05, 0.016),
+        (rag + 0.1, 0.0115),
+        (rag + 0.15, 0.0135),
+        (rag + 0.2, 0.0085),
+        (0.93, 0.0095),
+        (0.965, 0.0),
+    ];
+    let first = art.mesh.vertices.len();
+    torch_stick(art, foot, top, if out { &burnt } else { &profile });
+    if out {
+        for v in &mut art.mesh.vertices[first..] {
+            // Sooted down the stick, char from the cup up.
+            let up = ((v.position[1] - 0.9) / 0.1).clamp(0.0, 1.0);
+            v.tint = v.tint.map(|c| c * (1.0 - 0.72 * up));
+        }
+    }
     // The small iron cup the head sits in, its rim rolled out.
     art.smooth(55.0, |a| {
         a.lathe(
