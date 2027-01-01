@@ -85,9 +85,18 @@ fn envelope(m: Model) -> (Vec3, Vec3) {
         Model::Bolt => (Vec3::new(-0.08, -0.08, -0.18), Vec3::new(0.08, 0.08, 0.18)),
         Model::Dart => (Vec3::new(-0.03, -0.03, -0.18), Vec3::new(0.03, 0.03, 0.18)),
         // Its slab is what the fight says it is, a finger proud.
-        Model::PressurePlate => (Vec3::new(-0.28, -1e-4, -0.28), Vec3::new(0.28, 0.04, 0.28)),
+        Model::PressurePlate | Model::FlamePlate => {
+            (Vec3::new(-0.28, -1e-4, -0.28), Vec3::new(0.28, 0.04, 0.28))
+        }
+        // The same, and what stands in its holes or is set in it.
+        Model::SpikePlate | Model::GasVent => {
+            (Vec3::new(-0.28, -1e-4, -0.28), Vec3::new(0.28, 0.065, 0.28))
+        }
+        Model::Spikes => (Vec3::new(-0.2, -1e-4, -0.2), Vec3::new(0.2, 0.56, 0.2)),
         // Against the wall, about the origin, facing -Z.
         Model::DartSlit => (Vec3::new(-0.13, -0.08, -0.03), Vec3::new(0.13, 0.08, 1e-4)),
+        // The same, and the soot above it.
+        Model::FlameNozzle => (Vec3::new(-0.13, -0.11, -0.11), Vec3::new(0.13, 0.46, 1e-4)),
         Model::Glint => (Vec3::splat(-0.1), Vec3::splat(0.1)),
         // Laid end to end, its links going a little into the next run's.
         Model::GaolerChain => (Vec3::new(-0.03, -0.01, -0.03), Vec3::new(0.03, 0.17, 0.03)),
@@ -1527,4 +1536,17 @@ fn the_bench_is_long_across_and_low() {
         .filter(|v| v.normal[1] > 0.99 && v.position[1] > hi.y - 1e-4)
         .collect();
     assert!(seat.len() >= 8);
+}
+
+#[test]
+fn every_trap_s_plate_is_the_same_slab_and_the_spikes_come_up_through_theirs() {
+    let (lo, hi) = bounds(&build(Model::PressurePlate));
+    for m in [Model::SpikePlate, Model::FlamePlate, Model::GasVent] {
+        let (flo, fhi) = bounds(&build(m));
+        assert!((flo - lo).abs().max_element() < 1e-5, "{}", m.name());
+        assert!((fhi - hi).with_y(0.0).abs().max_element() < 1e-5);
+    }
+    let (slo, shi) = bounds(&build(Model::Spikes));
+    assert!(slo.cmpge(lo).all() && shi.x < hi.x && shi.z < hi.z);
+    assert!((shi.y - 0.55).abs() < 1e-3, "{shi}");
 }

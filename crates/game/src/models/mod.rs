@@ -417,6 +417,18 @@ pub enum Model {
     /// its fire: its back to +Z. Its coals are [`Model::Embers`], let down
     /// to [`ALTAR_FIRE`].
     Altar,
+    /// A spike trap's plate, as [`Model::PressurePlate`] is but for its holes.
+    SpikePlate,
+    /// The spikes that come up through it, all the way up: standing on y = 0
+    /// about the origin, to be let down through the floor.
+    Spikes,
+    /// A flame trap's plate, as [`Model::PressurePlate`] is but burnt.
+    FlamePlate,
+    /// The nozzle its fire comes out of, set in the wall as
+    /// [`Model::DartSlit`] is, its mouth about the origin.
+    FlameNozzle,
+    /// A gas trap's plate, as [`Model::PressurePlate`] is but for its grate.
+    GasVent,
 }
 
 /// How a thing is shown: what glows on it and how it is turned to have its
@@ -585,7 +597,7 @@ impl Model {
         }
     }
 
-    pub const ALL: [Model; 111] = [
+    pub const ALL: [Model; 116] = [
         Model::Skeleton,
         Model::Rat,
         Model::Ghoul,
@@ -697,6 +709,11 @@ impl Model {
         Model::SlagGolem,
         Model::CinderDrake,
         Model::Altar,
+        Model::SpikePlate,
+        Model::Spikes,
+        Model::FlamePlate,
+        Model::FlameNozzle,
+        Model::GasVent,
     ];
 
     /// Things that lie on the floor as loot, each built resting on y = 0
@@ -843,6 +860,11 @@ impl Model {
             Model::SlagGolem => "slag-golem",
             Model::CinderDrake => "cinder-drake",
             Model::Altar => "altar",
+            Model::SpikePlate => "spike-plate",
+            Model::Spikes => "spikes",
+            Model::FlamePlate => "flame-plate",
+            Model::FlameNozzle => "flame-nozzle",
+            Model::GasVent => "gas-vent",
             Model::Arm(..)
             | Model::Gear(..)
             | Model::ArmGlow(..)
@@ -903,6 +925,11 @@ impl Model {
                     | Model::DartSlit
                     | Model::FloorPiece
                     | Model::Altar
+                    | Model::SpikePlate
+                    | Model::Spikes
+                    | Model::FlamePlate
+                    | Model::FlameNozzle
+                    | Model::GasVent
             )
     }
 
@@ -1256,6 +1283,11 @@ pub fn build(model: Model) -> MeshData {
         Model::SlagGolem => slag_golem(&mut art),
         Model::CinderDrake => cinder_drake(&mut art),
         Model::Altar => altar(&mut art),
+        Model::SpikePlate => traps::spike_plate(&mut art),
+        Model::Spikes => traps::spikes(&mut art),
+        Model::FlamePlate => traps::flame_plate(&mut art),
+        Model::FlameNozzle => traps::flame_nozzle(&mut art),
+        Model::GasVent => traps::gas_vent(&mut art),
         Model::Arm(form, _) | Model::ArmGlow(form, _) => arsenal::build(form, &mut art),
         Model::Gear(base, _) | Model::GearGlow(base, _) => match base.def().piece {
             Piece::Armour(_) => wardrobe::build(base, &mut art),
