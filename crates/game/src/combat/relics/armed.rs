@@ -320,6 +320,21 @@ mod tests {
     }
 
     #[test]
+    fn thirdfall_lands_again_on_one_pressed_against_the_players_side() {
+        let mut c = with(Relic::Thirdfall, WeaponKind::Warhammer);
+        let mut e = foe(EnemyKind::Brute, HERE);
+        let side = Vec2::from_angle(1.3).rotate(NORTH);
+        e.pos = HERE + side * (e.stats.radius + player::RADIUS + 0.02);
+        c.enemies.push(e);
+        c.fighter.knack.streak = THIRDFALL_EVERY - 1;
+        let once = 10.0 * Stroke::Finisher.damage();
+        rules::tests::swing(&mut c, Stroke::Finisher);
+        nearly(lost(&c)[0], once);
+        go(&mut c, Controls::default(), 2.0 * THIRDFALL_AFTER);
+        nearly(lost(&c)[0], 2.0 * once);
+    }
+
+    #[test]
     fn what_open_vein_opens_never_stops_and_goes_deeper() {
         let deepest = |c: &mut Combat| {
             for _ in 0..20 {

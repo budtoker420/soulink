@@ -202,9 +202,10 @@ impl Combat {
         self.shot_fired(kind, events);
     }
 
-    /// Lands `blow` on everyone in the weapon's reach, within `arc` radians
-    /// either side of `forward` and in plain sight of `from`, as
-    /// [`Combat::strike_and_reap`] does.
+    /// Lands `blow` on everyone a swing would reach ([`Combat::sweep`]), as
+    /// [`Combat::strike_and_reap`] does: in the weapon's reach, within `arc`
+    /// radians either side of `forward`, or in front of the player and
+    /// pressed right against them, and in plain sight of `from`.
     pub(super) fn strike_all_before(
         &mut self,
         grid: &impl TileGrid,
@@ -222,9 +223,12 @@ impl Combat {
             let e = &self.enemies[i];
             let offset = e.pos - from;
             let dir = offset.try_normalize().unwrap_or(forward);
+            let facing = forward.dot(dir);
+            let gap = offset.length() - e.stats.radius;
+            let point_blank = gap <= player::RADIUS + 0.1;
             if e.is_alive()
-                && offset.length() - e.stats.radius <= reach
-                && forward.dot(dir) >= within
+                && gap <= reach
+                && (facing >= within || point_blank && facing >= 0.0)
                 && line_of_sight(grid, from, e.pos)
             {
                 self.strike_and_reap(grid, i, Blow { dir, ..blow }, events);
