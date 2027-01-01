@@ -121,10 +121,10 @@ const SHUFFLING: f32 = 0.3;
 
 /// Seconds between steering the torches, which move against the listener
 /// with every step and turn of the head.
-const STEER_EVERY: f32 = 1.0 / 30.0;
+pub(super) const STEER_EVERY: f32 = 1.0 / 30.0;
 /// Seconds between saying where the wide beds are, which hardly move: now
 /// and then, in case an order was lost on the way.
-const SAY_AGAIN: f32 = 1.0;
+pub(super) const SAY_AGAIN: f32 = 1.0;
 
 /// A bed to steer.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -353,7 +353,7 @@ fn keep_slots<T: Copy + PartialEq>(slots: &mut [Option<T>], near: &[T]) {
 }
 
 /// A slot told to fall silent.
-fn silent(slot: usize) -> BedOrder {
+pub(super) fn silent(slot: usize) -> BedOrder {
     BedOrder {
         slot,
         what: None,
