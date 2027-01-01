@@ -880,7 +880,8 @@ fn every_class_with_every_trait_is_drawn_through_a_fight_a_death_and_the_town() 
         at.world.begin_with(class, run_trait, weapon);
         at.world.open_characters();
         at.paw(6, |w| w.session.menu = Some(Menu::Characters));
-        at.world.session.past_runs = crate::save::past_samples();
+        at.world.session.past_runs =
+            [crate::save::daily_samples(), crate::save::past_samples()].concat();
         at.paw(6, |w| w.session.menu = Some(Menu::Leaderboard));
         at.world.begin_with(class, run_trait, weapon);
         at.world.character.currency = 1_000_000;

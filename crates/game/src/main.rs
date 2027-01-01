@@ -667,6 +667,7 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
                 };
                 let mut screen = class_ui::ClassScreen::new();
                 screen.set_permadeath(!opts.no_permadeath);
+                screen.daily = opts.daily.then_some(20_819);
                 screen.select(class);
                 screen.select_trait(class, run_trait);
                 if let Some(weapon) = specialty {
@@ -676,6 +677,9 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
                 debug_assert_eq!(screen.run_trait(class), run_trait);
                 let _ = screen.update(&engine::InputState::default());
                 screen.draw(&mut ui, &info);
+                if let Some(day) = screen.daily {
+                    menu::draw_day(&mut ui, menu::Menu::Classes, day);
+                }
                 menu::draw_line(
                     &mut ui,
                     menu::Menu::Classes,
@@ -698,8 +702,10 @@ fn run(opts: &Options, terminal: bool) -> Result<()> {
                     world.pause.draw(&mut ui, &world.prefs.values);
                 }
             } else if opts.leaderboard {
-                let runs = save::past_samples();
-                runs_ui::RunsScreen::new().draw(&mut ui, &runs, save::SAMPLE_NOW);
+                let runs = [save::daily_samples(), save::past_samples()].concat();
+                let mut screen = runs_ui::RunsScreen::new();
+                screen.turn_to(opts.daily);
+                screen.draw(&mut ui, &runs, save::SAMPLE_NOW);
                 menu::draw_line(
                     &mut ui,
                     menu::Menu::Leaderboard,

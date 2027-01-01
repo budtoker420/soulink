@@ -79,8 +79,8 @@ pub(crate) struct Touch {
     /// and is not itself the choice.
     chosen: Option<On>,
     pointed: Option<On>,
-    /// Its switch, if it has one: death for good, a deletion asked about, or
-    /// the keys going to a name;
+    /// Its switch, if it has one: death for good, a deletion asked about, the
+    /// daily runs on show, or the keys going to a name;
     /// with no screen up, the side map.
     switch: bool,
 }
@@ -146,11 +146,14 @@ impl World {
             }
             Some(Menu::Leaderboard) => {
                 let s = &self.session.leaderboard;
-                return on(
-                    Screen::Leaderboard,
-                    Some(On::PastRun(s.selected())),
-                    s.hovered().map(On::PastRun),
-                );
+                return Touch {
+                    switch: s.daily(),
+                    ..on(
+                        Screen::Leaderboard,
+                        Some(On::PastRun(s.selected())),
+                        s.hovered().map(On::PastRun),
+                    )
+                };
             }
             Some(Menu::Races) => {
                 let s = &self.session.races;
@@ -359,6 +362,7 @@ mod tests {
         assert_eq!(press(&mut world, KeyCode::ArrowDown), Some(UiMove));
         assert_eq!(press(&mut world, KeyCode::Enter), Some(UiPress));
         assert_eq!(world.session.menu, Some(Menu::Leaderboard));
+        assert_eq!(press(&mut world, KeyCode::ArrowRight), Some(UiPress));
         let before = world.touch();
         world.session.menu = Some(Menu::Characters);
         let back = cue(&before, &world.touch(), false);

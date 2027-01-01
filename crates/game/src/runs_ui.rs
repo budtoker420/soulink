@@ -12,6 +12,12 @@
 //! Up and Down run through the list, the wheel or its buttons scroll it, and
 //! a click picks a run. Escape, Enter or the Back plate leaves.
 //!
+//! Runs of the daily dungeon ([`crate::daily`]) have a tab of their own, the
+//! latest day first, and are not among the others: Left and Right or a click
+//! turn to it and back. A row there says its date after the name if there is
+//! the room, as the status bar always does, and its place is among the runs
+//! of its day.
+//!
 //! Drawn in the town screens' frame ([`TownFrame`]) over the town, darkened.
 //! Input handling is pure ([`RunsScreen::update_input`] over the characters
 //! screen's own [`SavesInput`]) so it is tested without a window.
@@ -21,10 +27,11 @@ use std::cell::Cell;
 use engine::{Color, InputState, Ui, glam::Vec2, ui::fitted};
 
 use crate::{
+    daily,
     hud::Lettering,
     inventory_icons as icons,
     inventory_ui::{
-        self as inv, BONE, BRONZE, CELL_SHADE, DIM_TEXT, FAINT, GOLD, Rect, StatusText,
+        self as inv, BONE, BRONZE, CELL_SHADE, DIM_TEXT, FAINT, GOLD, Rect, SHEEN, StatusText,
         leather_plate,
     },
     run::Run,
@@ -34,6 +41,7 @@ use crate::{
         ListLayout, TownFrame, draw_hover, draw_price, draw_selection, max_scroll, price_width,
         scroll_to_show, wheel_scroll,
     },
+    trim,
 };
 
 /// What the player decided on the leaderboard.
@@ -46,11 +54,16 @@ pub enum RunsChoice {
 /// The screen's words.
 const TITLE: &str = "Leaderboard";
 const SUBTITLE: &str = "Past runs, best first";
+const DAILY_SUBTITLE: &str = "Daily dungeons, latest day first";
 const BACK_LABEL: &str = "Back";
-const HINTS: &str = "Up/Down choose   Wheel scroll   Esc back";
+const HINTS: &str = "Left/Right tab   Up/Down choose   Wheel scroll   Esc back";
 /// What an empty list says, and the line under it.
 const NO_RUNS: &str = "No runs have ended yet";
 const NO_RUNS_HINT: &str = "Whoever dies for good is remembered here";
+const NO_DAILY: &str = "No daily runs have ended yet";
+const NO_DAILY_HINT: &str = "Begin today's with Daily dungeon on the characters screen";
+/// The words on the tabs.
+const TABS: [&str; 2] = ["Runs", "Daily"];
 
 // ---------------------------------------------------------------------------
 // What is said
@@ -121,7 +134,8 @@ fn status(run: &PastRun, now: u64) -> (StatusText, Option<(String, Color)>) {
         }
     }
     let note = (format!("Ended {}", time_ago(now, run.ended_at)), DIM_TEXT);
-    let tag = vec![(who(run), GOLD)];
+    let mut tag = vec![(who(run), GOLD)];
+    tag.extend(run.daily.map(|day| (daily::line(day), DIM_TEXT)));
     ((run.name.clone(), BONE, detail, tag), Some(note))
 }
 
@@ -160,6 +174,15 @@ const COL_GAP: f32 = 12.0;
 const BACK_W: f32 = 220.0;
 const BACK_H: f32 = 40.0;
 const BACK_AIR: f32 = 12.0;
+/// The tabs at the top left, and the step from one to the next.
+const TAB_Y: f32 = 22.0;
+const TAB_W: f32 = 110.0;
+const TAB_H: f32 = 28.0;
+const TAB_PITCH: f32 = 118.0;
+/// The air between a name and its date, and the least room for the name that
+/// a date is written beside.
+const DATE_GAP: f32 = 14.0;
+const NAME_ROOM: f32 = 120.0;
 /// The tops of the title and the line under it.
 const TITLE_Y: f32 = 24.0;
 const SUBTITLE_Y: f32 = 62.0;
@@ -168,6 +191,8 @@ const SUBTITLE_Y: f32 = 62.0;
 #[derive(Debug, Clone, PartialEq)]
 struct RunsLayout {
     frame: TownFrame,
+    /// As [`TABS`].
+    tabs: [Rect; 2],
     /// Where there is the room for them.
     bests: Option<[Rect; BESTS]>,
     /// The top of the columns' captions.
@@ -213,12 +238,26 @@ impl RunsLayout {
         let top = captions_y + CAPTIONS_H * k;
         let plate = Rect::new(c.x, top, c.w, back.y - BACK_AIR * k - top);
         Self {
+            tabs: std::array::from_fn(|i| {
+                frame.d(32.0 + i as f32 * TAB_PITCH, TAB_Y, TAB_W, TAB_H)
+            }),
             bests,
             captions_y,
             list: ListLayout::new(plate, ROW, PITCH, k),
             back,
             frame,
         }
+    }
+
+    /// What the row of `run` says of the day of its dungeon, if it is of one
+    /// and there is the room, and what that leaves of `room` for its name.
+    fn date(&self, run: &PastRun, room: f32) -> (Option<String>, f32) {
+        let k = self.frame.k();
+        let left = |date: &str| room - self.frame.small().width(date) - DATE_GAP * k;
+        let date = run.daily.map(daily::date);
+        let date = date.filter(|date| left(date) >= NAME_ROOM * k);
+        let left = date.as_deref().map_or(room, left);
+        (date, left)
     }
 
     /// The pieces of the row in `r`.
@@ -251,6 +290,8 @@ impl RunsLayout {
 /// The screen's state between ticks.
 #[derive(Debug, Clone)]
 pub struct RunsScreen {
+    /// Whether the daily dungeons' tab is the one up.
+    daily: bool,
     selected: usize,
     /// The first run on show.
     scroll: usize,
@@ -266,6 +307,7 @@ pub struct RunsScreen {
 impl Default for RunsScreen {
     fn default() -> Self {
         Self {
+            daily: false,
             selected: 0,
             scroll: 0,
             wheel: 0.0,
@@ -281,11 +323,30 @@ impl RunsScreen {
         Self::default()
     }
 
-    /// The screen is put up: the selection goes to the best run.
+    /// The screen is put up: on the runs but the daily ones, the selection
+    /// on the best.
     pub fn opened(&mut self) {
+        self.turn_to(false);
+    }
+
+    /// Turns to the tab of the daily runs, or to that of the others.
+    pub fn turn_to(&mut self, daily: bool) {
+        self.daily = daily;
         self.selected = 0;
         self.scroll = 0;
         self.hovered = None;
+    }
+
+    /// Whether the daily runs are on show.
+    pub fn daily(&self) -> bool {
+        self.daily
+    }
+
+    /// Those of `runs`, ranked, that are on the tab that is up.
+    fn on_show<'a>(&self, runs: &'a [PastRun]) -> &'a [PastRun] {
+        // Ranked, the daily ones come before all the others.
+        let (daily, others) = runs.split_at(runs.partition_point(|r| r.daily.is_some()));
+        if self.daily { daily } else { others }
     }
 
     /// The run selected, by its place in the list.
@@ -301,14 +362,26 @@ impl RunsScreen {
     /// One tick, with the past runs ranked ([`crate::save::ranked`]).
     /// `Some` when the player is done with them.
     pub fn update(&mut self, runs: &[PastRun], input: &InputState) -> Option<RunsChoice> {
-        self.update_input(runs.len(), &SavesInput::from_input(input))
+        self.update_input(self.on_show(runs).len(), &SavesInput::from_input(input))
     }
 
-    /// [`Self::update`] over the screen's own input, for `n` runs.
+    /// [`Self::update`] over the screen's own input, for `n` runs on the tab
+    /// that is up.
     fn update_input(&mut self, n: usize, input: &SavesInput) -> Option<RunsChoice> {
         let ((w, h), shrunk) = fitted(self.screen_size.get(), LEAST);
         let l = RunsLayout::new(w, h);
         let visible = l.list.visible();
+        let cursor = input.cursor.map(|c| c / shrunk);
+        let clicked = cursor.filter(|_| input.click);
+        let tab = clicked.and_then(|c| l.tabs.iter().position(|r| r.contains(c)));
+        let to = match tab {
+            Some(i) => i == 1,
+            None => (self.daily || input.right) && !input.left,
+        };
+        if to != self.daily {
+            self.turn_to(to);
+            return None;
+        }
         if input.up || input.down {
             self.hovered = None;
             let by = isize::from(input.down) - isize::from(input.up);
@@ -319,7 +392,6 @@ impl RunsScreen {
         // Moving the mouse shows what it is over, as what comes to be under
         // it when the wheel turns the list does.
         let turned = wheel_scroll(&mut self.scroll, &mut self.wheel, input.wheel, visible, n);
-        let cursor = input.cursor.map(|c| c / shrunk);
         let under = cursor.and_then(|c| l.list.hit(c, self.scroll, n));
         if turned || input.cursor != self.cursor {
             self.hovered = under;
@@ -352,6 +424,7 @@ impl RunsScreen {
 
     /// [`RunsScreen::draw`], where there is the room for it.
     fn draw_whole(&self, ui: &mut Ui, runs: &[PastRun], now: u64) {
+        let runs = self.on_show(runs);
         let l = RunsLayout::new(ui.width(), ui.height());
         let f = &l.frame;
         let k = f.k();
@@ -364,7 +437,23 @@ impl RunsScreen {
         title.draw_centered(ui, head.x, head.y, GOLD, TITLE);
         let sub = f.p(f.size.x / 2.0, SUBTITLE_Y);
         let (body, label) = (f.body(), f.label());
-        body.draw_centered(ui, sub.x, sub.y, BONE, SUBTITLE);
+        let (subtitle, none, hint) = if self.daily {
+            (DAILY_SUBTITLE, NO_DAILY, NO_DAILY_HINT)
+        } else {
+            (SUBTITLE, NO_RUNS, NO_RUNS_HINT)
+        };
+        body.draw_centered(ui, sub.x, sub.y, BONE, subtitle);
+        let shrunk = fitted(self.screen_size.get(), LEAST).1;
+        for (i, (r, name)) in l.tabs.into_iter().zip(TABS).enumerate() {
+            let up = self.daily == (i == 1);
+            trim::button(ui, r, k, up);
+            let y = (r.center().y - body.height() / 2.0).round();
+            let color = if up { SHEEN } else { DIM_TEXT };
+            body.draw_centered(ui, r.center().x, y, color, name);
+            if !up && self.cursor.is_some_and(|c| r.contains(c / shrunk)) {
+                draw_hover(ui, r, k);
+            }
+        }
 
         let visible = l.list.visible();
         let scroll = self.scroll.min(max_scroll(runs.len(), visible));
@@ -376,8 +465,8 @@ impl RunsScreen {
         l.list.draw_frame(ui, k, scroll, runs.len());
         if runs.is_empty() {
             let c = l.list.plate.center();
-            body.draw_centered(ui, c.x, c.y - body.height(), FAINT, NO_RUNS);
-            label.draw_centered(ui, c.x, c.y + 8.0 * k, DIM_TEXT, NO_RUNS_HINT);
+            body.draw_centered(ui, c.x, c.y - body.height(), FAINT, none);
+            label.draw_centered(ui, c.x, c.y + 8.0 * k, DIM_TEXT, hint);
         } else {
             let p = l.row(l.list.rows[0]);
             for (right, caption) in captions(&p) {
@@ -386,7 +475,9 @@ impl RunsScreen {
         }
         for (i, run) in runs.iter().enumerate().skip(scroll).take(visible) {
             let r = l.list.rows[i - scroll];
-            draw_run(&l, ui, r, i, run, self.selected == i);
+            // Places are counted from the best of a day.
+            let first = runs.partition_point(|r| r.daily > run.daily);
+            draw_run(&l, ui, r, i - first, run, self.selected == i);
             if i + 1 < runs.len().min(scroll + visible) {
                 let y = r.bottom() + (PITCH - ROW) / 2.0 * k;
                 ui.rect(r.x, y, r.w, k, CELL_SHADE);
@@ -468,8 +559,16 @@ fn draw_run(l: &RunsLayout, ui: &mut Ui, r: Rect, i: usize, run: &PastRun, picke
 
     let room = p.text_right - p.text_x;
     let name_color = if picked { GOLD } else { BONE };
-    let name = body.fit(&run.name, room);
+    let (date, name_room) = l.date(run, room);
+    let name = body.fit(&run.name, name_room);
     body.draw(ui, p.text_x, p.line1, name_color, &name);
+    if let Some(date) = date {
+        // Both stand on one line: capitals stand on the seventh row of the
+        // font's nine.
+        let x = p.text_x + body.width(&name) + DATE_GAP * k;
+        let y = p.line1 + 7.0 * (body.scale - small.scale) as f32;
+        small.draw(ui, x, y, DIM_TEXT, &date);
+    }
     let first = small.fit(&who(run), room);
     small.draw(ui, p.text_x, p.line2, GOLD, &first);
     let x = p.text_x + small.width(&first) + 14.0 * k;
@@ -504,13 +603,18 @@ pub(crate) fn parts(w: u32, h: u32) -> Vec<Rect> {
         captions,
     ];
     parts.extend(l.bests.into_iter().flatten());
+    parts.extend(l.tabs);
     parts
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{items::Class, races::Race, save::past_samples};
+    use crate::{
+        items::Class,
+        races::Race,
+        save::{daily_samples, past_samples},
+    };
 
     /// The sizes the layout is held to, the least among them, and what it
     /// is laid out at for windows smaller than that.
@@ -557,8 +661,32 @@ mod tests {
                 assert!(p.line2 + small.height() <= r.bottom());
                 assert!(body.width("Twelve chars") <= p.text_right - p.text_x);
             }
-            // The columns hold their widest words, and the captions.
+            // The tabs are whole, and clear of the title between them.
+            let title = Lettering {
+                scale: 3 * f.scale,
+                spacing: 4 * f.scale,
+            };
+            let left = f.p(f.size.x / 2.0, 0.0).x - title.width(TITLE) / 2.0;
+            for (r, name) in l.tabs.into_iter().zip(TABS) {
+                assert!(r.right() < left, "{w}x{h}: {name}");
+                assert!(r.bottom() <= f.p(0.0, SUBTITLE_Y).y);
+                assert!(body.width(name) <= r.w - 16.0 * k);
+            }
+            assert!(body.width(DAILY_SUBTITLE) <= l.list.plate.w, "{w}x{h}");
+            assert!(body.width(NO_DAILY) <= l.list.plate.w, "{w}x{h}");
+            assert!(label.width(NO_DAILY_HINT) <= l.list.plate.w, "{w}x{h}");
+            // A date leaves room for the names the game gives, and gives way
+            // itself where there is none.
             let p = l.row(l.list.rows[0]);
+            let run = PastRun {
+                daily: Some(20_726),
+                ..past_samples()[0].clone()
+            };
+            let (date, room) = l.date(&run, p.text_right - p.text_x);
+            assert_eq!(date.is_some(), w > 900, "{w}x{h}");
+            assert!(date.is_none_or(|d| d == "30 September 2026"));
+            assert!(body.width("Morwen") <= room, "{w}x{h}");
+            // The columns hold their widest words, and the captions.
             assert!(label.width("Layer 99  Floor 5/5") <= REACHED_COL * k);
             assert!(price_width(body, k, 999_999) <= WORTH_COL * k);
             assert!(price_width(small, k, u64::from(u32::MAX)) <= WORTH_COL * k);
@@ -629,6 +757,9 @@ mod tests {
         run.slain_by.clear();
         run.run_trait = None;
         assert_eq!(status(&run, now).0.2, "Layer 3  Floor 3/5");
+        // One of a daily dungeon says which.
+        run.daily = Some(20_819);
+        assert_eq!(status(&run, now).0.3[1].0, "Daily dungeon, 1 January 2027");
     }
 
     #[test]
@@ -671,18 +802,63 @@ mod tests {
     }
 
     #[test]
+    fn daily_runs_are_on_their_own_tab_and_the_others_on_theirs() {
+        let all = [daily_samples(), past_samples()].concat();
+        assert_eq!(crate::save::ranked(all.clone()), all);
+        let mut s = RunsScreen::new();
+        let others = s.on_show(&all);
+        assert_eq!(others, past_samples());
+        // The bests go by the tab's own.
+        assert_eq!(bests(others)[0].1, "6");
+        let l = RunsLayout::new(1280, 720);
+        let on = |r: Rect| {
+            press(|i| {
+                i.cursor = Some(r.center());
+                i.click = true;
+            })
+        };
+        // By the keys, and by the mouse; the choice begins at the top.
+        for (to, back) in [
+            (press(|i| i.right = true), press(|i| i.left = true)),
+            (on(l.tabs[1]), on(l.tabs[0])),
+        ] {
+            s.update_input(6, &press(|i| i.down = true));
+            assert_eq!(s.update_input(6, &to), None);
+            assert!(s.daily());
+            assert_eq!(s.selected(), 0);
+            assert_eq!(s.on_show(&all), daily_samples());
+            s.update_input(5, &to);
+            assert!(s.daily(), "the last there is");
+            s.update_input(5, &back);
+            assert!(!s.daily());
+            s.update_input(6, &back);
+            assert!(!s.daily(), "the first");
+        }
+        // It opens on the others, whatever was up before.
+        s.turn_to(true);
+        assert!(s.on_show(&past_samples()).is_empty());
+        s.opened();
+        assert!(!s.daily());
+    }
+
+    #[test]
     fn it_draws_at_every_size_with_runs_and_with_none() {
         let mut long = past_samples();
         long[0].name = "W".repeat(60);
         long[0].worth = u64::MAX;
         long[0].kills = u32::MAX;
         long[0].played = u64::MAX;
-        for runs in [Vec::new(), past_samples(), vec![long; 5].concat()] {
+        let long = vec![long; 5].concat();
+        let mut daily = long.clone();
+        daily.iter_mut().for_each(|r| r.daily = Some(u32::MAX));
+        for runs in [Vec::new(), past_samples(), long, daily_samples(), daily] {
             for (w, h) in laid_out().chain([(1, 1), (300, 200)]) {
                 let mut s = RunsScreen::new();
                 let mut ui = Ui::new(w, h);
                 s.draw(&mut ui, &runs, 0);
                 s.update_input(runs.len(), &press(|i| i.down = true));
+                s.draw(&mut ui, &runs, 0);
+                s.turn_to(true);
                 s.draw(&mut ui, &runs, 0);
                 assert!(ui.quad_count() > 0);
             }
