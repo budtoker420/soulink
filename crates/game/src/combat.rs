@@ -3476,6 +3476,8 @@ pub enum Event {
     FrostBurst {
         pos: Vec2,
     },
+    /// A Second Grave Ring got the player up from a killing blow.
+    GraveRefused,
     /// An enemy was slain at `pos`. Its loot is rolled from `loot_seed`.
     EnemyDied {
         kind: EnemyKind,

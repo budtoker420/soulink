@@ -8,6 +8,17 @@ figures quoted are the ones in force when that day's work landed; the spec
 
 ## Unreleased
 
+### 1 January 2027
+
+#### Sound
+
+- **Altars sound like what they are.** Touching one is a hand on cold stone and
+  low voices answering, where it was one dull note. Striking a bargain is an
+  iron weight coming down and a grave toll, where it was a whisper. A Purse
+  still pours its coin out over that.
+- **A Second Grave Ring is heard saving you**: a lid shut, a breath dragged in,
+  and the ground breaking open. It made only a faint glint before.
+
 ### 31 December 2026
 
 #### Altars

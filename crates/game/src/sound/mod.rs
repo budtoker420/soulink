@@ -414,6 +414,11 @@ pub fn bed_trim_for(samples: &[f32]) -> f32 {
 /// bloat's. What only says that something is over is with the enchants, and
 /// a Shadowstep's moment gone by is hardly there at all.
 ///
+/// An altar is touched about as loud as a chest is opened, and a bargain is
+/// struck as loud as a new level, for it is as great a thing. A grave that
+/// gives the player back has to be heard in the middle of whatever put them
+/// there, and stands over the blows.
+///
 /// The player's feet are the most heard thing there is, and with what is
 /// worn over them (barely there, five decibels further down) they keep to
 /// the bottom. Their heart, near death, beats under every blow it warns of.
@@ -648,6 +653,9 @@ pub fn tier(id: SoundId) -> f32 {
         // Under the toll of the mark it brings.
         CandleLit => -10.0,
         ChartOpened | OilWiped => -7.0,
+        AltarTouched => -3.0,
+        BargainStruck => 0.0,
+        GraveRefused => 2.0,
     }
 }
 
@@ -1515,6 +1523,7 @@ pub fn cues_for(events: &[Event], hand: Hand) -> Vec<Cue> {
                 out.push(Cue::new(SoundId::BurstBloat).at(pos).gain(0.35).rate(0.7));
             }
             Event::FrostBurst { pos } => out.push(Cue::new(SoundId::FrostBurst).at(pos)),
+            Event::GraveRefused => out.push(Cue::new(SoundId::GraveRefused)),
             Event::OutOfMana => out.push(Cue::new(SoundId::Fizzle)),
             // The blow coming down: a whoosh paced to be loudest as it
             // arrives, the time each kind's blow takes from here.
@@ -1820,8 +1829,7 @@ pub fn use_cue(used: Used, chests: &[Chest]) -> Option<Cue> {
             let cue = Cue::new(SoundId::ChestOpen);
             Some(chests.get(i).map_or(cue, |c| cue.at(c.pos)))
         }
-        // A dull toll out of the stone: it knows who is there.
-        Used::Altar(_) => Some(Cue::new(SoundId::MarkSettles)),
+        Used::Altar(_) => Some(Cue::new(SoundId::AltarTouched)),
         Used::Stairs => Some(Cue::new(SoundId::Stairs)),
         // The portal and the townsfolk speak for themselves (see
         // `portal_cue`, `greet_cue` and `turned_away_cue`).
@@ -5508,6 +5516,7 @@ mod tests {
             PoisonBit: kinds.map(|kind| Event::PoisonBit { kind, pos }),
             SmokeBurst: [Event::SmokeBurst { pos }],
             FrostBurst: [Event::FrostBurst { pos }],
+            GraveRefused: [Event::GraveRefused],
             EnemyDied: kinds.into_iter().flat_map(|kind| {
                 [false, true].map(|elite| Event::EnemyDied {
                     kind,
@@ -6578,7 +6587,7 @@ mod tests {
         assert_eq!(id(Used::PackFull), Some(SoundId::Deny));
         assert_eq!(id(Used::Sealed), Some(SoundId::Deny));
         assert_eq!(id(Used::Stairs), Some(SoundId::Stairs));
-        assert_eq!(id(Used::Altar(0)), Some(SoundId::MarkSettles));
+        assert_eq!(id(Used::Altar(0)), Some(SoundId::AltarTouched));
         assert_eq!(id(Used::SecretDoor(2, 2)), Some(SoundId::SecretDoor));
         // A lever and a door unbarred are heard from where they are, a door
         // that will not open by whoever tries it.
@@ -6622,6 +6631,21 @@ mod tests {
         // The candle keeps under the toll of the mark it brings.
         let heard = |id| heard_db(Cue::new(id));
         assert!(heard(SoundId::CandleLit) < heard(SoundId::MarkSettles) - 4.0);
+    }
+
+    #[test]
+    fn an_altar_and_a_grave_are_as_loud_as_what_they_mean() {
+        use SoundId::*;
+        let heard = |id| heard_db(Cue::new(id));
+        // To touch one is a small thing beside striking a bargain at it.
+        assert!(heard(AltarTouched) < heard(BargainStruck) - 2.0);
+        assert!((heard(AltarTouched) - heard(ChestOpen)).abs() < 2.0);
+        // Being given back is heard over the blow that killed, and is no
+        // passive's glint.
+        let grave = cues_for(&[Event::GraveRefused], Hand::Light);
+        assert_eq!(grave, [Cue::new(GraveRefused)]);
+        assert!(heard(GraveRefused) > heard(PlayerHurt));
+        assert!(heard(GraveRefused) > heard_db(Cue::new(Surge).gain(PERK_GAIN)) + 10.0);
     }
 
     /// One of each kind of thing there is to handle, and its sound.

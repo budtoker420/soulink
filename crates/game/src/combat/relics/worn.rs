@@ -135,6 +135,7 @@ impl Fighter {
         if self.wears(Relic::SecondGrave) && !std::mem::replace(&mut self.grave_spent, true) {
             self.health = GRAVE_HEALTH * self.max_health;
             self.tell(Twist::Relic(Relic::SecondGrave), None, events);
+            events.push(Event::GraveRefused);
         }
     }
 }
@@ -704,6 +705,8 @@ mod tests {
             f.knack.ward = 0.0;
             let mut events = Vec::new();
             f.receive(1.0e4, NORTH, NORTH, &mut events);
+            let heard = events.contains(&Event::GraveRefused);
+            assert_eq!(heard, told(&events).0 == 1, "{events:?}");
             (f.health, told(&events).0)
         };
         assert_eq!(blow(f), (1.0, 0), "Last Stand's");

@@ -215,6 +215,9 @@ mod tests {
             CandleLit,
             ChartOpened,
             OilWiped,
+            AltarTouched,
+            BargainStruck,
+            GraveRefused,
         ] {
             let n = id.variants();
             let share = (0..n).map(|v| one_note(&id.render(v))).sum::<f32>() / n as f32;

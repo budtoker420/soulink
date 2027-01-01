@@ -241,6 +241,10 @@ fn offer(ch: &Character, seed: u64, depth: u32, run_seed: u64) -> Bargain {
     all.into_iter().find(worth_it).unwrap_or(Bargain::Bell)
 }
 
+/// Seconds the coin a Purse is paid with is heard after the bargain struck:
+/// clear of its first blow.
+const COIN_AFTER: f32 = 0.15;
+
 impl World {
     /// What the altar at `i` has to say, if it is still to be bargained at.
     pub(crate) fn terms(&self, i: usize) -> Option<Terms> {
@@ -342,7 +346,8 @@ impl World {
         let who = Wearer::of(&self.character);
         let depth = self.run.depth;
         let mut rng = self.loot_rng(altar.seed);
-        let mut cue = Cue::new(SoundId::DeathMark);
+        let mut cue = Cue::new(SoundId::BargainStruck);
+        let me = Listener::of(&self.player);
         let given = match bargain {
             Bargain::Relic => relics::dealt(self.run.seed, who, 0)
                 .map(|relic| loot::relic(relic, who, depth, &mut rng, &mut self.ids)),
@@ -366,7 +371,10 @@ impl World {
             Bargain::Purse => {
                 let all = std::mem::take(&mut self.character.currency);
                 self.coin_feed.note(-i64::try_from(all).unwrap_or(i64::MAX));
-                cue = sound::coins_cue(all).unwrap_or(cue);
+                // Poured out on the stone as it is struck.
+                if let Some(coin) = sound::coins_cue(all) {
+                    self.sfx.play(coin.delay(COIN_AFTER), me, false);
+                }
                 let mut smith = Smith::new(&mut rng, &mut self.ids, who, depth);
                 // Something they may put on.
                 std::iter::repeat_with(|| smith.gear(Rarity::Epic))
@@ -383,7 +391,7 @@ impl World {
             self.character.bargains.push(bargain);
         }
         self.apply_gear();
-        self.sfx.play(cue, Listener::of(&self.player), false);
+        self.sfx.play(cue, me, false);
         self.notify(match bargain {
             Bargain::Bell => "The bell tolls  everything on this floor has heard it",
             _ => "The bargain is struck",

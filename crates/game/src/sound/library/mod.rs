@@ -9,6 +9,7 @@
 //! Beside the sounds that play once are the beds that go round and round
 //! under them, the dungeon's own noise and the Town's (see [`LoopId`]).
 
+mod altars;
 mod ambience;
 mod blows;
 mod bosses;
@@ -646,10 +647,16 @@ pub enum SoundId {
     BreathDrake,
     /// A cinder drake calling imps up out of the fire.
     CallDrake,
+    /// A hand laid on an altar, and the stone answering.
+    AltarTouched,
+    /// A bargain struck at one.
+    BargainStruck,
+    /// A Second Grave Ring getting the player up from a killing blow.
+    GraveRefused,
 }
 
 impl SoundId {
-    pub const ALL: [SoundId; 287] = [
+    pub const ALL: [SoundId; 290] = [
         SoundId::SwingLight,
         SoundId::SwingHeavy,
         SoundId::Miss,
@@ -937,6 +944,9 @@ impl SoundId {
         SoundId::InhaleDrake,
         SoundId::BreathDrake,
         SoundId::CallDrake,
+        SoundId::AltarTouched,
+        SoundId::BargainStruck,
+        SoundId::GraveRefused,
     ];
 
     /// Its position in [`SoundId::ALL`].
@@ -1234,6 +1244,9 @@ impl SoundId {
             SoundId::InhaleDrake => "inhale_drake",
             SoundId::BreathDrake => "breath_drake",
             SoundId::CallDrake => "call_drake",
+            SoundId::AltarTouched => "altar_touched",
+            SoundId::BargainStruck => "bargain_struck",
+            SoundId::GraveRefused => "grave_refused",
         }
     }
 
@@ -1582,6 +1595,9 @@ impl SoundId {
             SoundId::InhaleDrake => drake::inhale_drake(d),
             SoundId::BreathDrake => drake::breath_drake(d),
             SoundId::CallDrake => drake::call_drake(d),
+            SoundId::AltarTouched => altars::altar_touched(d),
+            SoundId::BargainStruck => altars::bargain_struck(d),
+            SoundId::GraveRefused => altars::grave_refused(d),
         };
         finish(raw, self.level())
     }

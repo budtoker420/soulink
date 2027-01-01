@@ -3188,9 +3188,13 @@ once, and leaves the character stronger for some minutes after.
   Rested still").
 - **An altar is seen and heard** (section 4.1f). Its fire crackles from where
   it stands as a wall torch does, and lets an ember go more often. Turning to
-  it brings a dull toll out of the stone. A bargain is struck with a cold
-  whisper, or for a Purse with all of its coin pouring out, and the Bell is a
+  it is a hand on cold stone, and low voices answering out of the block. A
+  bargain is struck with an iron weight let down on it and one grave toll,
+  with all of a Purse's coin pouring out over that, and the Bell is a
   tower's, slow and loud. A spent altar is dark and silent.
+- **A Second Grave is heard** (section 4.5). As it gets the player up there is
+  a lid shut, earth straining under a breath dragged in, and then it breaks
+  and notes open upwards out of it: louder than the blow that killed them.
 - **(proposed)** **The flintlock is seen and heard.** It comes up into the
   free hand as it fires, kicks hard, and goes back under the coat within
   half a second or so; a torch in that hand is out of view meanwhile, though
