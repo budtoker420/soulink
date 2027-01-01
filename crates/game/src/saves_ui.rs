@@ -11,9 +11,10 @@
 //! name, level and race, where it waits, the coin in its purse, the
 //! enemies it has slain and how long ago it was played. A character whom
 //! death is not the end of has [`NO_PERMADEATH`] in small letters after its
-//! name; the others, who are the rule, have nothing. The list scrolls when
-//! it does not fit, with the wheel or its buttons. Under it four plates:
-//! New character, Leaderboard, Settings and Quit. The status bar says more
+//! name, and one in a daily dungeon [`DAILY`]; the others, who are the rule,
+//! have nothing. The list scrolls when
+//! it does not fit, with the wheel or its buttons. Under it five plates:
+//! New character, Daily dungeon, Leaderboard, Settings and Quit. The status bar says more
 //! of what is selected or under the mouse, and asks before a character is
 //! deleted.
 //!
@@ -36,6 +37,7 @@ use std::{cell::Cell, cmp::Reverse};
 use engine::{Color, InputState, KeyCode, MouseButton, Ui, glam::Vec2, ui::fitted};
 
 use crate::{
+    daily,
     hud::{self, Lettering},
     inventory_icons as icons,
     inventory_ui::{
@@ -58,6 +60,8 @@ pub enum SavesChoice {
     Continue(SaveId),
     /// Start a new character: on to the race screen.
     New,
+    /// The same, for the daily dungeon.
+    Daily,
     /// Delete this character for good. The player has already confirmed
     /// it. The screen stays up; the next tick's list is without it.
     Delete(SaveId),
@@ -75,13 +79,20 @@ pub enum SavesChoice {
 pub enum Pick {
     Save(usize),
     New,
+    Daily,
     Leaderboard,
     Settings,
     Quit,
 }
 
 /// The plates under the list, from the left.
-const PLATES: [Pick; 4] = [Pick::New, Pick::Leaderboard, Pick::Settings, Pick::Quit];
+const PLATES: [Pick; 5] = [
+    Pick::New,
+    Pick::Daily,
+    Pick::Leaderboard,
+    Pick::Settings,
+    Pick::Quit,
+];
 
 impl Pick {
     /// The same pick in a list of `n` saves: a save past the end becomes
@@ -100,9 +111,10 @@ impl Pick {
         match self {
             Pick::Save(i) => i,
             Pick::New => n,
-            Pick::Leaderboard => n + 1,
-            Pick::Settings => n + 2,
-            Pick::Quit => n + 3,
+            Pick::Daily => n + 1,
+            Pick::Leaderboard => n + 2,
+            Pick::Settings => n + 3,
+            Pick::Quit => n + 4,
         }
     }
 
@@ -250,6 +262,8 @@ pub const NO_CHARACTERS_HINT: &str = "Begin one with New character";
 /// What a row says after the name of a character whom death is not the end
 /// of ([`Summary::permadeath`] is off).
 pub const NO_PERMADEATH: &str = "No permadeath";
+/// What it says there of one in a daily dungeon ([`Summary::daily`]).
+pub const DAILY: &str = "Daily";
 
 /// The heading over the saves that cannot be read, and what each says
 /// before why.
@@ -262,6 +276,7 @@ pub const SAVES_HINTS_SHORT: &str = "Up/Down choose   Enter select   X delete";
 
 /// The plates' words.
 const NEW_LABEL: &str = "New character";
+const DAILY_LABEL: &str = "Daily dungeon";
 const LEADERBOARD_LABEL: &str = "Leaderboard";
 const SETTINGS_LABEL: &str = "Settings";
 const QUIT_LABEL: &str = "Quit";
@@ -297,8 +312,10 @@ const COL_GAP: f32 = 16.0;
 /// them and the list.
 const ACTION_W: f32 = 220.0;
 const ACTION_H: f32 = 40.0;
-const ACTION_GAP: f32 = 24.0;
+const ACTION_GAP: f32 = 16.0;
 const ACTIONS_AIR: f32 = 12.0;
+/// The least air round the words on one, both sides together.
+const ACTION_PAD: f32 = 16.0;
 /// The tops of the game's name and the line under it, at the design size.
 const NAME_Y: f32 = 24.0;
 const SUBTITLE_Y: f32 = 62.0;
@@ -308,8 +325,13 @@ const SUBTITLE_Y: f32 = 62.0;
 pub struct SavesLayout {
     pub frame: TownFrame,
     pub list: ListLayout,
-    /// The New character, Leaderboard, Settings and Quit plates.
+    /// The New character, Daily dungeon, Leaderboard, Settings and Quit
+    /// plates.
     pub new: Rect,
+    pub daily: Rect,
+    /// The words on that one, which a small window has not the room for all
+    /// of.
+    daily_label: &'static str,
     pub leaderboard: Rect,
     pub settings: Rect,
     pub quit: Rect,
@@ -353,18 +375,33 @@ impl SavesLayout {
         let plate = Rect::new(c.x, c.y, c.w, actions_y - ACTIONS_AIR * k - c.y);
         let list = ListLayout::new(plate, ROW, PITCH, k);
         let gap = ACTION_GAP * k;
-        let room = c.w - 3.0 * gap;
-        let mut widths = [ACTION_W * k; 4];
+        let room = c.w - 4.0 * gap;
+        let mut widths = [ACTION_W * k; 5];
+        let mut daily_label = DAILY_LABEL;
         if widths.iter().sum::<f32>() > room {
-            // Each as wide as its words, and the air left shared out evenly.
-            let words = [NEW_LABEL, LEADERBOARD_LABEL, SETTINGS_LABEL, QUIT_LABEL]
-                .map(|label| frame.body().width(label));
-            let air = ((room - words.iter().sum::<f32>()) / 4.0).floor();
+            // Each as wide as its words, and the air left shared out evenly:
+            // the first word of Daily dungeon only, if there is too little.
+            let words = |daily| {
+                [
+                    NEW_LABEL,
+                    daily,
+                    LEADERBOARD_LABEL,
+                    SETTINGS_LABEL,
+                    QUIT_LABEL,
+                ]
+                .map(|label| frame.body().width(label))
+            };
+            let air = |words: [f32; 5]| ((room - words.iter().sum::<f32>()) / 5.0).floor();
+            if air(words(daily_label)) < ACTION_PAD * k {
+                daily_label = DAILY;
+            }
+            let words = words(daily_label);
+            let air = air(words);
             widths = words.map(|w| w + air);
         }
-        let whole = widths.iter().sum::<f32>() + 3.0 * gap;
+        let whole = widths.iter().sum::<f32>() + 4.0 * gap;
         let mut x = (c.center().x - whole / 2.0).round();
-        let [new, leaderboard, settings, quit] = widths.map(|w| {
+        let [new, daily, leaderboard, settings, quit] = widths.map(|w| {
             let r = Rect::new(x, actions_y, w, ACTION_H * k);
             x += w + gap;
             r
@@ -373,6 +410,8 @@ impl SavesLayout {
             frame,
             list,
             new,
+            daily,
+            daily_label,
             leaderboard,
             settings,
             quit,
@@ -383,6 +422,7 @@ impl SavesLayout {
     pub fn action(&self, pick: Pick) -> Option<Rect> {
         match pick {
             Pick::New => Some(self.new),
+            Pick::Daily => Some(self.daily),
             Pick::Leaderboard => Some(self.leaderboard),
             Pick::Settings => Some(self.settings),
             Pick::Quit => Some(self.quit),
@@ -417,22 +457,25 @@ impl SavesLayout {
     }
 
     /// The top line of `s`'s row, whose pieces are `p`: its name, cut down
-    /// if it must be, and where [`NO_PERMADEATH`] goes after it if death is
-    /// not the end of them. The name gives way, never the words after it.
-    fn name_line(&self, p: &RowLayout, s: &Summary) -> (String, Option<Rect>) {
+    /// if it must be, and what goes after it and where, if anything does:
+    /// [`DAILY`], or [`NO_PERMADEATH`] if death is not the end of them. The
+    /// name gives way, never the words after it.
+    fn name_line(&self, p: &RowLayout, s: &Summary) -> (String, Option<(Rect, &'static str)>) {
         let (body, small) = (self.frame.body(), self.frame.small());
         let room = p.text_right - p.text_x;
-        if s.permadeath {
-            return (body.fit(&s.name, room), None);
-        }
+        let words = match (s.daily, s.permadeath) {
+            (Some(_), _) => DAILY,
+            (None, false) => NO_PERMADEATH,
+            (None, true) => return (body.fit(&s.name, room), None),
+        };
         let gap = TEXT_GAP * self.frame.k();
-        let w = small.width(NO_PERMADEATH);
+        let w = small.width(words);
         let name = body.fit(&s.name, room - gap - w);
         // Both stand on one line: capitals stand on the seventh row of the
         // font's nine.
         let y = p.line1 + 7.0 * (body.scale - small.scale) as f32;
         let x = p.text_x + body.width(&name) + gap;
-        (name, Some(Rect::new(x, y, w, small.height())))
+        (name, Some((Rect::new(x, y, w, small.height()), words)))
     }
 
     /// The row on show for save `i`, with the list scrolled by `scroll`.
@@ -779,6 +822,7 @@ impl SavesScreen {
         Some(match self.selected {
             Pick::Save(i) => SavesChoice::Continue(saves.get(i)?.id.clone()),
             Pick::New => SavesChoice::New,
+            Pick::Daily => SavesChoice::Daily,
             Pick::Leaderboard => SavesChoice::Leaderboard,
             Pick::Settings => SavesChoice::Settings,
             Pick::Quit => SavesChoice::Quit,
@@ -851,6 +895,7 @@ impl SavesScreen {
         let body = f.body();
         for (pick, r, label) in [
             (Pick::New, l.new, NEW_LABEL),
+            (Pick::Daily, l.daily, l.daily_label),
             (Pick::Leaderboard, l.leaderboard, LEADERBOARD_LABEL),
             (Pick::Settings, l.settings, SETTINGS_LABEL),
             (Pick::Quit, l.quit, QUIT_LABEL),
@@ -862,7 +907,7 @@ impl SavesScreen {
                 _ => DIM_TEXT,
             };
             let ty = (r.y + (r.h - body.height()) / 2.0).round();
-            let text = body.fit(label, r.w - 16.0 * k);
+            let text = body.fit(label, r.w - ACTION_PAD * k);
             body.draw_centered(ui, r.center().x, ty, color, &text);
         }
 
@@ -970,10 +1015,10 @@ fn draw_save_row(
     let (body, small, label) = (f.body(), f.small(), f.label());
     let room = p.text_right - p.text_x;
     let name_color = if picked { GOLD } else { BONE };
-    let (name, spared) = l.name_line(&p, s);
+    let (name, note) = l.name_line(&p, s);
     body.draw(ui, p.text_x, p.line1, name_color, &name);
-    if let Some(at) = spared {
-        small.draw(ui, at.x, at.y, DIM_TEXT, NO_PERMADEATH);
+    if let Some((at, words)) = note {
+        small.draw(ui, at.x, at.y, DIM_TEXT, words);
     }
     let first = small.fit(&level_and_race(s), room);
     small.draw(ui, p.text_x, p.line2, GOLD, &first);
@@ -1024,9 +1069,15 @@ fn status(saves: &[Summary], pick: Pick, now: u64) -> (StatusText, Option<(Strin
             }
             let detail = format!("{}   {} coin   {} slain", waits(s.at), s.currency, s.kills);
             let who = format!("Level {} {}", s.level, s.race.and_class(s.class));
-            let tag = vec![(who, GOLD)];
+            let mut tag = vec![(who, GOLD)];
+            tag.extend(s.daily.map(|day| (daily::line(day), DIM_TEXT)));
             let note = (format!("Played {}", time_ago(now, s.saved_at)), DIM_TEXT);
             ((s.name.clone(), BONE, detail, tag), Some(note))
+        }
+        Pick::Daily => {
+            let today = daily::date((now / (24 * 3600)) as u32);
+            let detail = format!("{today}: one dungeon for everybody, and a new one every day");
+            ((DAILY_LABEL.to_string(), GOLD, detail, Vec::new()), None)
         }
         Pick::Leaderboard => {
             let detail = "Past runs, best first".to_string();
@@ -1143,6 +1194,7 @@ mod tests {
             let parts = [
                 ("list", l.list.plate),
                 ("new", l.new),
+                ("daily", l.daily),
                 ("leaderboard", l.leaderboard),
                 ("settings", l.settings),
                 ("quit", l.quit),
@@ -1193,6 +1245,10 @@ mod tests {
             assert_eq!(
                 l.hit(new, 0, &lines, first),
                 Some(SavesHit::Pick(Pick::New))
+            );
+            assert_eq!(
+                l.hit(l.daily.center(), 0, &lines, first),
+                Some(SavesHit::Pick(Pick::Daily))
             );
             assert_eq!(
                 l.hit(l.leaderboard.center(), 0, &lines, first),
@@ -1266,14 +1322,19 @@ mod tests {
             assert!(l.name_lettering().width("Soulink") <= f.panel.w - 64.0 * k);
             for (text, plate) in [
                 (NEW_LABEL, l.new),
+                (l.daily_label, l.daily),
                 (LEADERBOARD_LABEL, l.leaderboard),
                 (SETTINGS_LABEL, l.settings),
                 (QUIT_LABEL, l.quit),
             ] {
-                assert!(body.width(text) <= plate.w - 16.0 * k, "{w}x{h}: {text}");
+                assert!(
+                    body.width(text) <= plate.w - ACTION_PAD * k,
+                    "{w}x{h}: {text}"
+                );
                 // Narrowed only where there is not the room.
-                assert!(w < 1024 || plate.w == ACTION_W * k, "{w}x{h}: {text}");
+                assert!(w < 1280 || plate.w == ACTION_W * k, "{w}x{h}: {text}");
             }
+            assert!(w < 1024 || l.daily_label == DAILY_LABEL, "{w}x{h}");
             assert!(label.width(NO_CHARACTERS_HINT) <= l.list.plate.w - 16.0 * k);
             let hints = f.hints(SAVES_HINTS, SAVES_HINTS_SHORT);
             assert!(label.width(hints) <= f.status.w, "{w}x{h}");
@@ -1314,7 +1375,8 @@ mod tests {
                     assert_eq!(l.name_line(&p, &s), (body.fit(name, room), None));
                     s.permadeath = false;
                     let (said, at) = l.name_line(&p, &s);
-                    let at = at.expect("the words are there");
+                    let (at, words) = at.expect("the words are there");
+                    assert_eq!(words, NO_PERMADEATH);
                     assert_eq!((at.w, at.h), (small.width(NO_PERMADEATH), small.height()));
                     // In the row, after the name, short of the purse's
                     // column and over the line below.
@@ -1341,9 +1403,17 @@ mod tests {
             let letters = NO_PERMADEATH.chars().filter(|c| *c != ' ').count();
             assert_eq!(quads(false), quads(true) + letters, "{w}x{h}");
         }
+        // One in a daily dungeon says that in the same place.
+        let l = SavesLayout::new(1280, 720);
+        let p = l.row(l.list.rows[0]);
+        let mut s = samples()[0].clone();
+        s.daily = Some(20_819);
+        let (_, note) = l.name_line(&p, &s);
+        assert_eq!(note.expect("a word").1, DAILY);
         // The samples have some of each, so a picture of them shows both.
         assert!(samples().iter().any(|s| s.permadeath));
         assert!(samples().iter().any(|s| !s.permadeath));
+        assert!(samples().iter().any(|s| s.daily.is_some()));
     }
 
     #[test]
@@ -1445,17 +1515,29 @@ mod tests {
         assert_eq!(s.selected(), Pick::Quit, "and the other way");
         // Left and right between the plates, as far as they go; W and S
         // move too.
-        for want in [Pick::Settings, Pick::Leaderboard, Pick::New, Pick::New] {
+        for want in [
+            Pick::Settings,
+            Pick::Leaderboard,
+            Pick::Daily,
+            Pick::New,
+            Pick::New,
+        ] {
             tick(&mut s, &saves, press(|i| i.left = true));
             assert_eq!(s.selected(), want);
         }
-        for want in [Pick::Leaderboard, Pick::Settings, Pick::Quit, Pick::Quit] {
+        for want in [
+            Pick::Daily,
+            Pick::Leaderboard,
+            Pick::Settings,
+            Pick::Quit,
+            Pick::Quit,
+        ] {
             tick(&mut s, &saves, press(|i| i.right = true));
             assert_eq!(s.selected(), want);
         }
         let mut input = InputState::default();
         input.key(KeyCode::KeyW, true);
-        for want in [Pick::Settings, Pick::Leaderboard, Pick::New] {
+        for want in [Pick::Settings, Pick::Leaderboard, Pick::Daily, Pick::New] {
             s.update(&saves, &input, DT);
             assert_eq!(s.selected(), want);
         }
@@ -1464,12 +1546,14 @@ mod tests {
         let enter = press(|i| i.activate = true);
         assert_eq!(tick(&mut s, &saves, enter), Some(SavesChoice::New));
         tick(&mut s, &saves, press(|i| i.down = true));
+        assert_eq!(tick(&mut s, &saves, enter), Some(SavesChoice::Daily));
+        tick(&mut s, &saves, press(|i| i.down = true));
         assert_eq!(tick(&mut s, &saves, enter), Some(SavesChoice::Leaderboard));
         tick(&mut s, &saves, press(|i| i.down = true));
         assert_eq!(tick(&mut s, &saves, enter), Some(SavesChoice::Settings));
         tick(&mut s, &saves, press(|i| i.down = true));
         assert_eq!(tick(&mut s, &saves, enter), Some(SavesChoice::Quit));
-        for _ in 0..3 {
+        for _ in 0..4 {
             tick(&mut s, &saves, press(|i| i.up = true));
         }
         for i in (0..n).rev() {
@@ -1753,6 +1837,7 @@ mod tests {
             // The plates, and the headings and nothing at all.
             for (plate, pick, choice) in [
                 (l.new, Pick::New, SavesChoice::New),
+                (l.daily, Pick::Daily, SavesChoice::Daily),
                 (l.leaderboard, Pick::Leaderboard, SavesChoice::Leaderboard),
                 (l.settings, Pick::Settings, SavesChoice::Settings),
                 (l.quit, Pick::Quit, SavesChoice::Quit),
@@ -1812,6 +1897,7 @@ mod tests {
             assert_eq!(s.confirming(), Some(&saves[0].id), "{size:?}");
             for (plate, want) in [
                 (l.new, SavesChoice::New),
+                (l.daily, SavesChoice::Daily),
                 (l.leaderboard, SavesChoice::Leaderboard),
                 (l.settings, SavesChoice::Settings),
                 (l.quit, SavesChoice::Quit),
@@ -1888,6 +1974,11 @@ mod tests {
             detail.starts_with("Waits on Layer 2  Floor 3/5"),
             "{detail}"
         );
+        let ((_, _, _, tag), _) = status(&saves, Pick::Save(2), SAMPLE_NOW);
+        assert_eq!(tag[1].0, "Daily dungeon, 14 January 2027");
+        let ((title, _, detail, _), _) = status(&saves, Pick::Daily, SAMPLE_NOW);
+        assert_eq!(title, DAILY_LABEL);
+        assert!(detail.starts_with("15 January 2027: "), "{detail}");
         assert_eq!(status(&saves, Pick::New, SAMPLE_NOW).0.0, NEW_LABEL);
         let ((title, _, detail, _), _) = status(&saves, Pick::Leaderboard, SAMPLE_NOW);
         assert_eq!(

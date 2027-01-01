@@ -356,6 +356,7 @@ mod tests {
         // The characters screen's plates, the leaderboard, and back.
         world.session.menu = Some(Menu::Characters);
         assert_eq!(press(&mut world, KeyCode::ArrowDown), Some(UiMove));
+        assert_eq!(press(&mut world, KeyCode::ArrowDown), Some(UiMove));
         assert_eq!(press(&mut world, KeyCode::Enter), Some(UiPress));
         assert_eq!(world.session.menu, Some(Menu::Leaderboard));
         let before = world.touch();

@@ -2133,7 +2133,7 @@ impl World {
         ui.text_centered_spaced(cx, y + 100.0 * k, s, 3 * s, hud::TEXT_DIM, &reached);
         let slain = format!("ENEMIES SLAIN  {}", self.kills);
         ui.text_centered_spaced(cx, y + 120.0 * k, s, 3 * s, hud::TEXT_DIM, &slain);
-        let carried = crate::purse::carry_over(self.character.currency);
+        let carried = self.passes_on();
         let coin = if for_good {
             (carried > 0).then(|| format!("COIN PASSED ON  {carried}"))
         } else {

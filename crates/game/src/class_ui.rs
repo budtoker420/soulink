@@ -23,7 +23,8 @@
 //! Up and Down go from class to class, stopping at the ends; a number key
 //! picks one directly; Left and Right step through its traits, stopping at
 //! the ends; Space takes the next of the weapons it may specialise in, round
-//! and round; P turns permadeath off and on, for whichever class sets out;
+//! and round; P turns permadeath off and on, for whichever class sets out,
+//! but for the daily dungeon, which has it on for good;
 //! Escape goes back to the races. The mouse only lights what it passes over;
 //! a click on a class, a trait, a weapon or the switch picks it. Nothing
 //! starts but the Begin plate and Enter, as the class picked with its trait
@@ -201,15 +202,15 @@ pub fn carried_line(carried: u64) -> String {
 }
 
 /// The key hints: the weapon's key only if the class picked has a weapon to
-/// pick (`weapon`).
-pub fn hint_line(weapon: bool) -> String {
+/// pick (`weapon`), and the switch's only if it is not the daily dungeon's.
+pub fn hint_line(weapon: bool, daily: bool) -> String {
     let classes = format!("Up/Down or 1-{} class", CLASSES.min(PICK_KEYS.len()));
     let hints = [
         (true, "Esc back"),
         (true, classes.as_str()),
         (true, "Left/Right trait"),
         (weapon, "Space weapon"),
-        (true, "P permadeath"),
+        (!daily, "P permadeath"),
         (true, "Enter begin"),
     ];
     let shown: Vec<&str> = hints.iter().filter(|h| h.0).map(|h| h.1).collect();
@@ -222,9 +223,15 @@ const fn switch_word(on: bool) -> &'static str {
     if on { "On" } else { "Off" }
 }
 
-/// What the permadeath switch means as it stands, in two lines.
-pub const fn permadeath_lines(on: bool) -> [&'static str; 2] {
-    if on {
+/// What the permadeath switch means as it stands, in two lines: `daily` for
+/// the daily dungeon, which has it on for good.
+pub const fn permadeath_lines(on: bool, daily: bool) -> [&'static str; 2] {
+    if daily {
+        [
+            "Death is always the end in the daily dungeon.",
+            "No coin is passed on, to you or from you.",
+        ]
+    } else if on {
         ["Death is the end.", "The character is gone for good."]
     } else {
         [
@@ -468,6 +475,13 @@ impl ClassLayout {
         let w = lt.width(text);
         let at = self.p(DESIGN_W / 2.0, DESIGN_H - HINTS_UP);
         Rect::new((at.x - w / 2.0).round(), at.y, w, lt.height())
+    }
+
+    /// Where a note goes at the right of the heading.
+    pub(crate) fn note_rect(&self, text: &str) -> Rect {
+        let lt = self.label();
+        let (w, at) = (lt.width(text), self.p(DESIGN_W - SIDE, HEADING_Y + 5.0));
+        Rect::new(at.x - w, at.y, w, lt.height())
     }
 
     /// Health and mana.
@@ -801,6 +815,9 @@ pub struct ClassScreen {
     /// ([`Character::permadeath`]): on until the player turns it off, and
     /// as they left it for whoever they make next.
     permadeath: bool,
+    /// The day whose daily dungeon the character is made for, if they are:
+    /// permadeath is on for that one, whatever the player has chosen.
+    pub daily: Option<u32>,
 }
 
 impl Default for ClassScreen {
@@ -819,12 +836,13 @@ impl ClassScreen {
             cursor: None,
             screen_size: Cell::new(LEAST),
             permadeath: true,
+            daily: None,
         }
     }
 
     /// Whether death is to be the end of the character about to be made.
     pub fn permadeath(&self) -> bool {
-        self.permadeath
+        self.permadeath || self.daily.is_some()
     }
 
     /// Sets whether death is to be the end of the character about to be
@@ -906,7 +924,8 @@ impl ClassScreen {
         let class = self.selected;
         let hit = self
             .cursor
-            .and_then(|c| l.hit(c / shrunk, class, self.run_trait(class)));
+            .and_then(|c| l.hit(c / shrunk, class, self.run_trait(class)))
+            .filter(|&hit| hit != ClassHit::Permadeath || self.daily.is_none());
         (l, hit)
     }
 
@@ -951,7 +970,7 @@ impl ClassScreen {
         if input.weapon {
             self.next_specialty();
         }
-        if input.permadeath {
+        if input.permadeath && self.daily.is_none() {
             self.permadeath = !self.permadeath;
         }
         if input.activate {
@@ -1089,7 +1108,7 @@ impl ClassScreen {
         // The foot. What the switch means stands out when it is off, which
         // is not how a run usually goes.
         let y = FOOT_Y + (FOOT_H - 18.0) / 2.0;
-        let on = self.permadeath;
+        let on = self.permadeath();
         t.at(
             SIDE + TRAIT_PAD + MARK + MARK_AIR,
             y,
@@ -1100,11 +1119,14 @@ impl ClassScreen {
         let color = if on { BLOOD_BRIGHT } else { GOOD };
         t.right(SIDE + LIST_W - TRAIT_PAD, y, body, color, switch_word(on));
         let color = if on { DIM_TEXT } else { BONE };
-        for (n, line) in permadeath_lines(on).into_iter().enumerate() {
+        for (n, line) in permadeath_lines(on, self.daily.is_some())
+            .into_iter()
+            .enumerate()
+        {
             t.at(TEXT_X, FOOT_Y + 1.0 + n as f32 * PITCH, body, color, line);
         }
         t.centered(l.begin, body, SHEEN, BEGIN);
-        let hints = hint_line(specialty.is_some());
+        let hints = hint_line(specialty.is_some(), self.daily.is_some());
         t.centered(l.hints_rect(&hints), label, DIM_TEXT, &hints);
         t.out
     }
@@ -1150,7 +1172,7 @@ impl ClassScreen {
         // The foot.
         let r = l.permadeath;
         leather_plate(ui, r, k);
-        let on = self.permadeath;
+        let on = self.permadeath();
         let color = if on { BLOOD_BRIGHT } else { GOOD };
         l.draw_mark(ui, r, on, color);
         if !on {
@@ -1412,7 +1434,7 @@ pub(crate) mod tests {
             assert_eq!(l.classes.len(), CLASSES);
             assert!(l.classes.is_sorted_by(|a, b| a.bottom() < b.y));
             let mut parts = vec![l.back, l.page, l.permadeath, l.begin];
-            parts.push(l.hints_rect(&hint_line(true)));
+            parts.push(l.hints_rect(&hint_line(true, false)));
             parts.extend(&l.classes);
             for (i, part) in parts.iter().enumerate() {
                 // With the frame round it that the mouse gives it.
@@ -1451,8 +1473,10 @@ pub(crate) mod tests {
                 let pick = s.run_trait(class);
                 let race = Race::ALL[n % Race::ALL.len()];
                 let what = format!("{race:?} {class:?} {pick:?} at {w}x{h}");
-                for on in [true, false] {
-                    s.set_permadeath(on);
+                for (picked, daily) in [(true, None), (false, None), (false, Some(0))] {
+                    s.set_permadeath(picked);
+                    s.daily = daily;
+                    let on = s.permadeath();
                     let info = ClassInfo {
                         carried: 9_999_999,
                         race,
@@ -1500,7 +1524,7 @@ pub(crate) mod tests {
                         PICK_NOTE.to_string(),
                         format!("Health {} Mana {}", ch.max_health(), ch.max_mana()),
                         choice_gives(pick).to_string(),
-                        permadeath_lines(on).join(" "),
+                        permadeath_lines(on, daily.is_some()).join(" "),
                         format!("{PERMADEATH} {}", switch_word(on)),
                     ];
                     want.extend(Class::ALL.map(|c| c.name().to_string()));
@@ -1655,12 +1679,12 @@ pub(crate) mod tests {
     #[test]
     fn the_hints_tell_the_keys_there_are() {
         assert_eq!(
-            hint_line(true),
+            hint_line(true, false),
             "Esc back   Up/Down or 1-8 class   Left/Right trait   Space weapon   \
              P permadeath   Enter begin"
         );
         assert_eq!(
-            hint_line(false),
+            hint_line(false, false),
             "Esc back   Up/Down or 1-8 class   Left/Right trait   P permadeath   Enter begin"
         );
     }
@@ -1756,6 +1780,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_daily_dungeon_has_permadeath_on_for_good_and_leaves_the_switch_as_it_was() {
+        let switch = ClassLayout::new(1280, 720).permadeath.center();
+        for left in [true, false] {
+            let mut s = drawn_at(1280, 720);
+            s.set_permadeath(left);
+            s.daily = Some(20_819);
+            for input in [click(switch), keys(|i| i.permadeath = true)] {
+                assert_eq!(s.handle(&input), None);
+                assert!(s.permadeath());
+            }
+            s.handle(&at(switch));
+            assert_eq!(s.under().1, None, "nothing there is lit");
+            s.daily = None;
+            assert_eq!(s.permadeath(), left);
+        }
+        assert!(!hint_line(true, true).contains("permadeath"));
+    }
+
+    #[test]
     fn the_permadeath_switch_looks_different_on_and_off() {
         let l = ClassLayout::new(1280, 720);
         let color = |on: bool, text: &str| {
@@ -1765,7 +1808,7 @@ pub(crate) mod tests {
             words.iter().find(|p| p.text == text).unwrap().color
         };
         assert_ne!(color(true, "On"), color(false, "Off"));
-        let meaning = |on| color(on, permadeath_lines(on)[0]);
+        let meaning = |on| color(on, permadeath_lines(on, false)[0]);
         assert_ne!(meaning(true), meaning(false));
     }
 

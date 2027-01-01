@@ -10,6 +10,10 @@
 //! which is as it was left. While any is up the town stands behind it and
 //! nothing ticks.
 //!
+//! The daily dungeon ([`crate::daily`]) goes through the same screens, from a
+//! plate of its own. Its run has the day's seed, death is always the end of
+//! it, and no coin is passed on to it or from it.
+//!
 //! A run in progress is written to its save whenever the character arrives
 //! somewhere (a floor, the town), every [`AUTOSAVE_EVERY`] seconds of play,
 //! on leaving for the characters screen and when the game closes. Death
@@ -31,12 +35,13 @@ use std::mem::{Discriminant, discriminant};
 use engine::{Color, InputState, KeyCode, Ui};
 
 use crate::{
-    class_ui::{self, ClassChoice, ClassInfo, ClassScreen},
-    inventory_ui::{DIM_TEXT, Rect, SELECT},
+    class_ui::{self, ClassChoice, ClassInfo, ClassLayout, ClassScreen},
+    daily,
+    inventory_ui::{DIM_TEXT, GOLD, Rect, SELECT},
     items::Class,
     race_ui::{RaceChoice, RaceScreen},
     races::Race,
-    rng::Rng,
+    rng::{self, Rng},
     run::Run,
     runs_ui::{self, RunsChoice, RunsScreen},
     save::{self, Held, Lock, PastRun, SaveId, Store, Summary},
@@ -115,6 +120,16 @@ pub(crate) fn draw_line(ui: &mut Ui, menu: Menu, color: Color, line: &str) {
     });
 }
 
+/// Says over the screen of `menu` that it is for the daily dungeon of `day`:
+/// at its top right, where the class screen tells of coin passed on.
+pub(crate) fn draw_day(ui: &mut Ui, menu: Menu, day: u32) {
+    ui.at_least(menu.least(), |ui| {
+        let l = ClassLayout::new(ui.width(), ui.height());
+        let r = l.note_rect(&daily::line(day));
+        l.label().draw(ui, r.x, r.y, GOLD, &daily::line(day));
+    });
+}
+
 /// What lasts from one run to the next while the game is open: the saves,
 /// which of them the run being played is kept in, and the screens before a
 /// run.
@@ -186,6 +201,10 @@ impl Default for Session {
 impl Session {
     /// Puts up the screen of `menu`.
     fn put_up(&mut self, menu: Menu) {
+        // The daily dungeon is asked for from the characters, each time.
+        if menu == Menu::Characters {
+            self.classes.daily = None;
+        }
         self.menu = Some(menu);
         self.click_wait = CLICK_WAIT;
     }
@@ -233,10 +252,13 @@ impl World {
     }
 
     /// What the class screen is told: the coin waiting to be set out with,
-    /// and the race picked.
+    /// if it is, and the race picked.
     pub fn class_info(&self) -> ClassInfo {
         ClassInfo {
-            carried: self.session.saves.carried(),
+            carried: match self.session.classes.daily {
+                Some(_) => 0,
+                None => self.session.saves.carried(),
+            },
             race: self.session.races.selected(),
         }
     }
@@ -304,6 +326,10 @@ impl World {
             // Nothing chosen just now may begin a run and take that back.
             return;
         }
+        // As the day stands when the run begins, and not before.
+        if let Some(day) = &mut self.session.classes.daily {
+            *day = daily::today();
+        }
         let masked = (self.session.click_wait > 0.0).then(|| {
             let mut input = input.clone();
             input.release_mouse_buttons();
@@ -352,7 +378,11 @@ impl World {
                             self.session.characters.tell(said);
                         }
                     }
-                    Some(SavesChoice::New) => self.session.put_up(Menu::Races),
+                    Some(SavesChoice::New) => session.put_up(Menu::Races),
+                    Some(SavesChoice::Daily) => {
+                        session.classes.daily = Some(daily::today());
+                        session.put_up(Menu::Races);
+                    }
                     Some(SavesChoice::Leaderboard) => {
                         session.past_runs = session.saves.past_runs();
                         session.leaderboard.opened();
@@ -436,6 +466,9 @@ impl World {
             Menu::Races => self.session.races.draw(ui),
             Menu::Classes => self.session.classes.draw(ui, &self.class_info()),
         }
+        if let Some(day) = self.session.classes.daily {
+            draw_day(ui, menu, day);
+        }
         let away = |w: &Word| self.session.card_away == Some(discriminant(w));
         let (told, card) = match self.session.word() {
             Some(word) if away(&word) => (Some(word), None),
@@ -476,7 +509,8 @@ impl World {
     /// As [`World::begin_with`], for one called `name` (or by a name drawn
     /// for them, if it is empty) of `race`, with death the end of the
     /// character or not, as `permadeath` says
-    /// ([`crate::items::Character::permadeath`]).
+    /// ([`crate::items::Character::permadeath`]); in the daily dungeon, if
+    /// that is what the class screen is up for.
     pub fn begin_as(
         &mut self,
         name: &str,
@@ -486,22 +520,28 @@ impl World {
         specialty: Option<crate::items::WeaponKind>,
         permadeath: bool,
     ) {
-        let seed = self.take_seed();
+        let daily = self.session.classes.daily.take();
+        let seed = daily.map_or_else(|| self.take_seed(), daily::seed);
         let run = Run::at_depth(seed, 1);
         self.become_world(World::with_specialty(run, class, run_trait, specialty));
-        self.character.permadeath = permadeath;
+        self.character.permadeath = permadeath || daily.is_some();
+        self.daily = daily;
         self.be(name, race);
         self.enter_town(1);
         self.adopt();
     }
 
     /// Makes the run this world holds one that is kept: it takes whatever
-    /// coin was passed on, gets a save of its own, and is written to it. The
-    /// name is theirs, and the next character is offered another.
+    /// coin was passed on, unless it is a daily dungeon's, gets a save of its
+    /// own, and is written to it. The name is theirs, and the next character
+    /// is offered another.
     /// (A run begun from the class screen, or one the command line asked
     /// for outright.)
     pub fn adopt(&mut self) {
-        let carried = self.session.saves.take_carried();
+        let carried = match self.daily {
+            Some(_) => 0,
+            None => self.session.saves.take_carried(),
+        };
         self.character.currency = self.character.currency.saturating_add(carried);
         let (id, lock) = self
             .session
@@ -510,7 +550,12 @@ impl World {
         self.session.slot = Some(id);
         self.session.lock = lock;
         self.session.menu = None;
-        let seed = self.session.next_seed;
+        // A daily dungeon leaves that seed for the next run: its names would
+        // come again.
+        let seed = match self.daily {
+            Some(_) => rng::fresh_seed(),
+            None => self.session.next_seed,
+        };
         self.session.races.next_character(seed);
         // The click or key that chose is not the new character's to act on.
         self.pause.hide();
@@ -589,6 +634,14 @@ impl World {
         }
     }
 
+    /// The coin this character's death passes on to whoever sets out next.
+    pub(crate) fn passes_on(&self) -> u64 {
+        match self.daily {
+            Some(_) => 0,
+            None => crate::purse::carry_over(self.character.currency),
+        }
+    }
+
     /// The character has died, and with permadeath that is the end of
     /// them: the run is recorded, if it is one that is kept, their save is
     /// deleted, for good, and the share of their coin that passes on is
@@ -602,7 +655,7 @@ impl World {
             }
         }
         self.save_now();
-        let carried = crate::purse::carry_over(self.character.currency);
+        let carried = self.passes_on();
         if let Err(e) = self.session.saves.pass_on(carried) {
             eprintln!("could not keep the coin passed on: {e}");
         }
@@ -888,8 +941,8 @@ mod tests {
                 let l = saves_ui::SavesLayout::new(1280, 720);
                 click(&mut world, l.leaderboard.center());
             } else {
-                // Past the one character and New character.
-                for _ in 0..2 {
+                // Past the one character, New character and Daily dungeon.
+                for _ in 0..3 {
                     ticks(&mut world, &[KeyCode::ArrowDown], 1);
                 }
                 ticks(&mut world, &[KeyCode::Enter], 1);
@@ -1070,6 +1123,191 @@ mod tests {
         assert_eq!(only_save(&world).currency, 50);
         assert!(matches!(world.phase, Phase::Playing));
         assert_eq!(world.kills, 0);
+    }
+
+    /// A tap of `key`.
+    fn tap(world: &mut World, key: KeyCode) {
+        ticks(world, &[key], 1);
+        ticks(world, &[], 1);
+    }
+
+    /// From the characters screen to the race screen by `plate`.
+    fn by_plate(world: &mut World, plate: saves_ui::Pick) {
+        let list = world.session.listing.len() + 5;
+        for _ in 0..list {
+            if world.session.characters.selected() == plate {
+                break;
+            }
+            tap(world, KeyCode::ArrowDown);
+        }
+        assert_eq!(world.session.characters.selected(), plate);
+        tap(world, KeyCode::Enter);
+        assert_eq!(world.session.menu, Some(Menu::Races));
+    }
+
+    #[test]
+    fn the_daily_plate_leads_by_the_same_screens_to_a_run_of_the_day() {
+        for by_mouse in [false, true] {
+            let mut world = opened_on(Menu::Characters);
+            world.session.saves.pass_on(50).unwrap();
+            let next_seed = world.session.next_seed;
+            world.session.classes.set_permadeath(false);
+            world.draw_ui(&mut Ui::new(1280, 720));
+            ticks(&mut world, &[], 30);
+            if by_mouse {
+                let l = saves_ui::SavesLayout::new(1280, 720);
+                click(&mut world, l.daily.center());
+                assert_eq!(world.session.menu, Some(Menu::Races));
+            } else {
+                by_plate(&mut world, saves_ui::Pick::Daily);
+            }
+            world.draw_ui(&mut Ui::new(1280, 720));
+            tap(&mut world, KeyCode::Enter);
+            assert_eq!(world.session.menu, Some(Menu::Classes));
+            assert_eq!(world.class_info().carried, 0, "no coin is promised");
+            assert!(world.session.classes.permadeath());
+            tap(&mut world, KeyCode::KeyP);
+            assert!(world.session.classes.permadeath(), "nor can it be off");
+            world.draw_ui(&mut Ui::new(1280, 720));
+            // The day is that of the last moment before it begins.
+            world.session.classes.daily = Some(0);
+            tap(&mut world, KeyCode::Enter);
+            assert_eq!(world.session.menu, None);
+            let day = world.daily.expect("a daily run");
+            assert!(day >= 20_819, "{day}");
+            assert_eq!(world.run.seed, daily::seed(day));
+            assert!(world.character.permadeath);
+            assert_eq!(world.character.currency, 0);
+            assert_eq!(world.session.saves.carried(), 50, "it waits still");
+            assert_eq!(world.session.next_seed, next_seed);
+            assert!(!world.session.classes.permadeath(), "as the player had it");
+            // Listed as one, and one still when carried on another day.
+            let id = world.session.slot.clone().unwrap();
+            world.open_characters();
+            let listed = world.session.listing.iter().find(|s| s.id == id);
+            assert_eq!(listed.unwrap().daily, Some(day));
+            world.resume(&id).unwrap();
+            assert_eq!(world.daily, Some(day));
+        }
+    }
+
+    #[test]
+    fn a_daily_run_passes_no_coin_on_and_the_next_is_not_daily() {
+        let mut world = opened(8);
+        world.session.classes.set_permadeath(false);
+        for day in [20_819, 20_820] {
+            world.session.classes.daily = Some(day);
+            world.begin(Class::Mage);
+            world.character.currency = 1000;
+            world.combat.fighter.health = 0.0;
+            world.die();
+            assert_eq!(world.session.saves.carried(), 0);
+            let runs = world.session.saves.past_runs();
+            assert_eq!(runs[0].daily, Some(day));
+            ticks(&mut world, &[], 70);
+            tap(&mut world, KeyCode::Enter);
+            assert_eq!(world.session.menu, Some(Menu::Races));
+        }
+        // The race screen after the death leads to a run like any other.
+        tap(&mut world, KeyCode::Enter);
+        tap(&mut world, KeyCode::Enter);
+        assert_eq!((world.daily, world.run.seed), (None, 8));
+        assert!(!world.character.permadeath);
+        assert!(only_save(&world).daily.is_none());
+    }
+
+    #[test]
+    fn whoever_turns_back_from_the_daily_dungeon_sets_out_on_a_run_like_any_other() {
+        use saves_ui::Pick;
+        // By way of New, and by way of a death of one who was saved.
+        for by_death in [false, true] {
+            let mut world = opened_on(Menu::Characters);
+            ticks(&mut world, &[], 30);
+            let next_seed = world.session.next_seed;
+            by_plate(&mut world, Pick::Daily);
+            tap(&mut world, KeyCode::Enter);
+            tap(&mut world, KeyCode::Escape);
+            assert!(world.session.classes.daily.is_some(), "only a step back");
+            tap(&mut world, KeyCode::Escape);
+            assert_eq!(world.session.menu, Some(Menu::Characters));
+            if by_death {
+                let id = only_save(&world).id;
+                world.resume(&id).unwrap();
+                world.die();
+                ticks(&mut world, &[], 70);
+                tap(&mut world, KeyCode::Enter);
+                assert_eq!(world.session.menu, Some(Menu::Races));
+            } else {
+                by_plate(&mut world, Pick::New);
+            }
+            tap(&mut world, KeyCode::Enter);
+            tap(&mut world, KeyCode::Enter);
+            assert_eq!((world.daily, world.run.seed), (None, next_seed));
+        }
+    }
+
+    #[test]
+    fn two_who_set_out_on_the_same_day_find_the_same_dungeon() {
+        use crate::traits::Trait;
+        // Whatever each has played before, and whatever coin is waiting.
+        let begun = |first: u64, class, day| {
+            let mut world = opened(first);
+            for _ in 0..first {
+                world.begin(Class::Barbarian);
+                world.open_characters();
+            }
+            world.session.saves.pass_on(first).unwrap();
+            world.session.classes.daily = Some(day);
+            let run_trait = Trait::of(class).next();
+            world.begin_as("Ulf", Race::Orc, class, run_trait, None, true);
+            world
+        };
+        let met = |world: &World| {
+            let c = &world.combat;
+            format!(
+                "{:?} {:?} {:?} {:?} {:?}",
+                world.floor, c.enemies, c.chests, c.props, c.altars
+            )
+        };
+        for class in Class::ALL {
+            let (mut a, mut b) = (begun(0, class, 20_819), begun(3, class, 20_819));
+            let town = |w: &World| {
+                let town = w.town.as_ref().expect("a run begins in town");
+                let stocks = [&town.stock, &town.jewels, &town.contraband];
+                stocks.map(|stock| stock.items.clone())
+            };
+            assert_eq!(a.character, b.character, "{class:?}");
+            assert_eq!(town(&a), town(&b), "{class:?}");
+            for world in [&mut a, &mut b] {
+                world.leave_town();
+                ticks(world, &[], 1);
+            }
+            assert_eq!(a.run, b.run);
+            assert_eq!(met(&a), met(&b), "{class:?}");
+            let mut other = begun(0, class, 20_820);
+            other.leave_town();
+            ticks(&mut other, &[], 1);
+            assert_ne!(met(&a), met(&other), "{class:?}");
+        }
+    }
+
+    #[test]
+    fn the_daily_line_is_clear_of_all_else_on_the_race_and_the_class_screen() {
+        // The longest month there is.
+        let line = daily::line(20_726);
+        assert!(line.ends_with("30 September 2026"), "{line}");
+        for size in WINDOWS {
+            for menu in [Menu::Races, Menu::Classes] {
+                let ((w, h), _) = fitted(size, menu.least());
+                let l = ClassLayout::new(w, h);
+                let r = l.note_rect(&line);
+                assert!(l.panel.inset(5.0 * l.k()).encloses(&r), "{size:?}");
+                assert!(!l.back.overlaps(&r) && r.bottom() < l.page.y);
+                let wide = l.title().width("Choose a name and a race");
+                let middle = l.panel.center().x;
+                assert!(middle + wide / 2.0 < r.x, "{size:?}: on the heading");
+            }
+        }
     }
 
     #[test]
@@ -1623,7 +1861,7 @@ mod tests {
 
     #[test]
     fn the_version_and_word_of_a_newer_one_are_whole_and_clear_of_every_screen() {
-        use crate::{class_ui::ClassLayout, saves_ui::SavesLayout};
+        use crate::saves_ui::SavesLayout;
         for size in WINDOWS {
             for menu in BEFORE_A_RUN {
                 let ((w, h), _) = fitted(size, menu.least());
@@ -1640,7 +1878,7 @@ mod tests {
                         let hints = f.hints(saves_ui::SAVES_HINTS, saves_ui::SAVES_HINTS_SHORT);
                         let hints = f.hints_rect(hints);
                         let mut parts = vec![l.list.plate, f.status, hints];
-                        parts.extend([l.new, l.leaderboard, l.settings, l.quit]);
+                        parts.extend([l.new, l.daily, l.leaderboard, l.settings, l.quit]);
                         (f.panel, f.k(), parts)
                     }
                     Menu::Leaderboard => {
@@ -1656,7 +1894,7 @@ mod tests {
                         let mut parts = vec![l.back, l.page, l.permadeath, l.begin];
                         parts.extend(&l.classes);
                         for weapon in [false, true] {
-                            parts.push(l.hints_rect(&class_ui::hint_line(weapon)));
+                            parts.push(l.hints_rect(&class_ui::hint_line(weapon, false)));
                         }
                         (l.panel, l.k(), parts)
                     }
